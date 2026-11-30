@@ -493,6 +493,99 @@
     { id: "contact", label: "Let’s Connect", wall: "The Exit — Let’s Connect", kicker: "The gallery ends here, the conversation does not" }
   ];
 
+  // Per-gallery room palettes. Materials are tinted procedural maps; fog/ambient
+  // are applied from cameraT only so the vibe never depends on scroll speed.
+  const ROOMS = {
+    entrance: {
+      wall: 0xefe4d0, floor: 0xc8a06a, floorKind: "wood",
+      base: 0x4a2e18, crown: 0xd7c4a6, ceil: 0x4a4540,
+      hemiSky: 0xfff6e8, hemiGround: 0x6a4a30, hemi: 1.7,
+      amb: 0x9a8a74, ambI: 1.05,
+      fog: 0x1c1612, fogNear: 16, fogFar: 44, bg: 0x0c0a08,
+      light: 0xffe0b0, spot: 20, wash: 4.2,
+      bulb: 0xffe8b0, beam: 0xffd9a0, beamOp: 0.08, fixture: 0x3a332c,
+      exposure: 1.45,
+      sign: { paper0: "#f6efe3", paper1: "#e6d8c2", ink: "#1c1712", rule: "#c4a574", kicker: "#8d6d3e", sub: "#4a4036" }
+    },
+    events: {
+      wall: 0xc9a48a, floor: 0x6b3f28, floorKind: "wood",
+      base: 0x3a2418, crown: 0xe0c4a8, ceil: 0x3a2c26,
+      hemiSky: 0xffe8d0, hemiGround: 0x5a3020, hemi: 1.6,
+      amb: 0x8a6a58, ambI: 1.0,
+      fog: 0x221610, fogNear: 15, fogFar: 42, bg: 0x120c0a,
+      light: 0xffd0a0, spot: 19, wash: 4.0,
+      bulb: 0xffd9a8, beam: 0xffc090, beamOp: 0.09, fixture: 0x4a3020,
+      exposure: 1.42,
+      sign: { paper0: "#f3e4d4", paper1: "#e2c8b0", ink: "#2a1610", rule: "#b07850", kicker: "#8a4e30", sub: "#5a3828" }
+    },
+    presenting: {
+      wall: 0x8a96a3, floor: 0x3d3a38, floorKind: "wood",
+      base: 0x2a2c30, crown: 0xc5c8ce, ceil: 0x2a2e34,
+      hemiSky: 0xe8eef4, hemiGround: 0x3a4048, hemi: 1.65,
+      amb: 0x7a848e, ambI: 1.08,
+      fog: 0x16181c, fogNear: 16, fogFar: 44, bg: 0x0a0c0e,
+      light: 0xf0e8d8, spot: 21, wash: 4.4,
+      bulb: 0xf4eee0, beam: 0xe8e0d0, beamOp: 0.07, fixture: 0x2c3036,
+      exposure: 1.48,
+      sign: { paper0: "#eef1f4", paper1: "#d5dbe2", ink: "#16181c", rule: "#8a96a3", kicker: "#4a5868", sub: "#3a4450" }
+    },
+    inventions: {
+      wall: 0xb8b7b0, floor: 0x8a8c88, floorKind: "concrete",
+      base: 0x5a5c58, crown: 0xd0d0cc, ceil: 0x4a4c4a,
+      hemiSky: 0xe8ece8, hemiGround: 0x4a5048, hemi: 1.6,
+      amb: 0x808882, ambI: 1.1,
+      fog: 0x181a18, fogNear: 18, fogFar: 48, bg: 0x0c0e0c,
+      light: 0xe8f0e8, spot: 18, wash: 3.8,
+      bulb: 0xe4f0e8, beam: 0xd0e0d4, beamOp: 0.06, fixture: 0x3a3e3a,
+      exposure: 1.4,
+      sign: { paper0: "#e8eae6", paper1: "#d0d4ce", ink: "#1a1c1a", rule: "#6a7068", kicker: "#4a5a48", sub: "#3a4038" }
+    },
+    awards: {
+      wall: 0x4a5c4c, floor: 0x3a2414, floorKind: "wood",
+      base: 0x2a1a0c, crown: 0xc4a574, ceil: 0x1a1814,
+      hemiSky: 0xffe8c8, hemiGround: 0x2a2010, hemi: 1.55,
+      amb: 0x6a5a40, ambI: 1.0,
+      fog: 0x12100c, fogNear: 14, fogFar: 40, bg: 0x080705,
+      light: 0xffd090, spot: 22, wash: 4.6,
+      bulb: 0xffe2a8, beam: 0xffd080, beamOp: 0.1, fixture: 0x3a2a14,
+      exposure: 1.5,
+      sign: { paper0: "#f3e6cc", paper1: "#dcc49a", ink: "#1a140c", rule: "#c4a574", kicker: "#7a5a28", sub: "#4a3a20" }
+    },
+    projects: {
+      wall: 0xd4c4a8, floor: 0xc8b080, floorKind: "wood",
+      base: 0x6a4a28, crown: 0xe8dcc4, ceil: 0x5a564c,
+      hemiSky: 0xfff4e0, hemiGround: 0x5a4a30, hemi: 1.7,
+      amb: 0x9a8c74, ambI: 1.08,
+      fog: 0x1a1610, fogNear: 16, fogFar: 44, bg: 0x0e0c08,
+      light: 0xffe8c0, spot: 20, wash: 4.3,
+      bulb: 0xffefc8, beam: 0xffe4b0, beamOp: 0.08, fixture: 0x4a3a28,
+      exposure: 1.46,
+      sign: { paper0: "#f7f0e0", paper1: "#e4d6b8", ink: "#241c10", rule: "#b08a50", kicker: "#7a5a28", sub: "#5a4a30" }
+    },
+    story: {
+      wall: 0xa89088, floor: 0x4a3028, floorKind: "carpet",
+      base: 0x3a2420, crown: 0xd4c0b4, ceil: 0x3a3230,
+      hemiSky: 0xffe4d4, hemiGround: 0x4a3028, hemi: 1.5,
+      amb: 0x7a6058, ambI: 0.98,
+      fog: 0x1a1210, fogNear: 13, fogFar: 38, bg: 0x0e0a08,
+      light: 0xffc8a0, spot: 17, wash: 3.6,
+      bulb: 0xffd4b0, beam: 0xffc090, beamOp: 0.09, fixture: 0x3a2824,
+      exposure: 1.38,
+      sign: { paper0: "#f4e6e0", paper1: "#e0ccc4", ink: "#2a1816", rule: "#a87870", kicker: "#7a4840", sub: "#5a3a36" }
+    },
+    contact: {
+      wall: 0xe8e2d4, floor: 0xd0c8b4, floorKind: "stone",
+      base: 0x8a8070, crown: 0xf2eee4, ceil: 0xe0dcd0,
+      hemiSky: 0xf8f4ec, hemiGround: 0x6a6860, hemi: 1.8,
+      amb: 0xb0aaa0, ambI: 1.15,
+      fog: 0x1c1c1a, fogNear: 18, fogFar: 50, bg: 0x10100e,
+      light: 0xfff6e8, spot: 22, wash: 5.0,
+      bulb: 0xfffaf0, beam: 0xfff0d8, beamOp: 0.07, fixture: 0x5a564c,
+      exposure: 1.52,
+      sign: { paper0: "#f8f6f0", paper1: "#e8e4d8", ink: "#1c1a16", rule: "#a09070", kicker: "#6a5a40", sub: "#4a463c" }
+    }
+  };
+
   const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const world = document.getElementById("world");
   const stage = document.getElementById("stage");
@@ -543,6 +636,11 @@
   let pauseBound = false;
   let resizeTimer = 0;
   let sharedFrame = null;
+  let roomSpans = [];
+  let hemiLight = null;
+  let ambLight = null;
+  let _atmA = null;
+  let _atmB = null;
 
   const KEY_SPEED = 2.7;
   const PX_TO_M = 0.028;
@@ -754,34 +852,171 @@
     return tex;
   }
 
-  function plasterTexture() {
-    return makeCanvasTexture(512, 512, (ctx, w, h) => {
-      const img = ctx.createImageData(w, h);
-      for (let i = 0; i < w * h; i++) {
+  function noiseColorTexture(w, h, r, g, b, amp) {
+    return makeCanvasTexture(w, h, (ctx, tw, th) => {
+      const img = ctx.createImageData(tw, th);
+      for (let i = 0; i < tw * th; i++) {
         const j = i * 4;
-        const n = (Math.random() - 0.5) * 14;
-        img.data[j] = 235 + n;
-        img.data[j + 1] = 224 + n;
-        img.data[j + 2] = 204 + n * 0.8;
+        const n = (Math.random() - 0.5) * amp;
+        img.data[j] = r + n;
+        img.data[j + 1] = g + n * 0.95;
+        img.data[j + 2] = b + n * 0.85;
         img.data[j + 3] = 255;
       }
       ctx.putImageData(img, 0, 0);
     });
   }
 
+  function plasterTexture() {
+    return noiseColorTexture(256, 256, 240, 236, 228, 16);
+  }
+
   function woodTexture() {
-    return makeCanvasTexture(512, 128, (ctx, w, h) => {
-      ctx.fillStyle = "#4e2f18";
+    return makeCanvasTexture(256, 128, (ctx, w, h) => {
+      ctx.fillStyle = "#e6d0b0";
       ctx.fillRect(0, 0, w, h);
-      const plank = 64;
+      const plank = 32;
       for (let y = 0, k = 0; y < h; y += plank, k++) {
-        const shade = (k % 3 === 0 ? 16 : k % 3 === 1 ? 0 : -10);
-        ctx.fillStyle = `rgb(${112 + shade},${72 + shade},${42 + shade})`;
-        ctx.fillRect(0, y, w, plank - 3);
-        ctx.fillStyle = "#3a2412";
-        ctx.fillRect(0, y + plank - 3, w, 3);
+        const shade = (k % 3 === 0 ? 18 : k % 3 === 1 ? 0 : -14);
+        ctx.fillStyle = `rgb(${210 + shade},${176 + shade},${132 + shade})`;
+        ctx.fillRect(0, y, w, plank - 2);
+        ctx.fillStyle = "#8a6a48";
+        ctx.fillRect(0, y + plank - 2, w, 2);
       }
     });
+  }
+
+  function concreteTexture() {
+    return noiseColorTexture(256, 256, 200, 200, 198, 18);
+  }
+
+  function stoneTexture() {
+    return makeCanvasTexture(256, 256, (ctx, w, h) => {
+      const img = ctx.createImageData(w, h);
+      for (let i = 0; i < w * h; i++) {
+        const j = i * 4;
+        const x = i % w, y = (i / w) | 0;
+        const n = (Math.random() - 0.5) * 16;
+        const vein = Math.sin((x + y * 0.3) / 18) * 8;
+        img.data[j] = 220 + n + vein;
+        img.data[j + 1] = 214 + n + vein * 0.8;
+        img.data[j + 2] = 200 + n * 0.8 + vein * 0.5;
+        img.data[j + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+    });
+  }
+
+  function carpetTexture() {
+    return noiseColorTexture(256, 256, 186, 166, 156, 22);
+  }
+
+  function computeSectionSpans() {
+    const spans = [];
+    let dist = 0;
+    spans.push({ id: "entrance", d0: 0, d1: cfg.startPad });
+    dist = cfg.startPad;
+    SECTIONS.forEach((sec) => {
+      if (sec.id === "entrance") return;
+      const d0 = dist;
+      dist += cfg.titleBay;
+      if (sec.id === "contact") {
+        dist += cfg.endPad;
+        spans.push({ id: sec.id, d0, d1: pathLen });
+        return;
+      }
+      const n = WORKS.filter((w) => w.section === sec.id).length;
+      dist += n * cfg.bay + cfg.sectionPad;
+      spans.push({ id: sec.id, d0, d1: dist });
+    });
+    const last = spans[spans.length - 1];
+    last.d1 = pathLen;
+    return spans.map((s) => ({
+      id: s.id,
+      t0: s.d0 / pathLen,
+      t1: s.d1 / pathLen,
+      theta0: (s.d0 / pathLen) * cfg.totalAngle,
+      theta1: (s.d1 / pathLen) * cfg.totalAngle
+    }));
+  }
+
+  function roomIdAt(t) {
+    t = clamp01(t);
+    for (let i = 0; i < roomSpans.length; i++) {
+      if (t < roomSpans[i].t1 || i === roomSpans.length - 1) return roomSpans[i].id;
+    }
+    return "entrance";
+  }
+
+  function roomOf(t) {
+    return ROOMS[roomIdAt(t)] || ROOMS.entrance;
+  }
+
+  function signTheme(id) {
+    return (ROOMS[id] && ROOMS[id].sign) || ROOMS.entrance.sign;
+  }
+
+  function lerpNum(a, b, k) {
+    return a + (b - a) * k;
+  }
+
+  function mixHexInto(out, a, b, k) {
+    const ar = (a >> 16) & 255, ag = (a >> 8) & 255, ab = a & 255;
+    const br = (b >> 16) & 255, bg = (b >> 8) & 255, bb = b & 255;
+    out.setRGB(
+      (ar + (br - ar) * k) / 255,
+      (ag + (bg - ag) * k) / 255,
+      (ab + (bb - ab) * k) / 255
+    );
+    return out;
+  }
+
+  function atmosphereAt(t) {
+    t = clamp01(t);
+    const blendT = 2.4 / pathLen;
+    for (let i = 0; i < roomSpans.length - 1; i++) {
+      const b = roomSpans[i].t1;
+      if (t < b - blendT) return { a: ROOMS[roomSpans[i].id], b: null, k: 0 };
+      if (t <= b + blendT) {
+        let k = (t - (b - blendT)) / (2 * blendT);
+        k = k * k * (3 - 2 * k);
+        return { a: ROOMS[roomSpans[i].id], b: ROOMS[roomSpans[i + 1].id], k };
+      }
+    }
+    return { a: ROOMS[roomSpans[roomSpans.length - 1].id], b: null, k: 0 };
+  }
+
+  function applyRoomAtmosphere(t) {
+    if (!scene || !roomSpans.length) return;
+    const mix = atmosphereAt(t);
+    const A = mix.a;
+    const B = mix.b;
+    const k = B ? mix.k : 0;
+    if (!_atmA) {
+      _atmA = new THREE.Color();
+      _atmB = new THREE.Color();
+    }
+    const fogC = mixHexInto(_atmA, A.fog, B ? B.fog : A.fog, k);
+    if (scene.fog) {
+      scene.fog.color.copy(fogC);
+      scene.fog.near = lerpNum(A.fogNear, B ? B.fogNear : A.fogNear, k);
+      scene.fog.far = lerpNum(A.fogFar, B ? B.fogFar : A.fogFar, k);
+    }
+    if (scene.background && scene.background.isColor) {
+      scene.background.copy(mixHexInto(_atmB, A.bg, B ? B.bg : A.bg, k));
+    }
+    if (hemiLight) {
+      mixHexInto(hemiLight.color, A.hemiSky, B ? B.hemiSky : A.hemiSky, k);
+      mixHexInto(hemiLight.groundColor, A.hemiGround, B ? B.hemiGround : A.hemiGround, k);
+      hemiLight.intensity = lerpNum(A.hemi, B ? B.hemi : A.hemi, k);
+    }
+    if (ambLight) {
+      mixHexInto(ambLight.color, A.amb, B ? B.amb : A.amb, k);
+      ambLight.intensity = lerpNum(A.ambI, B ? B.ambI : A.ambI, k);
+    }
+    if (renderer) {
+      renderer.toneMappingExposure = lerpNum(A.exposure, B ? B.exposure : A.exposure, k);
+    }
   }
 
   function wrapTex(tex, rx, ry) {
@@ -874,6 +1109,11 @@
     for (let i = 1; i < n; i++) {
       const t = (i * step) / pathLen;
       if (t < 0.04 || t > 0.93) continue;
+      let nearDoor = false;
+      for (let s = 1; s < roomSpans.length; s++) {
+        if (Math.abs(t - roomSpans[s].t0) * pathLen < 1.3) { nearDoor = true; break; }
+      }
+      if (nearDoor) continue;
       const p = pathAt(t);
       const dir = rightDir(p.yaw);
       poses.push({
@@ -916,71 +1156,128 @@
     scene.add(seats, backs, legs);
   }
 
+  function floorMap(kind, maps) {
+    if (kind === "concrete") return maps.concrete;
+    if (kind === "stone") return maps.stone;
+    if (kind === "carpet") return maps.carpet;
+    return maps.wood;
+  }
+
+  function addDoorways() {
+    if (roomSpans.length < 2) return;
+    const wallH = cfg.wallH;
+    const half = cfg.hallW / 2;
+    const jambW = 0.11;
+    const jambD = 0.22;
+    const lintelH = 0.16;
+    const mat = new THREE.MeshLambertMaterial({ color: 0x2e261c });
+    const jambGeo = new THREE.BoxGeometry(jambW, wallH, jambD);
+    const lintelGeo = new THREE.BoxGeometry(cfg.hallW + 0.06, lintelH, jambD);
+    const threshGeo = new THREE.BoxGeometry(cfg.hallW + 0.04, 0.03, 0.32);
+    const n = roomSpans.length - 1;
+    const jambs = new THREE.InstancedMesh(jambGeo, mat, n * 2);
+    const lintels = new THREE.InstancedMesh(lintelGeo, mat, n);
+    const thresh = new THREE.InstancedMesh(threshGeo, mat, n);
+    const dummy = new THREE.Object3D();
+    for (let i = 1; i < roomSpans.length; i++) {
+      const p = pathAt(roomSpans[i].t0);
+      const l = leftDir(p.yaw);
+      const r = rightDir(p.yaw);
+      const inset = half - jambW * 0.45;
+      const k = i - 1;
+      dummy.position.set(p.x + l.x * inset, wallH / 2, p.z + l.z * inset);
+      dummy.rotation.set(0, p.yaw, 0);
+      dummy.updateMatrix();
+      jambs.setMatrixAt(k * 2, dummy.matrix);
+      dummy.position.set(p.x + r.x * inset, wallH / 2, p.z + r.z * inset);
+      dummy.updateMatrix();
+      jambs.setMatrixAt(k * 2 + 1, dummy.matrix);
+      dummy.position.set(p.x, wallH - lintelH / 2, p.z);
+      dummy.updateMatrix();
+      lintels.setMatrixAt(k, dummy.matrix);
+      dummy.position.set(p.x, 0.015, p.z);
+      dummy.updateMatrix();
+      thresh.setMatrixAt(k, dummy.matrix);
+    }
+    jambs.instanceMatrix.needsUpdate = true;
+    lintels.instanceMatrix.needsUpdate = true;
+    thresh.instanceMatrix.needsUpdate = true;
+    jambs.frustumCulled = lintels.frustumCulled = thresh.frustumCulled = false;
+    scene.add(jambs, lintels, thresh);
+  }
+
   function buildHallway() {
     const R = cfg.radius;
     const half = cfg.hallW / 2;
     const Rleft = R + half;
     const Rright = Math.max(R - half, 1.2);
-    const th0 = -0.1;
-    const th1 = cfg.totalAngle + 0.08;
-    const segs = Math.max(48, Math.round(pathLen * 0.4));
     const wallH = cfg.wallH;
-
-    const plaster = wrapTex(plasterTexture(), 1, 1);
-    const wallMat = new THREE.MeshLambertMaterial({
-      map: plaster,
-      color: 0xefe4d0,
-      side: THREE.DoubleSide
-    });
-    const baseMat = new THREE.MeshLambertMaterial({
-      color: 0x4a2e18,
-      side: THREE.DoubleSide
-    });
-    const crownMat = new THREE.MeshLambertMaterial({
-      color: 0xd7c4a6,
-      side: THREE.DoubleSide
-    });
-    const ceilMat = new THREE.MeshLambertMaterial({
-      color: 0x3a3330,
-      side: THREE.DoubleSide
-    });
-    const wood = wrapTex(woodTexture(), 1, 1);
-    const floorMat = new THREE.MeshPhongMaterial({
-      map: wood,
-      shininess: 12,
-      specular: 0x3a2a18,
-      side: THREE.DoubleSide
-    });
-
-    scene.add(new THREE.Mesh(cylinderBand(Rleft, th0, th1, 0, wallH, "left", segs), wallMat));
-    scene.add(new THREE.Mesh(cylinderBand(Rright, th0, th1, 0, wallH, "right", segs), wallMat));
-    // Baseboard and crown, slightly into the hall so they sit cleanly on the plaster
+    const totalSegs = Math.max(48, Math.round(pathLen * 0.4));
     const inset = 0.012;
-    scene.add(new THREE.Mesh(cylinderBand(Rleft - inset, th0, th1, 0, 0.14, "left", segs), baseMat));
-    scene.add(new THREE.Mesh(cylinderBand(Rright + inset, th0, th1, 0, 0.14, "right", segs), baseMat));
-    scene.add(new THREE.Mesh(cylinderBand(Rleft - inset, th0, th1, wallH - 0.1, wallH, "left", segs), crownMat));
-    scene.add(new THREE.Mesh(cylinderBand(Rright + inset, th0, th1, wallH - 0.1, wallH, "right", segs), crownMat));
 
-    scene.add(new THREE.Mesh(floorGeo(Rright, Rleft, th0, th1, segs, 0, true), floorMat));
-    scene.add(new THREE.Mesh(floorGeo(Rright, Rleft, th0, th1, segs, wallH, false), ceilMat));
+    const maps = {
+      plaster: wrapTex(plasterTexture(), 1, 1),
+      wood: wrapTex(woodTexture(), 1, 1),
+      concrete: wrapTex(concreteTexture(), 1, 1),
+      stone: wrapTex(stoneTexture(), 1, 1),
+      carpet: wrapTex(carpetTexture(), 1, 1)
+    };
 
-    // End wall
-    const end = pathAt(1);
-    const endGeo = new THREE.PlaneGeometry(cfg.hallW + 0.08, wallH);
-    const endMesh = new THREE.Mesh(endGeo, wallMat.clone());
-    const f = fwdDir(end.yaw);
-    endMesh.position.set(end.x + f.x * 0.04, wallH / 2, end.z + f.z * 0.04);
-    endMesh.rotation.y = end.yaw;
-    scene.add(endMesh);
+    roomSpans.forEach((span, si) => {
+      const room = ROOMS[span.id] || ROOMS.entrance;
+      const th0 = si === 0 ? -0.1 : span.theta0;
+      const th1 = si === roomSpans.length - 1 ? cfg.totalAngle + 0.08 : span.theta1;
+      const segs = Math.max(6, Math.round(totalSegs * Math.max(0.04, (span.t1 - span.t0))));
+      const wallMat = new THREE.MeshLambertMaterial({
+        map: maps.plaster,
+        color: room.wall,
+        side: THREE.DoubleSide
+      });
+      const baseMat = new THREE.MeshLambertMaterial({ color: room.base, side: THREE.DoubleSide });
+      const crownMat = new THREE.MeshLambertMaterial({ color: room.crown, side: THREE.DoubleSide });
+      const ceilMat = new THREE.MeshLambertMaterial({ color: room.ceil, side: THREE.DoubleSide });
+      const floorMapTex = floorMap(room.floorKind, maps);
+      const floorMat = room.floorKind === "carpet"
+        ? new THREE.MeshLambertMaterial({ map: floorMapTex, color: room.floor, side: THREE.DoubleSide })
+        : new THREE.MeshPhongMaterial({
+          map: floorMapTex,
+          color: room.floor,
+          shininess: room.floorKind === "wood" ? 14 : 8,
+          specular: room.floorKind === "wood" ? 0x3a2a18 : 0x2a2a28,
+          side: THREE.DoubleSide
+        });
+      scene.add(new THREE.Mesh(cylinderBand(Rleft, th0, th1, 0, wallH, "left", segs), wallMat));
+      scene.add(new THREE.Mesh(cylinderBand(Rright, th0, th1, 0, wallH, "right", segs), wallMat));
+      scene.add(new THREE.Mesh(cylinderBand(Rleft - inset, th0, th1, 0, 0.14, "left", segs), baseMat));
+      scene.add(new THREE.Mesh(cylinderBand(Rright + inset, th0, th1, 0, 0.14, "right", segs), baseMat));
+      scene.add(new THREE.Mesh(cylinderBand(Rleft - inset, th0, th1, wallH - 0.1, wallH, "left", segs), crownMat));
+      scene.add(new THREE.Mesh(cylinderBand(Rright + inset, th0, th1, wallH - 0.1, wallH, "right", segs), crownMat));
+      scene.add(new THREE.Mesh(floorGeo(Rright, Rleft, th0, th1, segs, 0, true), floorMat));
+      scene.add(new THREE.Mesh(floorGeo(Rright, Rleft, th0, th1, segs, wallH, false), ceilMat));
+      if (si === roomSpans.length - 1) {
+        const end = pathAt(1);
+        const endGeo = new THREE.PlaneGeometry(cfg.hallW + 0.08, wallH);
+        const endMesh = new THREE.Mesh(endGeo, wallMat.clone());
+        const f = fwdDir(end.yaw);
+        endMesh.position.set(end.x + f.x * 0.04, wallH / 2, end.z + f.z * 0.04);
+        endMesh.rotation.y = end.yaw;
+        scene.add(endMesh);
+      }
+    });
 
-    scene.add(new THREE.HemisphereLight(0xfff6e8, 0x6a4a30, 1.7));
-    scene.add(new THREE.AmbientLight(0x9a8a74, 1.05));
+    addDoorways();
+
+    const startRoom = ROOMS.entrance;
+    hemiLight = new THREE.HemisphereLight(startRoom.hemiSky, startRoom.hemiGround, startRoom.hemi);
+    ambLight = new THREE.AmbientLight(startRoom.amb, startRoom.ambI);
+    scene.add(hemiLight);
+    scene.add(ambLight);
 
     const nLights = Math.max(7, Math.round(pathLen / 5.6));
-    const fixtureMat = new THREE.MeshLambertMaterial({ color: 0x3a332c });
-    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe8b0 });
+    const fixtureMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const beamMat = new THREE.MeshBasicMaterial({
-      color: 0xffd9a0,
+      color: 0xffffff,
       transparent: true,
       opacity: 0.08,
       depthWrite: false,
@@ -991,21 +1288,29 @@
     const bulbMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 8, 6), bulbMat, nLights + 1);
     const coneMesh = new THREE.InstancedMesh(new THREE.ConeGeometry(1.05, 2.5, 12, 1, true), beamMat, nLights + 1);
     const trackMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.03, 1), fixtureMat, nLights);
+    railMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((nLights + 1) * 3), 3);
+    armMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((nLights + 1) * 3), 3);
+    bulbMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((nLights + 1) * 3), 3);
+    coneMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((nLights + 1) * 3), 3);
+    trackMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(nLights * 3), 3);
     const dummy = new THREE.Object3D();
     const lightStep = Math.max(4, Math.round(nLights / 8));
     const fillStep = Math.max(8, Math.round(nLights / 5));
+    const tmpC = new THREE.Color();
     let prev = null;
     for (let i = 0; i <= nLights; i++) {
-      const p = pathAt(i / nLights);
+      const t = i / nLights;
+      const p = pathAt(t);
+      const room = roomOf(t);
       if (i % lightStep === 0) {
-        const spot = new THREE.SpotLight(0xffe0b0, 20, 16, Math.PI / 6.5, 0.5, 1.0);
+        const spot = new THREE.SpotLight(room.light, room.spot, 16, Math.PI / 6.5, 0.5, 1.0);
         spot.position.set(p.x, wallH - 0.06, p.z);
         spot.target.position.set(p.x, 0.05, p.z);
         scene.add(spot);
         scene.add(spot.target);
       }
       if (i % fillStep === 0) {
-        const wash = new THREE.PointLight(0xffe3b8, 4.2, 12, 1.4);
+        const wash = new THREE.PointLight(room.light, room.wash, 12, 1.4);
         wash.position.set(p.x, wallH - 0.35, p.z);
         scene.add(wash);
       }
@@ -1015,6 +1320,9 @@
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
       railMesh.setMatrixAt(i, dummy.matrix);
+      tmpC.setHex(room.fixture);
+      railMesh.setColorAt(i, tmpC);
+      armMesh.setColorAt(i, tmpC);
 
       dummy.position.set(p.x, wallH - 0.09, p.z);
       dummy.rotation.set(0, 0, 0);
@@ -1024,13 +1332,18 @@
       dummy.position.set(p.x, wallH - 0.16, p.z);
       dummy.updateMatrix();
       bulbMesh.setMatrixAt(i, dummy.matrix);
+      tmpC.setHex(room.bulb);
+      bulbMesh.setColorAt(i, tmpC);
 
       dummy.position.set(p.x, wallH - 0.16 - 1.25, p.z);
       dummy.updateMatrix();
       coneMesh.setMatrixAt(i, dummy.matrix);
+      tmpC.setHex(room.beam);
+      coneMesh.setColorAt(i, tmpC);
 
       if (prev) {
-        const mid = pathAt((i - 0.5) / nLights);
+        const midT = (i - 0.5) / nLights;
+        const mid = pathAt(midT);
         const dx = p.x - prev.x, dz = p.z - prev.z;
         const len = Math.sqrt(dx * dx + dz * dz) + 0.04;
         dummy.position.set(mid.x, wallH - 0.015, mid.z);
@@ -1038,6 +1351,8 @@
         dummy.scale.set(1, 1, len);
         dummy.updateMatrix();
         trackMesh.setMatrixAt(i - 1, dummy.matrix);
+        tmpC.setHex(roomOf(midT).fixture);
+        trackMesh.setColorAt(i - 1, tmpC);
       }
       prev = { x: p.x, z: p.z };
     }
@@ -1046,10 +1361,16 @@
     bulbMesh.instanceMatrix.needsUpdate = true;
     coneMesh.instanceMatrix.needsUpdate = true;
     trackMesh.instanceMatrix.needsUpdate = true;
+    railMesh.instanceColor.needsUpdate = true;
+    armMesh.instanceColor.needsUpdate = true;
+    bulbMesh.instanceColor.needsUpdate = true;
+    coneMesh.instanceColor.needsUpdate = true;
+    trackMesh.instanceColor.needsUpdate = true;
     railMesh.frustumCulled = armMesh.frustumCulled = bulbMesh.frustumCulled = false;
     coneMesh.frustumCulled = trackMesh.frustumCulled = false;
     scene.add(railMesh, armMesh, bulbMesh, coneMesh, trackMesh);
-    const endLight = new THREE.PointLight(0xffe6c0, 8, 12, 1.2);
+    const endRoom = roomOf(0.97);
+    const endLight = new THREE.PointLight(endRoom.light, 8, 12, 1.2);
     const endP = pathAt(0.97);
     endLight.position.set(endP.x, wallH * 0.7, endP.z);
     scene.add(endLight);
@@ -1173,31 +1494,32 @@
     if (line) ctx.fillText(line, x, y);
   }
 
-  function titleTexture(kicker, title, sub) {
+  function titleTexture(kicker, title, sub, roomId) {
+    const pal = signTheme(roomId);
     const W = 512, H = 210;
     return makeCanvasTexture(W, H, (ctx) => {
       const g = ctx.createLinearGradient(0, 0, 0, H);
-      g.addColorStop(0, "#f6efe3");
-      g.addColorStop(1, "#e6d8c2");
+      g.addColorStop(0, pal.paper0);
+      g.addColorStop(1, pal.paper1);
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = "#c4a574";
+      ctx.strokeStyle = pal.rule;
       ctx.lineWidth = 3;
       ctx.strokeRect(1.5, 1.5, W - 3, H - 3);
-      ctx.strokeStyle = "#8d6d3e";
+      ctx.strokeStyle = pal.kicker;
       ctx.lineWidth = 1.5;
       ctx.strokeRect(9, 9, W - 18, H - 18);
       ctx.textAlign = "center";
       if (kicker) {
-        ctx.fillStyle = "#8d6d3e";
+        ctx.fillStyle = pal.kicker;
         ctx.font = "700 12px 'Source Sans 3', sans-serif";
         ctx.fillText(String(kicker).toUpperCase(), W / 2, 45);
       }
-      ctx.fillStyle = "#1c1712";
+      ctx.fillStyle = pal.ink;
       ctx.font = "600 27px 'Cormorant Garamond', serif";
       wrapText(ctx, title, W / 2, sub ? 95 : 110, W - 60, 31);
       if (sub) {
-        ctx.fillStyle = "#4a4036";
+        ctx.fillStyle = pal.sub;
         ctx.font = "italic 500 14px 'Cormorant Garamond', serif";
         wrapText(ctx, sub, W / 2, 165, W - 70, 18);
       }
@@ -1281,7 +1603,7 @@
   }
 
   function placeTitle(sec, t) {
-    const tex = titleTexture(sec.kicker, sec.wall);
+    const tex = titleTexture(sec.kicker, sec.wall, null, sec.id);
     const w = 1.7, h = 0.7;
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
@@ -1291,7 +1613,7 @@
   }
 
   function placeSign(t) {
-    const tex = titleTexture("Warren Daisey", "A Gallery of Accomplishments", "Scroll or swipe to walk through the hall");
+    const tex = titleTexture("Warren Daisey", "A Gallery of Accomplishments", "Scroll or swipe to walk through the hall", "entrance");
     const w = 1.9, h = 0.85;
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
@@ -1301,7 +1623,7 @@
   }
 
   function placeExit(t) {
-    const tex = titleTexture("The exit", "Let’s Connect", "Recruiting for biomedical or technical sales, or want to talk about Fold-Out-Fit?");
+    const tex = titleTexture("The exit", "Let’s Connect", "Recruiting for biomedical or technical sales, or want to talk about Fold-Out-Fit?", "contact");
     const w = 2.1, h = 0.95;
     const mesh = new THREE.Mesh(
       new THREE.PlaneGeometry(w, h),
@@ -1383,6 +1705,8 @@
     renderer = null;
     scene = null;
     camera = null;
+    hemiLight = null;
+    ambLight = null;
     clickables = [];
   }
 
@@ -1395,11 +1719,12 @@
     cfg = layoutConfig();
     estimatePath();
     fitPathToLength();
+    roomSpans = computeSectionSpans();
 
     if (world) world.style.display = "none";
     scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0c0a08);
-    scene.fog = new THREE.Fog(0x1c1612, 16, 44);
+    scene.background = new THREE.Color(ROOMS.entrance.bg);
+    scene.fog = new THREE.Fog(ROOMS.entrance.fog, ROOMS.entrance.fogNear, ROOMS.entrance.fogFar);
 
     const w = stage.clientWidth || window.innerWidth;
     const h = stage.clientHeight || window.innerHeight;
@@ -1803,6 +2128,7 @@
     // cannot overshoot or add yaw beyond the position-based view.
     _lookAt.copy(_lookDesired);
     camera.lookAt(_lookAt);
+    applyRoomAtmosphere(cameraT);
 
     loadNearbyTextures();
 
