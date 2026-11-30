@@ -512,7 +512,6 @@
   let keyBack = false;
   let drag = null;
   let suppressClick = false;
-  let lookReady = false;
   let lastTab = "";
   let hintHidden = false;
   let exitShown = false;
@@ -540,7 +539,6 @@
   let canvasOffscreen = false;
   let qualityDropped = false;
   let slowFrames = 0;
-  let lookErr = 0;
   let lastProgressT = -1;
   let pauseBound = false;
   let resizeTimer = 0;
@@ -549,7 +547,6 @@
   const KEY_SPEED = 2.7;
   const PX_TO_M = 0.028;
   const POS_RATE = 8.5;
-  const LOOK_RATE = 7.5;
   const KEY_FWD = new Set(["ArrowDown", "ArrowRight", "w", "W", "d", "D"]);
   const KEY_BACK = new Set(["ArrowUp", "ArrowLeft", "s", "S", "a", "A"]);
 
@@ -601,7 +598,6 @@
     if (pageIsPaused()) return false;
     if (keyFwd || keyBack || drag || glide) return true;
     if (Math.abs(targetT - cameraT) > 0.00012) return true;
-    if (lookErr > 1e-6) return true;
     return false;
   }
 
@@ -1414,7 +1410,6 @@
       _lookAt = new THREE.Vector3();
       _lookDesired = new THREE.Vector3();
     }
-    lookReady = false;
     texLoader = new THREE.TextureLoader();
 
     qualityDropped = false;
@@ -1804,13 +1799,9 @@
       lz += (wz / sumW - lz) * k;
     }
     _lookDesired.set(lx, ly, lz);
-    if (immediate || !lookReady) {
-      _lookAt.copy(_lookDesired);
-      lookReady = true;
-    } else {
-      _lookAt.lerp(_lookDesired, 1 - Math.exp(-LOOK_RATE * dts));
-    }
-    lookErr = _lookAt.distanceToSquared(_lookDesired);
+    // Heading is a pure function of cameraT: no look lerp, so a fast flick
+    // cannot overshoot or add yaw beyond the position-based view.
+    _lookAt.copy(_lookDesired);
     camera.lookAt(_lookAt);
 
     loadNearbyTextures();
@@ -2106,14 +2097,12 @@
         targetT = clamp01(t);
         if (immediate) {
           cameraT = targetT;
-          lookReady = false;
           applyCamera(true, 0);
           if (renderer && scene && camera) renderer.render(scene, camera);
         } else kickRender();
       },
       snap: () => {
         cameraT = targetT;
-        lookReady = false;
         applyCamera(true, 0);
         if (renderer && scene && camera) renderer.render(scene, camera);
       },
