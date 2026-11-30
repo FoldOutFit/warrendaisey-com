@@ -1,4 +1,4 @@
-/* style2 gallery — curved hallway, scroll walks forward */
+/* /gallery — curved hallway, scroll walks forward */
 (function () {
   "use strict";
 
