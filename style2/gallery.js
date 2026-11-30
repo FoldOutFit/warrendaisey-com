@@ -652,6 +652,20 @@
     return p;
   }
 
+  // Look-ahead past the end of the arc goes straight along the final heading
+  // so the camera does not yaw into the side wall when aheadT would clamp to 1.
+  function pathAhead(t, meters, out) {
+    t = clamp01(t);
+    const remain = (1 - t) * pathLen;
+    if (meters <= remain) return pathAt(t + meters / pathLen, out);
+    const p = pathAt(1, out);
+    const f = fwdDir(p.yaw);
+    const extra = meters - remain;
+    p.x += f.x * extra;
+    p.z += f.z * extra;
+    return p;
+  }
+
   function leftDir(yaw) {
     // Outward (left / outer wall) from heading. yaw = -theta.
     return { x: -Math.cos(yaw), z: Math.sin(yaw) };
@@ -1776,8 +1790,7 @@
     }
     const hasArt = sumW > 1e-4;
     const aheadDist = hasArt ? 3.1 : 4.2;
-    const aheadT = Math.min(1, cameraT + aheadDist / pathLen);
-    const ahead = pathAt(aheadT, _ahead);
+    const ahead = pathAhead(cameraT, aheadDist, _ahead);
     const axdir = -Math.cos(ahead.yaw);
     const azdir = Math.sin(ahead.yaw);
     const bias = hasArt ? (cfg.lookBias || 1.25) : 0.5;
