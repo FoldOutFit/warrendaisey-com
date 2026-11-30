@@ -85,3 +85,49 @@
   .contact-hero{grid-template-columns:1fr;justify-items:start;gap:1.8rem}
   .contact-portrait{width:8.75rem;height:8.75rem}
 }
+
+/* Research paper */
+.paper-hero{padding:3.6rem 0 3.4rem}
+.paper-hero .wrap{max-width:48rem}
+.page-hero.paper-hero h1{font-size:clamp(1.75rem,3.5vw,2.65rem);line-height:1.18;font-weight:600;max-width:40rem;text-wrap:balance}
+.paper-hero .paper-author{margin-top:1.15rem;font-family:var(--serif);font-size:1.55rem;color:var(--sun);line-height:1.2}
+.paper-hero .paper-course,.paper-hero .paper-date{margin-top:.35rem;font-family:var(--label);font-size:.84rem;letter-spacing:.06em;font-weight:600;color:rgba(255,255,255,.88)}
+.paper-hero .kicker{color:var(--sun);margin-top:1.35rem;padding-top:1.05rem;border-top:1px solid rgba(255,255,255,.28)}
+.paper-hero .paper-abstract{max-width:44rem;margin-top:.15rem;color:rgba(255,255,255,.92);font-size:1.05rem;line-height:1.7}
+.paper-hero .hero-actions{margin-top:1.25rem}
+.paper-hero .btn{margin-top:0}
+.research-sec{padding-top:3rem}
+.research-sheet{position:relative;background:#fff;border:2px solid var(--navy);border-radius:var(--r);padding:clamp(1.4rem,4vw,3rem);box-shadow:8px 8px 0 var(--teal);max-width:48rem;margin:0 auto}
+.research-sheet::before{content:"";position:absolute;left:0;right:0;top:0;height:10px;border-radius:16px 16px 0 0;background:var(--coral)}
+.research-paper{font-size:1.125rem;line-height:1.75;color:var(--ink);overflow-wrap:break-word;hyphens:auto}
+.research-paper > header{margin:0 0 1.5rem;padding-bottom:1.15rem;border-bottom:2px solid var(--line)}
+.research-paper > header h1{font-size:clamp(1.7rem,3vw,2.25rem);line-height:1.2;font-weight:600}
+.research-paper > header p{margin-top:.15rem;color:var(--muted);line-height:1.35}
+.research-paper > header .byline{margin-top:.9rem;font-family:var(--serif);font-size:1.4rem;color:var(--navy);font-weight:600}
+.research-paper h2{font-size:clamp(1.55rem,2.6vw,2rem);line-height:1.2;margin:2.3rem 0 .75rem;letter-spacing:0;scroll-margin-top:5.5rem}
+.research-paper h3{font-size:1.32rem;line-height:1.28;margin:1.6rem 0 .45rem;scroll-margin-top:5.5rem}
+.research-paper h4{font-family:var(--serif);font-size:1.16rem;line-height:1.3;color:var(--navy);font-weight:600;margin:1.25rem 0 .35rem;scroll-margin-top:5.5rem}
+.research-paper p+p{margin-top:1rem}
+.research-paper .reference{padding-left:1.6rem;text-indent:-1.6rem;margin-top:.75rem;font-size:1.02rem;line-height:1.55;overflow-wrap:anywhere}
+.research-paper .table-note{margin-top:.75rem;font-size:.95rem;line-height:1.55;color:var(--muted)}
+.table-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:1.35rem 0 .15rem;border:2px solid var(--navy);border-radius:12px;background:#fff;container-type:inline-size}
+.table-scroll:focus-visible{outline:3px solid var(--violet);outline-offset:3px}
+.research-paper table{width:100%;min-width:34rem;border-collapse:separate;border-spacing:0;font-size:.98rem;line-height:1.4;font-variant-numeric:tabular-nums}
+.research-paper caption{caption-side:top;text-align:left;font-family:var(--serif);font-weight:600;font-size:1.15rem;line-height:1.35;color:var(--navy);padding:.9rem 1rem .55rem;font-variant-numeric:lining-nums;text-wrap:balance;width:100cqi;max-width:100cqi;box-sizing:border-box;position:sticky;left:0;background:#fff}
+.research-paper th,.research-paper td{padding:.55rem .75rem;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+.research-paper th:first-child,.research-paper td:first-child{text-align:left}
+.research-paper tr:first-child th{background:var(--navy);color:#fff;font-family:var(--label);font-size:.74rem;letter-spacing:.04em;font-weight:700;border-bottom:0;white-space:nowrap}
+.research-paper tbody tr:nth-child(even) td{background:var(--blush)}
+.research-paper tbody tr:nth-child(even) td:first-child{background:var(--blush)}
+.research-paper tbody tr:last-child td{border-bottom:0}
+.research-end{max-width:48rem;margin:1.8rem auto 0}
+@media (max-width:820px){
+  .paper-hero{padding:2.6rem 0 2.4rem}
+  .page-hero.paper-hero h1{font-size:clamp(1.55rem,6.4vw,2rem)}
+  .research-sheet{padding:1.35rem 1.05rem 1.5rem;box-shadow:5px 5px 0 var(--teal)}
+  .research-paper{font-size:1.05rem;line-height:1.7}
+  .research-paper table{min-width:32rem;font-size:.9rem}
+  .research-paper th,.research-paper td{padding:.45rem .55rem}
+  .research-end .download-bar{align-items:stretch}
+  .research-end .btn{width:100%;justify-content:center}
+}
