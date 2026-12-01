@@ -249,6 +249,7 @@
     .app-row .t{min-width:0;flex:1}
     .app-row .t b{display:block;font-family:var(--serif);font-size:1.15rem;color:var(--navy);line-height:1.15}
     .app-row .t span{display:block;font-size:.85rem;color:var(--muted);line-height:1.3}
+    .app-row .t .sz{font-family:var(--label);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;color:var(--navy-2);margin-top:.12rem}
     .app-row .flip{font-family:var(--label);font-size:.55rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;background:transparent;border:1px solid var(--line);border-radius:999px;padding:.3rem .55rem;color:var(--navy);cursor:pointer;flex:none}
     .app-row .flip:hover{border-color:var(--gold)}
     .left-list .list-head h2{color:var(--coral)}
@@ -308,7 +309,7 @@
   <noscript><p class="noscript">This page needs JavaScript to swipe through the apps.</p></noscript>
   <script>
   (function () {
-    const KEY = "wd-apps-swipe-v1";
+    const KEY = "wd-apps-swipe-v2";
     const THRESHOLD = 88;
     let APPS = [];
     let BY_ID = {};
@@ -382,7 +383,7 @@
         '<article class="' + cls + '" data-id="' + escapeHtml(a.id) + '">' +
           '<div class="stamp left">Delete</div>' +
           '<div class="stamp right">Keep</div>' +
-          '<p class="eyebrow">Offloaded app ' + a.n + "</p>" +
+          '<p class="eyebrow">' + escapeHtml(a.size) + (a.offloaded ? " · Offloaded" : "") + "</p>" +
           iconHTML(a, "icon") +
           "<h1>" + escapeHtml(a.name) + "</h1>" +
           (meta ? '<p class="meta">' + escapeHtml(meta) + "</p>" : "") +
@@ -521,14 +522,17 @@
       document.body.removeChild(ta); done();
     }
 
-    function names(ids) { return ids.map((id) => BY_ID[id].name); }
+    function bySize(ids) {
+      return ids.slice().sort(function (a, b) { return (BY_ID[a].n || 0) - (BY_ID[b].n || 0); });
+    }
+    function names(ids) { return bySize(ids).map((id) => BY_ID[id].name + " — " + BY_ID[id].size); }
     function exportText() {
       const d = new Date();
       const pend = remaining();
-      let t = "Warren's offloaded iPhone apps — sorted " + d.toLocaleDateString() + "\n\n";
+      let t = "Warren's iPhone apps — sorted " + d.toLocaleDateString() + "\n\n";
       t += "DELETE (" + state.left.length + ")\n" + names(state.left).map((n) => "- " + n).join("\n") + "\n\n";
       t += "KEEP (" + state.right.length + ")\n" + names(state.right).map((n) => "- " + n).join("\n") + "\n";
-      if (pend.length) t += "\nNOT SORTED YET (" + pend.length + ")\n" + pend.map((a) => "- " + a.name).join("\n") + "\n";
+      if (pend.length) t += "\nNOT SORTED YET (" + pend.length + ")\n" + pend.map((a) => "- " + a.name + " — " + a.size).join("\n") + "\n";
       return t;
     }
     function downloadText() {
@@ -550,8 +554,8 @@
           '<button type="button" class="copy-btn" data-act="copy-all">Copy both lists</button>' +
           '<button type="button" class="ghost-btn" data-act="download">Export .txt</button>' +
         "</div>" +
-        listBlock("left", "Delete", state.left) +
-        listBlock("right", "Keep", state.right);
+        listBlock("left", "Delete", bySize(state.left)) +
+        listBlock("right", "Keep", bySize(state.right));
     }
 
     function listBlock(id, title, ids) {
@@ -560,7 +564,7 @@
             const a = BY_ID[x];
             return '<div class="app-row">' +
               (a.icon ? '<img src="' + escapeHtml(a.icon) + '" alt="" loading="lazy">' : '<div class="mini-ph" aria-hidden="true">' + initial(a.name) + "</div>") +
-              '<div class="t"><b>' + escapeHtml(a.name) + "</b><span>" + escapeHtml(a.desc) + "</span></div>" +
+              '<div class="t"><b>' + escapeHtml(a.name) + '</b><span class="sz">' + escapeHtml(a.size) + (a.offloaded ? " · Offloaded" : "") + "</span><span>" + escapeHtml(a.desc) + "</span></div>" +
               '<button type="button" class="flip" data-flip="' + escapeHtml(a.id) + '">' + (id === "left" ? "Keep instead" : "Delete instead") + "</button>" +
             "</div>";
           }).join("")
