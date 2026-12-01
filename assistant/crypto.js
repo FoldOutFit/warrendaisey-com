@@ -1,10 +1,16 @@
 /* Browser half of assistant/tools/encrypt.mjs. AES-GCM with a key derived
    from the passphrase by PBKDF2-SHA256. The iteration count, salt, and IV
-   come from the encrypted file. The passphrase is never written to storage. */
+   come from the encrypted file.
+
+   wd-assistant-session holds the raw AES key for this tab and this file only.
+   wd-assistant-device holds the passphrase in localStorage so a later briefing
+   (a new salt and IV) can unlock on this phone. Lock this device clears both.
+   The passphrase is never sent to the network. */
 (function (global) {
   var text = new TextEncoder();
   var decoded = new TextDecoder();
   var SESSION_KEY = "wd-assistant-session";
+  var DEVICE_KEY = "wd-assistant-device";
 
   function fail(code, message) {
     var err = new Error(message);
@@ -119,11 +125,33 @@
     try { sessionStorage.removeItem(SESSION_KEY); } catch (e) {}
   }
 
+  function saveDevice(passphrase) {
+    if (!passphrase) throw fail("passphrase", "Enter your passphrase.");
+    localStorage.setItem(DEVICE_KEY, JSON.stringify({ v: 1, secret: passphrase }));
+  }
+
+  function readDevice() {
+    try {
+      var saved = JSON.parse(localStorage.getItem(DEVICE_KEY) || "null");
+      if (!saved || saved.v !== 1 || typeof saved.secret !== "string" || !saved.secret) return "";
+      return saved.secret;
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function clearDevice() {
+    try { localStorage.removeItem(DEVICE_KEY); } catch (e) {}
+  }
+
   global.AssistantCrypto = {
     unlock: unlock,
     decryptWithRaw: decryptWithRaw,
     saveSession: saveSession,
     readSession: readSession,
-    clearSession: clearSession
+    clearSession: clearSession,
+    saveDevice: saveDevice,
+    readDevice: readDevice,
+    clearDevice: clearDevice
   };
 })(window);
