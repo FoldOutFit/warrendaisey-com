@@ -522,7 +522,10 @@
       document.body.removeChild(ta); done();
     }
 
-    function names(ids) { return ids.map((id) => BY_ID[id].name + " — " + BY_ID[id].size); }
+    function bySize(ids) {
+      return ids.slice().sort(function (a, b) { return (BY_ID[a].n || 0) - (BY_ID[b].n || 0); });
+    }
+    function names(ids) { return bySize(ids).map((id) => BY_ID[id].name + " — " + BY_ID[id].size); }
     function exportText() {
       const d = new Date();
       const pend = remaining();
@@ -551,8 +554,8 @@
           '<button type="button" class="copy-btn" data-act="copy-all">Copy both lists</button>' +
           '<button type="button" class="ghost-btn" data-act="download">Export .txt</button>' +
         "</div>" +
-        listBlock("left", "Delete", state.left) +
-        listBlock("right", "Keep", state.right);
+        listBlock("left", "Delete", bySize(state.left)) +
+        listBlock("right", "Keep", bySize(state.right));
     }
 
     function listBlock(id, title, ids) {
