@@ -16,6 +16,7 @@
   var pendingFile = null;
   var pendingSrc = "";
   var busyUnlock = false;
+  var autoUnlockMiss = false;
   var proofBusy = false;
   var toastTimer = 0;
   var usedDomIds = {};
@@ -858,14 +859,104 @@
   function revealForm(src) {
     form.hidden = false;
     showLinks(src);
+    var forget = document.getElementById("forget-device");
+    var saved = "";
+    try { saved = window.AssistantCrypto.readDevice(); } catch (e) { saved = ""; }
+    if (forget) forget.hidden = !saved;
     if (src === "sample.enc.json") {
       setGate("Sample briefing. The test passphrase is demo.", "");
     } else {
-      setGate("Enter your passphrase to open today’s briefing.", "");
+      setGate("Choose the key file, or enter your passphrase, to open today’s briefing.", "");
     }
+    document.getElementById("passphrase").value = "";
+  }
+
+  function readKeyFile(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || file.size > 65536) {
+        reject(Object.assign(new Error("Choose a small text file that contains only the passphrase."), { code: "file" }));
+        return;
+      }
+      var reader = new FileReader();
+      reader.onerror = function () {
+        reject(Object.assign(new Error("Couldn’t read that key file."), { code: "file" }));
+      };
+      reader.onload = function () {
+        resolve(typeof reader.result === "string" ? reader.result.trim() : "");
+      };
+      reader.readAsText(file, "UTF-8");
+    });
+  }
+
+  function unlockWith(passphrase) {
+    if (!pendingFile || busyUnlock) return;
+    if (!passphrase) {
+      setGate("Enter your passphrase or choose a key file.", "error");
+      return;
+    }
+    busyUnlock = true;
     var input = document.getElementById("passphrase");
-    input.value = "";
-    input.focus();
+    var fileInput = document.getElementById("key-file");
+    var submit = form.querySelector(".unlock");
+    submit.disabled = true;
+    setGate("Unlocking… This can take a moment.", "");
+    window.AssistantCrypto.unlock(pendingFile, passphrase).then(function (result) {
+      input.value = "";
+      if (fileInput) fileInput.value = "";
+      var remembered = true;
+      try {
+        window.AssistantCrypto.saveDevice(passphrase);
+      } catch (e) {
+        remembered = false;
+      }
+      autoUnlockMiss = false;
+      return window.AssistantCrypto.saveSession(pendingSrc, pendingFile, result.key).catch(function () {}).then(function () {
+        start(result.data, { demo: false });
+        if (!remembered) toast("This phone couldn’t save the key, so the next briefing will ask again.");
+      });
+    }).catch(function (err) {
+      if (autoUnlockMiss && err && err.code === "passphrase") {
+        window.AssistantCrypto.clearDevice();
+        autoUnlockMiss = false;
+        var forget = document.getElementById("forget-device");
+        if (forget) forget.hidden = true;
+      }
+      setGate((err && err.message) || "That passphrase did not unlock this briefing.", "error");
+      input.focus();
+    }).then(function () {
+      busyUnlock = false;
+      submit.disabled = false;
+    });
+  }
+
+  function tryDevice(file, src) {
+    var secret = "";
+    try { secret = window.AssistantCrypto.readDevice(); } catch (e) { secret = ""; }
+    if (!secret) {
+      autoUnlockMiss = false;
+      revealForm(src);
+      return Promise.resolve();
+    }
+    setGate("Opening this phone’s saved briefing…", "");
+    return window.AssistantCrypto.unlock(file, secret).then(function (result) {
+      autoUnlockMiss = false;
+      return window.AssistantCrypto.saveSession(src, file, result.key).catch(function () {}).then(function () {
+        try { start(result.data, { demo: false }); }
+        catch (err) { showGateMessage(err.message); }
+      });
+    }, function () {
+      autoUnlockMiss = true;
+      revealForm(src);
+      setGate("This phone’s saved key did not open this briefing. Choose the key file or enter the passphrase.", "error");
+    });
+  }
+
+  function forgetDevice() {
+    window.AssistantCrypto.clearDevice();
+    window.AssistantCrypto.clearSession();
+    autoUnlockMiss = false;
+    if (demoMode) window.location.href = window.location.pathname;
+    else window.location.reload();
   }
 
   function encName() {
@@ -892,23 +983,17 @@
     var src = encName();
     setGate("Loading today’s briefing…", "");
     loadJson(src).then(function (file) {
+      pendingFile = file;
+      pendingSrc = src;
       var raw = window.AssistantCrypto.readSession(src, file);
-      if (!raw) {
-        pendingFile = file;
-        pendingSrc = src;
-        revealForm(src);
-        return;
-      }
+      if (!raw) return tryDevice(file, src);
       setGate("Unlocking this tab’s saved key…", "");
-      window.AssistantCrypto.decryptWithRaw(file, raw).then(function (data) {
+      return window.AssistantCrypto.decryptWithRaw(file, raw).then(function (data) {
         try { start(data, { demo: false }); }
         catch (err) { showGateMessage(err.message); }
       }, function () {
         window.AssistantCrypto.clearSession();
-        pendingFile = file;
-        pendingSrc = src;
-        revealForm(src);
-        setGate("The saved key no longer matches this briefing. Enter your passphrase.", "error");
+        return tryDevice(file, src);
       });
     }, function (err) {
       showGateMessage(err.message || "Couldn’t download the briefing.");
@@ -917,28 +1002,23 @@
 
   form.addEventListener("submit", function (event) {
     event.preventDefault();
-    if (!pendingFile || busyUnlock) return;
-    busyUnlock = true;
-    var input = document.getElementById("passphrase");
-    var passphrase = input.value;
-    var remember = document.getElementById("remember").checked;
-    var submit = form.querySelector(".unlock");
-    submit.disabled = true;
-    setGate("Unlocking… This can take a moment.", "");
-    window.AssistantCrypto.unlock(pendingFile, passphrase).then(function (result) {
+    unlockWith(document.getElementById("passphrase").value.trim());
+  });
+
+  document.getElementById("key-file").addEventListener("change", function () {
+    var input = this;
+    var file = input.files && input.files[0];
+    if (!file || busyUnlock) return;
+    readKeyFile(file).then(function (passphrase) {
       input.value = "";
-      var saved = remember
-        ? window.AssistantCrypto.saveSession(pendingSrc, pendingFile, result.key)
-        : Promise.resolve();
-      return saved.catch(function () {}).then(function () {
-        start(result.data, { demo: false });
-      });
-    }).catch(function (err) {
-      setGate((err && err.message) || "That passphrase did not unlock this briefing.", "error");
-      input.focus();
-    }).then(function () {
-      busyUnlock = false;
-      submit.disabled = false;
+      if (!passphrase) {
+        setGate("That key file was empty.", "error");
+        return;
+      }
+      unlockWith(passphrase);
+    }, function (err) {
+      input.value = "";
+      setGate((err && err.message) || "Couldn’t read that key file.", "error");
     });
   });
 
@@ -950,11 +1030,8 @@
     this.setAttribute("aria-pressed", show ? "true" : "false");
   });
 
-  document.getElementById("lock").addEventListener("click", function () {
-    window.AssistantCrypto.clearSession();
-    if (demoMode) window.location.href = window.location.pathname;
-    else window.location.reload();
-  });
+  document.getElementById("lock").addEventListener("click", forgetDevice);
+  document.getElementById("forget-device").addEventListener("click", forgetDevice);
 
   board.addEventListener("click", function (event) {
     var filterBtn = event.target.closest("[data-filter]");

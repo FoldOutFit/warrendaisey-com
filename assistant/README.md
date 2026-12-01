@@ -113,9 +113,17 @@ UTF-8 JSON. `encrypt.mjs check` and `encrypt` both refuse a file that does not m
 }
 ```
 
-The browser derives a 256-bit AES key with PBKDF2-SHA256 and the iteration count stored in the file (100,000 through 2,000,000). A wrong passphrase fails authentication. The passphrase is not saved.
+The browser derives a 256-bit AES key with PBKDF2-SHA256 and the iteration count stored in the file (100,000 through 2,000,000). A wrong passphrase fails authentication.
 
-If “Remember the unlock key in this tab” is checked, the raw AES key is kept in `sessionStorage` under `wd-assistant-session`, tied to that file’s salt and IV. Closing the tab clears it. A new briefing has a new salt, so the saved key no longer matches.
+**Choose key file** reads a `.txt` file as UTF-8, trims it, and uses that text as the passphrase. The typed passphrase is the fallback. The file contents are not logged, shown, or uploaded.
+
+After a successful unlock, this browser stores the passphrase in `localStorage` under `wd-assistant-device`. The next visit unlocks before the form is shown, including when `data.enc.json` has a new salt and IV. If that saved passphrase does not open the current file, the form returns and the saved value stays. A later successful unlock replaces it. If that new attempt also fails, the saved value is removed.
+
+`sessionStorage` key `wd-assistant-session` still holds the raw AES key for this tab and this file’s salt and IV. Closing the tab clears it. It does not open the next briefing.
+
+**Lock this device** on the briefing, and **Forget this phone** on the gate once a key is saved, wipe `wd-assistant-device` and the session key.
+
+iPhone Safari cannot reopen a file on its own. Pick the key file once from the Files app. Later visits in normal Safari open by themselves until you lock the device. A private tab cannot keep the key. Safari may drop site data after a long stretch with no visits; pick the file again if that happens. Unlocking the encrypted sample stores the passphrase `demo` on that phone and replaces a real key, so don’t do that on the phone you use for the daily briefing.
 
 ## `encrypt.mjs`
 

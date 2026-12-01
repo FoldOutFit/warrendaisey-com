@@ -47,6 +47,27 @@
 .check input{width:1.2rem;height:1.2rem;margin-top:.25rem;accent-color:var(--navy);flex:0 0 auto}
 .unlock{width:100%;justify-content:center;cursor:pointer}
 .unlock:disabled{opacity:.55;cursor:not-allowed;transform:none;box-shadow:none}
+.key-file{
+  width:100%;
+  border:2px solid var(--navy);
+  border-radius:14px;
+  padding:.65rem .75rem;
+  font:inherit;
+  color:var(--ink);
+  background:#fff;
+  min-height:48px;
+}
+.gate-or{
+  margin:.95rem 0 .15rem;
+  font-family:var(--label);
+  font-size:.72rem;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  font-weight:700;
+  color:var(--navy);
+}
+.device-note{margin:.85rem 0 .95rem;font-size:1rem}
+.forget{width:100%;margin-top:.75rem}
 .gate-links{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:1rem}
 .gate-links a{text-decoration:none}
 

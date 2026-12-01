@@ -14,7 +14,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Josefin+Sans:wght@400;600;700&family=Caveat:wght@600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles.css">
   <link rel="stylesheet" href="../pages.css">
-  <link rel="stylesheet" href="assistant.css?v=1">
+  <link rel="stylesheet" href="assistant.css?v=2">
 </head>
 <body class="assistant-page">
   <a class="skip" href="#main">Skip to content</a>
@@ -61,17 +61,20 @@
           <p class="gate-status" id="gate-status" role="status">Loading today’s briefing…</p>
           <form id="unlock" hidden>
             <div class="field">
+              <label for="key-file"><span>Choose key file</span></label>
+              <input id="key-file" class="key-file" type="file" accept=".txt,text/plain">
+            </div>
+            <p class="gate-or">or type it</p>
+            <div class="field">
               <label for="passphrase"><span>Passphrase</span></label>
               <div class="pass-row">
                 <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required>
                 <button type="button" class="text-btn" id="toggle-pass" aria-pressed="false">Show</button>
               </div>
             </div>
-            <label class="check">
-              <input id="remember" type="checkbox">
-              <span>Remember the unlock key in this tab until I close it. The passphrase itself stays off this device’s saved page data.</span>
-            </label>
+            <p class="device-note">After one unlock, this phone opens later briefings on its own. On iPhone, choose the key file once from the Files app. This page cannot open that file by itself later.</p>
             <button class="btn btn-coral unlock" type="submit">Unlock</button>
+            <button type="button" class="text-btn forget" id="forget-device" hidden>Forget this phone</button>
           </form>
           <p class="gate-links" id="gate-links" hidden>
             <a class="text-btn" href="?demo=1">Open the fictional demo</a>
@@ -84,7 +87,7 @@
         <p class="banner" id="demo-banner" hidden><strong>Demo.</strong> These tasks and people are fictional. Proofread still calls the free assistant. Send, Done, and Snooze post to the sample endpoint, which does not accept mail.</p>
         <div class="summary">
           <p id="counts" aria-live="polite"></p>
-          <button type="button" class="text-btn" id="lock">Lock</button>
+          <button type="button" class="text-btn" id="lock">Lock this device</button>
         </div>
         <div id="lists"></div>
       </section>
@@ -104,9 +107,9 @@
     </div>
   </footer>
   <script src="../script.js"></script>
-  <script src="crypto.js?v=1"></script>
+  <script src="crypto.js?v=2"></script>
   <script src="actions.js?v=1"></script>
   <script src="pollinations.js?v=1"></script>
-  <script src="assistant.js?v=1"></script>
+  <script src="assistant.js?v=2"></script>
 </body>
 </html>
