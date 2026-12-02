@@ -5,7 +5,9 @@
    Read either list with no key:
      curl -sS https://mantledb.sh/v2/wd-trip-swipe-k7m3/W
      curl -sS https://mantledb.sh/v2/wd-trip-swipe-k7m3/S
-   Each item is {id, name, location, decision: "yes"|"no", timestamp}. */
+   Each item is {id, name, location, decision: "yes"|"no"|"skip", timestamp}.
+   Left is a pass ("no"). Right is a want ("yes"). The Skip button records "skip"
+   and does not count as yes or no. */
 (function () {
   var REMOTE_NS = "wd-trip-swipe-k7m3";
   var REMOTE_KEY = "8e7d6898686f9d70638a5f6ccf76a6f40f451356e3ffe26d7c1ce0b21a7daa33";
@@ -21,7 +23,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var stackEl = $("stack"), progressEl = $("progress"), barEl = $("bar"), syncEl = $("sync");
   var undoBtn = $("undo-btn"), undoFab = $("undo-fab"), resetBtn = $("reset-btn");
-  var btnLeft = $("btn-left"), btnRight = $("btn-right");
+  var btnLeft = $("btn-left"), btnRight = $("btn-right"), btnSkip = $("btn-skip");
   var tabSwipe = $("tab-swipe"), tabResults = $("tab-results");
   var resultsEl = $("results"), resultsInner = $("results-inner"), deckEl = $("deck");
   var filtersEl = $("filters"), whoLabel = $("who-label");
@@ -60,7 +62,9 @@
   function saveLocal() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
   }
-  function isChoice(rec) { return rec && (rec.decision === "yes" || rec.decision === "no"); }
+  function isChoice(rec) {
+    return rec && (rec.decision === "yes" || rec.decision === "no" || rec.decision === "skip");
+  }
 
   function merge(local, remote) {
     local = local || emptyState();
@@ -150,6 +154,7 @@
     var has = remaining().length > 0 && view === "swipe";
     btnLeft.disabled = !has;
     btnRight.disabled = !has;
+    if (btnSkip) btnSkip.disabled = !has;
   }
 
   function showView(next) {
@@ -174,7 +179,7 @@
       : "";
     return (
       '<article class="' + cls + '" data-id="' + escapeHtml(a.id) + '">' +
-        '<div class="stamp left">Skip</div><div class="stamp right">Want</div>' +
+        '<div class="stamp left">Pass</div><div class="stamp right">Want</div>' +
         '<div class="photo-wrap">' + img + "</div>" +
         '<div class="body">' +
           '<p class="eyebrow">' + escapeHtml(a.place) + " · " + escapeHtml(a.when || "") + "</p>" +
@@ -193,7 +198,7 @@
       if (allDone) {
         stackEl.innerHTML =
           '<div class="done"><p class="eyebrow">' + escapeHtml(WHO.name) + '</p><h2>That’s the whole trip.</h2>' +
-          "<p>Every activity has a yes or a no. Open Results to see the list, or undo if you want a card back.</p>" +
+          "<p>Every activity is a yes, a no, or a skip. Open Results, or undo if you want a card back.</p>" +
           '<button type="button" id="to-results">View results</button></div>';
       } else if (placeFilter !== "all") {
         stackEl.innerHTML =
@@ -265,11 +270,14 @@
     var activity = BY_ID[id];
     if (!activity) return;
     busy = true;
-    if (card) {
+    if (card && decision !== "skip") {
       var dir = decision === "yes" ? 1 : -1;
       card.classList.add("fly", decision === "yes" ? "intent-right" : "intent-left");
       card.style.setProperty("--stamp", "1");
       card.style.transform = "translate(" + (dir * 130) + "vw,-8vh) rotate(" + (dir * 28) + "deg)";
+    } else if (card) {
+      card.classList.add("fly");
+      card.style.transform = "translateY(-50vh) scale(.92)";
     }
     var wait = card && !matchMedia("(prefers-reduced-motion: reduce)").matches ? 380 : 0;
     setTimeout(function () {
@@ -320,7 +328,7 @@
 
   function flip(id) {
     var rec = state.items[id];
-    if (!isChoice(rec)) return;
+    if (!rec || (rec.decision !== "yes" && rec.decision !== "no")) return;
     rec = {
       id: rec.id, name: rec.name, location: rec.location,
       decision: rec.decision === "yes" ? "no" : "yes",
@@ -398,7 +406,7 @@
     return list;
   }
   function exportJson() {
-    return JSON.stringify(records("yes").concat(records("no")), null, 2);
+    return JSON.stringify(records("yes").concat(records("no")).concat(records("skip")), null, 2);
   }
 
   function renderResults() {
@@ -415,7 +423,8 @@
         '<button type="button" class="ghost-btn" data-act="copy-yes">Copy wants</button>' +
       "</div>" +
       listBlock("yes", "Want to do", records("yes")) +
-      listBlock("no", "Skip", records("no"));
+      listBlock("no", "Pass", records("no")) +
+      listBlock("skip", "Skipped", records("skip"));
   }
 
   function listBlock(decision, title, rows) {
@@ -430,11 +439,12 @@
         return '<div class="row">' +
           (a.image ? '<img src="' + escapeHtml(a.image) + '" alt="">' : "") +
           '<div class="t"><b>' + escapeHtml(rec.name) + "</b><span>" + escapeHtml(rec.location) + " · " + escapeHtml(rec.decision) + "</span></div>" +
-          '<button type="button" class="flip" data-flip="' + escapeHtml(rec.id) + '">' +
-            (decision === "yes" ? "Skip instead" : "Want instead") + "</button></div>";
+          (decision === "skip" ? "" : '<button type="button" class="flip" data-flip="' + escapeHtml(rec.id) + '">' +
+            (decision === "yes" ? "Pass instead" : "Want instead") + "</button>") + "</div>";
       }).join("");
     }).join("") : '<p class="empty">Nothing in this list yet.</p>';
-    return '<section class="list-block ' + (decision === "yes" ? "want-list" : "skip-list") + '">' +
+    var klass = decision === "yes" ? "want-list" : decision === "no" ? "pass-list" : "skipped-list";
+    return '<section class="list-block ' + klass + '">' +
       '<div class="list-head"><h2>' + title + '</h2><span class="count">' + rows.length + "</span></div>" +
       body + "</section>";
   }
@@ -457,6 +467,7 @@
   tabResults.addEventListener("click", function () { showView("results"); });
   btnLeft.addEventListener("click", function () { var c = stackEl.querySelector(".card.top"); if (c) decide("no", c); });
   btnRight.addEventListener("click", function () { var c = stackEl.querySelector(".card.top"); if (c) decide("yes", c); });
+  if (btnSkip) btnSkip.addEventListener("click", function () { var c = stackEl.querySelector(".card.top"); if (c) decide("skip", c); });
   undoBtn.addEventListener("click", undo);
   undoFab.addEventListener("click", undo);
   resetBtn.addEventListener("click", resetAll);

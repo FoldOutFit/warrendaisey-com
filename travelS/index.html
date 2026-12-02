@@ -43,12 +43,12 @@
 
     <section id="deck">
       <div class="hints">
-        <span class="l">← Skip</span>
+        <span class="l">← Pass</span>
         <span class="r">Want →</span>
       </div>
       <div class="stack" id="stack" aria-live="polite"></div>
       <div class="actions">
-        <button type="button" class="act no" id="btn-left" aria-label="Skip this activity">
+        <button type="button" class="act no" id="btn-left" aria-label="Pass on this activity">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
         </button>
         <button type="button" class="act undo-fab" id="undo-fab" aria-label="Undo last choice" disabled>
@@ -57,6 +57,7 @@
         <button type="button" class="act yes" id="btn-right" aria-label="Want to do this">
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 20.4S3.5 15.2 3.5 9.8A4.4 4.4 0 0 1 12 7.6a4.4 4.4 0 0 1 8.5 2.2C20.5 15.2 12 20.4 12 20.4z"/></svg>
         </button>
+        <button type="button" class="skip-btn" id="btn-skip">Skip</button>
       </div>
     </section>
 
