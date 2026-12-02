@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Redirecting to the inbox</title>
+  <meta name="robots" content="noindex">
+  <link rel="canonical" href="https://wd-inbox.wtdaisey.workers.dev/">
+  <meta http-equiv="refresh" content="0;url=https://wd-inbox.wtdaisey.workers.dev/">
+  <script>
+    (function () {
+      var dest = "https://wd-inbox.wtdaisey.workers.dev/" + location.search + location.hash;
+      location.replace(dest);
+    })();
+  </script>
+</head>
+<body>
+  <p>Warren's inbox is at <a id="to" href="https://wd-inbox.wtdaisey.workers.dev/">wd-inbox.wtdaisey.workers.dev</a>.</p>
+  <script>
+    document.getElementById("to").href = "https://wd-inbox.wtdaisey.workers.dev/" + location.search + location.hash;
+  </script>
+</body>
+</html>
