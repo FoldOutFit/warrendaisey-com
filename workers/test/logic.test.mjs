@@ -6,6 +6,14 @@ import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
 
+test("extractJson accepts an object reply and trailing commas", () => {
+  const already = { recipes: [{ title: "Soup" }] };
+  assert.equal(extractJson(already), already);
+  const parsed = extractJson('{"recipes":[{"title":"Soup","steps":["Simmer.",],}],}');
+  assert.equal(parsed.recipes[0].title, "Soup");
+  assert.equal(parsed.recipes[0].steps[0], "Simmer.");
+});
+
 test("extractJson reads a fenced recipe payload", () => {
   const parsed = extractJson('```json\n{"recipes":[{"title":"Soup","ingredients":[{"name":"rice","amount":"150 g","from_list":true}],"steps":["Simmer."]}]}\n```');
   const recipes = asRecipes(parsed);

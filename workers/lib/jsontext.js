@@ -1,4 +1,5 @@
 export function extractJson(text) {
+  if (text && typeof text === "object") return text;
   const raw = String(text || "").trim().replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
   const obj = raw.indexOf("{");
   const arr = raw.indexOf("[");
@@ -7,7 +8,12 @@ export function extractJson(text) {
   if (start < 0) throw new Error("The model did not return JSON.");
   const end = raw.lastIndexOf(useArray ? "]" : "}");
   if (end < start) throw new Error("The model returned incomplete JSON.");
-  return JSON.parse(raw.slice(start, end + 1));
+  const body = raw.slice(start, end + 1);
+  try {
+    return JSON.parse(body);
+  } catch (err) {
+    return JSON.parse(body.replace(/,\s*([}\]])/g, "$1"));
+  }
 }
 
 export function asRecipes(value) {

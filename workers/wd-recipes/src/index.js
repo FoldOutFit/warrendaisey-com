@@ -32,7 +32,7 @@ function systemPrompt(mode) {
 
 async function complete(env, mode, text) {
   let last = "Workers AI did not answer.";
-  for (const model of TEXT_MODELS) {
+  for (const model of [...TEXT_MODELS, ...TEXT_MODELS]) {
     try {
       const result = await env.AI.run(model, {
         messages: [

@@ -67,11 +67,10 @@ The `[ai]` binding is already in `wrangler.jsonc`. No other secret.
 
 A cron at 12:15 UTC pulls public RSS feeds, asks Workers AI (`@cf/meta/llama-3.2-3b-instruct`) to file only new launches, massive updates, standout tools, and research, and stores the result in KV. Minor product news is dropped. The “Top AIs” list is the starter list until you edit it; the cron does not replace those entries. The page also has Update now, which no-ops if a refresh already ran in the last 6 hours.
 
-Create the namespace first and paste the id into `workers/wd-ai-news/wrangler.jsonc` in place of `REPLACE_WITH_KV_NAMESPACE_ID`.
+The NEWS KV namespace is already set in `wrangler.jsonc` (`7062ecd66d4444b08348a6af7dc75ea4`). Leave that id in place when you redeploy.
 
 ```bash
 cd workers/wd-ai-news
-npx wrangler kv namespace create NEWS
 npx wrangler secret put ASSISTANT_KEY_SHA256
 npx wrangler deploy
 ```
