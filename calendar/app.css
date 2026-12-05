@@ -1,0 +1,71 @@
+.nav-days { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
+.nav-days strong { font-size: 1.05rem; letter-spacing: -0.02em; }
+.month {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+.month .dow, .month button.day {
+  text-align: center;
+  font-size: 12px;
+}
+.month .dow { color: var(--muted); padding: 4px 0; }
+.month button.day {
+  border: 0;
+  background: transparent;
+  border-radius: 12px;
+  min-height: 48px;
+  padding: 6px 0 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.month button.day.out { color: #b3aa9e; }
+.month button.day.on { background: #102033; color: white; }
+.dots { display: flex; gap: 3px; min-height: 6px; }
+.dots i { width: 5px; height: 5px; border-radius: 50%; background: #c4553a; display: block; }
+.month button.day.on .dots i { background: #f0c9a0; }
+.agenda, .week-list { display: flex; flex-direction: column; gap: 10px; }
+.day-block h2 { margin: 14px 0 6px; font-size: 0.95rem; }
+.event {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-left: 4px solid #c4553a;
+  background: var(--card);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+}
+.event b { display: block; }
+.event span { color: var(--muted); font-size: 13px; }
+.hours { display: flex; flex-direction: column; gap: 0; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: var(--card); }
+.hour { display: grid; grid-template-columns: 64px 1fr; min-height: 52px; border-top: 1px solid var(--line); }
+.hour:first-child { border-top: 0; }
+.hour time { color: var(--muted); font-size: 12px; padding: 6px 8px; }
+.hour .slot { padding: 4px; display: flex; flex-direction: column; gap: 4px; }
+.all-day { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+.fab {
+  position: fixed;
+  right: 16px;
+  bottom: calc(16px + var(--safe-b));
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 0;
+  background: #102033;
+  color: white;
+  font-size: 28px;
+  line-height: 1;
+  box-shadow: 0 8px 20px rgba(16, 32, 51, 0.3);
+}
+.detail p { margin: 6px 0; }
+.week-grid { display: none; }
+@media (min-width: 800px) {
+  .week-list { display: none; }
+  .week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+  .week-grid .col { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; min-height: 280px; }
+  .week-grid h2 { font-size: 13px; margin: 0 0 8px; }
+}

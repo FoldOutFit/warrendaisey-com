@@ -1,0 +1,26 @@
+:root {
+  --bg: #f6efe6;
+  --accent: #8c3a2f;
+  --accent-ink: #fffaf6;
+}
+.composer textarea { min-height: 140px; }
+.recipes { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
+.recipe { overflow: hidden; }
+.recipe img, .recipe .ph {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  background: #efe4d6;
+  display: block;
+}
+.recipe .body { padding: 14px 14px 16px; }
+.recipe h2 { margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.03em; }
+.meta { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
+.credit { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
+.credit a { color: inherit; }
+.amounts { margin: 10px 0; padding: 10px 12px; background: #fff6ea; border-radius: 12px; }
+.amounts h3, .steps h3, .also h3 { margin: 0 0 6px; font-size: 0.95rem; }
+.amounts li, .also li, .steps li { margin: 4px 0; }
+.missing { color: var(--danger); }
+.steps ol { margin: 0; padding-left: 1.2rem; }
+.ph { display: grid; place-items: center; color: var(--muted); }
