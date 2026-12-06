@@ -5,7 +5,7 @@
   "workers_dev": true,
   "triggers": { "crons": ["*/15 * * * *"] },
   "kv_namespaces": [
-    { "binding": "PUSH", "id": "REPLACE_WITH_CALENDAR_PUSH_KV_ID" }
+    { "binding": "PUSH", "id": "cdfb62a35df74cdaa0f6cb45b6996b7d" }
   ],
   "vars": {
     "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com"
