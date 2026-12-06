@@ -20,7 +20,7 @@ export function json(data, status, origin) {
     headers["Access-Control-Max-Age"] = "86400";
     headers.Vary = "Origin";
   }
-  return new Response(JSON.stringify(data), { status, headers });
+  return new Response(status === 204 || status === 304 ? null : JSON.stringify(data), { status, headers });
 }
 
 export function preflight(request, env) {
