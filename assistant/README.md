@@ -78,6 +78,20 @@ UTF-8 JSON. `encrypt.mjs check` and `encrypt` both refuse a file that does not m
 | `links` | no | `[{ "label": "Example portal", "url": "https://example.com/..." }]`. Only `http` and `https` are opened |
 | `actions` | no | Subset of `done`, `snooze`, `copy`, `open`, `note`. Omit the field (or use `[]`) to allow all of them. `open` shows `links` |
 
+### Item state
+
+Optional on each task and each email. Briefings that omit these fields still open. The page does not read the old fields `status`, `done`, or `done_at`.
+
+| Field | Meaning |
+| --- | --- |
+| `state` | `open` (default), `sent_note`, or `done`. Where the card starts when this device has no newer local status |
+| `state_at` | ISO-8601 timestamp for when the assistant set `state` |
+| `assistant_status` | One or two sentences, shown as a quiet line on the card in every category |
+| `needs_info` | Only with `state` `open` (or when `state` is omitted). While the card is on the main list, a highlighted box titled “Your assistant needs from you” |
+| `reopen_token` | A string the assistant changes every time it reopens the item. See “On this device” |
+
+`encrypt.mjs check` warns, and still exits `0`, when `state` is outside `open`, `sent_note`, and `done`, and when `needs_info` is set on an item whose state is not open.
+
 ### `emails[]`
 
 | Field | Required | Meaning |
@@ -190,11 +204,11 @@ What each action means:
 - `send` — mail this draft. Used for emails. The browser does not contact Gmail.
 - `done` — Warren handled it. Stop showing it as open.
 - `snooze` — hide it until the next local calendar day after `client_time`. The page does the same hide on this device.
-- `note` — store the note and do not change done or snoozed.
+- `note` — store the note. A successful POST files the card under Sent note to on this device. A failed POST does not change the category, so an open card stays on the main list. Done wins: a card that is already done stays done.
 
 Copy, Open in Gmail, Open link, and Proofread stay in the browser and do not POST.
 
-Any HTTP status outside 2xx, a network failure, or a missing URL is a failure. The card stays open and shows **Retry**, which posts again with the current draft and note. The same action can arrive twice if a response is lost. Treat a repeated `send` for the same `item_id` and body as one send.
+Any HTTP status outside 2xx, a network failure, or a missing URL is a failure. The card’s category does not change, and it shows **Retry**, which posts again with the current draft and note. A failed `note` leaves an open card on the main list. The same action can arrive twice if a response is lost. Treat a repeated `send` for the same `item_id` and body as one send.
 
 While a request is in flight the card says “Sending to your assistant…”. Success says it was sent to the assistant (not that the mail already went out). Failure says it did not go through and offers Retry.
 
@@ -237,7 +251,19 @@ GitHub Pages still publishes the repo, including this folder’s source. That so
 
 ## On this device
 
-Edits, notes, and done / snoozed / sent state live in `localStorage` under `wd-assistant:v1:` plus the briefing `date`. Reloading the same briefing keeps them. A new date starts clean. Entries older than 21 days are removed. Snooze lasts until the next local calendar date, then the item is open again on this device even if the briefing date has not changed.
+Edits, notes, and device status live in `localStorage` under `wd-assistant:v1:` plus the briefing `date`. Reloading the same briefing keeps them. A new date starts clean. Entries older than 21 days are removed.
+
+Each saved item can hold `status` (`done`, `sent`, `sent_note`, `snoozed`, or `open`), `snooze_until`, the draft fields, the note, and `reopen_seen`.
+
+On load, before the lists render, the page applies this rule and then saves:
+
+1. If the item’s `reopen_token` differs from `reopen_seen`, local `status` and `snooze_until` are cleared, `reopen_seen` is set to that token, and the card uses `state`.
+2. Otherwise a local status wins. `done` and `sent` are Done. `sent_note` is Sent note to. `snoozed` with `snooze_until` after today is Snoozed. `open`, written by Move back to open, puts the card on the main list.
+3. Otherwise the card uses `state`, which defaults to open.
+
+The Tasks and Emails lists show only open cards. Under each list, Sent note to, Done, and Snoozed are collapsed sections, hidden when empty. An empty main list says “Nothing active. Sent-note and done items are below.” The header reads “N open tasks · M emails to answer · K sent note · J done”.
+
+Snooze lasts until the next local calendar date, then that local snooze no longer applies. Move back to open writes `status` `open` on this device and does not POST. Send note still posts `action` `note` with the same JSON body as before.
 
 Proofread posts the draft body to Pollinations through `assistant/pollinations.js`, using the same route list, 22-second attempt limit, and 402/429 backoff as `/chatbot/chat.js` (about one fresh reply per 45 seconds per visitor). The revised body replaces the draft. “Undo proofread” restores the previous text. Proofread does not send the email.
 

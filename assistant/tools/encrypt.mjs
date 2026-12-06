@@ -84,6 +84,16 @@ function schemaErrors(data) {
   return { errors, warnings };
 }
 
+function checkItemState(item, path, warnings) {
+  if (item.state !== undefined && item.state !== "open" && item.state !== "sent_note" && item.state !== "done") {
+    warnings.push(path + ".state is not open, sent_note, or done");
+  }
+  const open = item.state === undefined || item.state === "open";
+  if (!open && item.needs_info != null && String(item.needs_info).trim()) {
+    warnings.push(path + ".needs_info is set but state is not open");
+  }
+}
+
 function checkTasks(tasks, errors, warnings) {
   const seen = Object.create(null);
   tasks.forEach(function (task, index) {
@@ -119,6 +129,7 @@ function checkTasks(tasks, errors, warnings) {
     if (typeof task.proposed_solution !== "string" || !task.proposed_solution.trim()) {
       warnings.push(path + ".proposed_solution is empty");
     }
+    checkItemState(task, path, warnings);
   });
 }
 
@@ -143,6 +154,7 @@ function checkEmails(emails, errors, warnings) {
     if (typeof email.why_it_needs_reply !== "string" || !email.why_it_needs_reply.trim()) {
       warnings.push(path + ".why_it_needs_reply is empty");
     }
+    checkItemState(email, path, warnings);
   });
 }
 

@@ -21,7 +21,12 @@
           "url": "https://example.com/course/intro-101"
         }
       ],
-      "actions": ["done", "snooze", "copy", "open", "note"]
+      "actions": ["done", "snooze", "copy", "open", "note"],
+      "state": "open",
+      "state_at": "2026-11-25T12:30:00Z",
+      "assistant_status": "The example portal is up. The worksheet PDF is the one you finished Sunday.",
+      "needs_info": "Confirm this still belongs to fictional INTRO 101 before the assistant uploads it.",
+      "reopen_token": "reopen-lab-1"
     },
     {
       "id": "task-study-room",
@@ -49,6 +54,20 @@
       "proposed_solution": "Stop by the campus store after lunch and buy one white poster board. Keep the receipt.",
       "links": [],
       "actions": ["done", "snooze", "copy", "note"]
+    },
+    {
+      "id": "task-sent-note",
+      "title": "Ask the fictional registrar about the add deadline",
+      "source": "Example registrar",
+      "due": "2026-11-27",
+      "priority": "medium",
+      "details": "Sample card already filed as a note to the assistant. It belongs under Sent note to, not on the main list.",
+      "proposed_solution": "The assistant already has the question about the Friday add deadline. Wait for the example registrar to answer.",
+      "links": [],
+      "actions": ["done", "snooze", "copy", "note"],
+      "state": "sent_note",
+      "state_at": "2026-11-25T13:15:00Z",
+      "assistant_status": "Note sent this morning. The example registrar has not answered yet."
     }
   ],
   "emails": [
@@ -63,6 +82,7 @@
       "received_at": "2026-11-25T14:05:00Z",
       "snippet": "Hi Warren — I need to move Thursday office hours to Friday at 2 PM in room 118. Can you still make it?",
       "why_it_needs_reply": "A fictional instructor is asking you to confirm a new time. Sample data only. Nobody is waiting on this message.",
+      "assistant_status": "A reply confirming Friday at 2 PM is enough. Sample only.",
       "draft_to": "avery.quill@example.com",
       "draft_cc": "",
       "draft_subject": "Re: Thursday office hours moved",
@@ -83,6 +103,25 @@
       "draft_cc": "board@example.com",
       "draft_subject": "Re: Can you introduce Saturday's screening?",
       "draft_body": "Hi,\n\nI can introduce Saturday's screening. I will keep it to about two minutes and arrive fifteen minutes early.\n\nThanks,\nWarren"
+    },
+    {
+      "id": "email-done-rsvp",
+      "account": "personal",
+      "thread_id": "thread-demo-rsvp",
+      "gmail_url": "https://mail.google.com/mail/u/0/#inbox/thread-demo-rsvp",
+      "from_name": "Campus Events Example",
+      "from_email": "events@example.com",
+      "subject": "You are confirmed for the sample lecture",
+      "received_at": "2026-11-23T16:00:00Z",
+      "snippet": "This is a fictional confirmation. No seat is held.",
+      "why_it_needs_reply": "It does not. This sample is already done, so it stays out of the main list.",
+      "assistant_status": "You marked this finished yesterday. Nothing else is waiting.",
+      "state": "done",
+      "state_at": "2026-11-24T20:00:00Z",
+      "draft_to": "events@example.com",
+      "draft_cc": "",
+      "draft_subject": "Re: You are confirmed for the sample lecture",
+      "draft_body": "Thanks — I will be there.\n\nWarren"
     }
   ]
 }

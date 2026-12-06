@@ -11,7 +11,6 @@
   var RANK = { high: 0, medium: 1, low: 2 };
   var briefing = null;
   var store = { tasks: {}, emails: {} };
-  var filters = { tasks: "open", emails: "open" };
   var demoMode = false;
   var pendingFile = null;
   var pendingSrc = "";
@@ -142,12 +141,38 @@
     return box[id];
   }
 
-  function classify(type, id) {
-    var rec = getRecord(type, id);
-    if (!rec) return "open";
-    if (rec.status === "done" || rec.status === "sent") return "done";
-    if (rec.status === "snoozed" && rec.snooze_until && rec.snooze_until > todayLocal()) return "snoozed";
+  function itemState(item) {
+    if (item && (item.state === "sent_note" || item.state === "done")) return item.state;
     return "open";
+  }
+
+  function applyReopen(type, id) {
+    var item = findItem(type, id);
+    if (!item || typeof item.reopen_token !== "string" || !item.reopen_token) return;
+    var rec = getRecord(type, id);
+    if (rec && rec.reopen_seen === item.reopen_token) return;
+    var next = ensureRecord(type, id);
+    delete next.status;
+    delete next.snooze_until;
+    next.reopen_seen = item.reopen_token;
+  }
+
+  function applyReopenAll() {
+    briefing.tasks.forEach(function (item) { applyReopen("task", item.id); });
+    briefing.emails.forEach(function (item) { applyReopen("email", item.id); });
+    saveStore();
+  }
+
+  function classify(type, id) {
+    applyReopen(type, id);
+    var rec = getRecord(type, id);
+    if (rec) {
+      if (rec.status === "done" || rec.status === "sent") return "done";
+      if (rec.status === "sent_note") return "sent_note";
+      if (rec.status === "snoozed" && rec.snooze_until && rec.snooze_until > todayLocal()) return "snoozed";
+      if (rec.status === "open") return "open";
+    }
+    return itemState(findItem(type, id));
   }
 
   function allows(item, name) {
@@ -238,6 +263,15 @@
     body.textContent = text;
     box.appendChild(body);
     parent.appendChild(box);
+  }
+
+  function appendItemState(card, item, view) {
+    if (typeof item.assistant_status === "string" && item.assistant_status.trim()) {
+      card.appendChild(el("p", "assistant-status", item.assistant_status.trim()));
+    }
+    if (view === "open" && typeof item.needs_info === "string" && item.needs_info.trim()) {
+      addCallout(card, "Your assistant needs from you", item.needs_info.trim(), "needs");
+    }
   }
 
   function takeItems(list, kind) {
@@ -432,16 +466,27 @@
       else if (action === "snooze") {
         rec.status = "snoozed";
         rec.snooze_until = tomorrowLocal();
+      } else if (action === "note" && classify(type, card.dataset.id) !== "done") {
+        rec.status = "sent_note";
+        delete rec.snooze_until;
       }
       saveStore();
       setInflight(card, false);
-      setCardStatus(card, "sent", statusCopy(action));
-      applyFilter();
       toast(statusCopy(action));
+      render();
     }, function (err) {
       setInflight(card, false);
       setCardStatus(card, "failed", failureCopy(err), err && err.code === "no-endpoint" ? "" : action);
     });
+  }
+
+  function moveBack(card) {
+    if (card.dataset.inflight === "1") return;
+    var rec = ensureRecord(card.dataset.type, card.dataset.id);
+    rec.status = "open";
+    delete rec.snooze_until;
+    saveStore();
+    render();
   }
 
   function copyTextFor(type, item, fields) {
@@ -580,6 +625,7 @@
   }
 
   function buildTask(item) {
+    var view = classify("task", item.id);
     var card = el("article", "card " + (item.priority || "normal"));
     card.dataset.type = "task";
     card.dataset.id = item.id;
@@ -599,12 +645,16 @@
     var due = formatWhen(item.due);
     if (due) metaBits.push("Due " + due);
     if (metaBits.length) card.appendChild(el("p", "meta-line", metaBits.join(" · ")));
+    appendItemState(card, item, view);
     if (item.details) card.appendChild(el("p", "details", item.details));
     addCallout(card, "Proposed solution", item.proposed_solution, "");
     appendLinks(card, item);
     appendNote(card, "task", item.id, rec);
-    appendActions(card, taskActions(item));
+    var taskButtons = taskActions(item);
+    if (view !== "open") taskButtons.push(button("reopen", "Move back to open", "text-btn"));
+    appendActions(card, taskButtons);
     card.appendChild(statusLine());
+    updateBadge(card);
     return card;
   }
 
@@ -644,6 +694,7 @@
   }
 
   function buildEmail(item) {
+    var view = classify("email", item.id);
     var card = el("article", "card email");
     card.dataset.type = "email";
     card.dataset.id = item.id;
@@ -665,6 +716,7 @@
     card.appendChild(from);
     var received = formatWhen(item.received_at);
     if (received) card.appendChild(el("p", "meta-line", "Received " + received));
+    appendItemState(card, item, view);
     if (item.snippet) card.appendChild(el("p", "snippet", item.snippet));
     addCallout(card, "Why it needs a reply", item.why_it_needs_reply, "why");
     var draft = el("div", "draft");
@@ -690,8 +742,10 @@
       button("copy", "Copy text", "text-btn"),
       button("note", "Send note", "text-btn")
     ];
+    if (view !== "open") actions.push(button("reopen", "Move back to open", "text-btn"));
     appendActions(card, actions);
     card.appendChild(statusLine());
+    updateBadge(card);
     return card;
   }
 
@@ -700,40 +754,74 @@
     return fallback || "";
   }
 
-  function emptyCopy(section, mode) {
-    if (mode === "open" && section === "tasks") return "You’re clear on tasks. Done and snoozed items are on the other filters.";
-    if (mode === "open" && section === "emails") return "No emails are waiting on a reply.";
-    if (mode === "done") return "Done items will collect here.";
-    if (mode === "snoozed") return "Snoozed items will wait here until tomorrow.";
-    return "This briefing has nothing in this list.";
+  function countPhrase(n, one, many) {
+    return n + " " + (n === 1 ? one : many);
   }
 
-  function buildSection(name, title, intro, items, build) {
+  function countWhere(view) {
+    var n = 0;
+    briefing.tasks.forEach(function (item) {
+      if (classify("task", item.id) === view) n += 1;
+    });
+    briefing.emails.forEach(function (item) {
+      if (classify("email", item.id) === view) n += 1;
+    });
+    return n;
+  }
+
+  function updateCounts() {
+    var openTasks = 0;
+    var openEmails = 0;
+    briefing.tasks.forEach(function (item) {
+      if (classify("task", item.id) === "open") openTasks += 1;
+    });
+    briefing.emails.forEach(function (item) {
+      if (classify("email", item.id) === "open") openEmails += 1;
+    });
+    document.getElementById("counts").textContent =
+      countPhrase(openTasks, "open task", "open tasks") + " · " +
+      countPhrase(openEmails, "email to answer", "emails to answer") + " · " +
+      countPhrase(countWhere("sent_note"), "sent note", "sent notes") + " · " +
+      countPhrase(countWhere("done"), "done", "done");
+  }
+
+  function appendCategory(section, key, label, items, build) {
+    if (!items.length) return;
+    var details = document.createElement("details");
+    details.className = "category";
+    details.dataset.category = key;
+    var summary = document.createElement("summary");
+    summary.textContent = label + " (" + items.length + ")";
+    details.appendChild(summary);
+    var stack = el("div", "stack");
+    items.forEach(function (item) { stack.appendChild(build(item)); });
+    details.appendChild(stack);
+    section.appendChild(details);
+  }
+
+  function buildSection(name, title, intro, items, type, build) {
     var section = el("section", "list-block");
     section.id = name;
     var head = el("div", "section-head");
     head.appendChild(el("h2", "", title));
-    var filterRow = el("div", "filters");
-    filterRow.setAttribute("role", "group");
-    filterRow.setAttribute("aria-label", title + " filter");
-    ["open", "done", "snoozed", "all"].forEach(function (mode) {
-      var labels = { open: "Open", done: "Done", snoozed: "Snoozed", all: "All" };
-      var node = button("", labels[mode], "text-btn");
-      delete node.dataset.action;
-      node.dataset.filter = mode;
-      node.dataset.section = name;
-      node.setAttribute("aria-pressed", filters[name] === mode ? "true" : "false");
-      filterRow.appendChild(node);
-    });
-    head.appendChild(filterRow);
     section.appendChild(head);
     section.appendChild(el("p", "fine", intro));
+    var groups = { open: [], sent_note: [], done: [], snoozed: [] };
+    items.forEach(function (item) {
+      var view = classify(type, item.id);
+      if (!groups[view]) view = "open";
+      groups[view].push(item);
+    });
     var empty = el("p", "empty");
-    empty.dataset.empty = name;
+    empty.hidden = groups.open.length !== 0;
+    empty.textContent = "Nothing active. Sent-note and done items are below.";
     section.appendChild(empty);
     var stack = el("div", "stack");
-    items.forEach(function (item) { stack.appendChild(build(item)); });
+    groups.open.forEach(function (item) { stack.appendChild(build(item)); });
     section.appendChild(stack);
+    appendCategory(section, "sent_note", "Sent note to", groups.sent_note, build);
+    appendCategory(section, "done", "Done", groups.done, build);
+    appendCategory(section, "snoozed", "Snoozed", groups.snoozed, build);
     return section;
   }
 
@@ -743,43 +831,17 @@
     var rec = getRecord(type, card.dataset.id);
     var pill = card.querySelector(".pill.state");
     if (!pill) return;
+    pill.classList.remove("sent_note", "done", "snoozed");
     if (view === "open") {
       pill.hidden = true;
       return;
     }
     pill.hidden = false;
+    pill.classList.add(view);
     if (view === "snoozed") pill.textContent = "Snoozed until " + formatShort(rec && rec.snooze_until);
+    else if (view === "sent_note") pill.textContent = "Sent note";
     else if (rec && rec.status === "sent") pill.textContent = "Sent to assistant";
     else pill.textContent = "Done";
-  }
-
-  function applyFilter() {
-    ["tasks", "emails"].forEach(function (section) {
-      var mode = filters[section];
-      var cards = lists.querySelectorAll('.card[data-section="' + section + '"]');
-      var visible = 0;
-      cards.forEach(function (card) {
-        updateBadge(card);
-        var show = mode === "all" || classify(card.dataset.type, card.dataset.id) === mode;
-        card.hidden = !show;
-        if (show) visible += 1;
-      });
-      var empty = lists.querySelector('[data-empty="' + section + '"]');
-      if (empty) {
-        empty.hidden = visible !== 0;
-        empty.textContent = emptyCopy(section, mode);
-      }
-      lists.querySelectorAll('[data-filter][data-section="' + section + '"]').forEach(function (node) {
-        var on = node.dataset.filter === mode;
-        node.setAttribute("aria-pressed", on ? "true" : "false");
-        node.classList.toggle("is-on", on);
-      });
-    });
-    var openTasks = briefing.tasks.filter(function (item) { return classify("task", item.id) === "open"; }).length;
-    var openEmails = briefing.emails.filter(function (item) { return classify("email", item.id) === "open"; }).length;
-    document.getElementById("counts").textContent =
-      openTasks + (openTasks === 1 ? " open task" : " open tasks") + " · " +
-      openEmails + (openEmails === 1 ? " email to answer" : " emails to answer");
   }
 
   function render() {
@@ -791,8 +853,9 @@
     lists.appendChild(buildSection(
       "tasks",
       "Tasks",
-      "Mark done or snooze once you have handled it. A note goes along with that, or you can send the note on its own.",
+      "Mark done or snooze once you have handled it. Send note files the card under Sent note to.",
       briefing.tasks,
+      "task",
       buildTask
     ));
     lists.appendChild(buildSection(
@@ -800,10 +863,11 @@
       "Emails",
       "Proofread uses the free assistant on this site, about one reply a minute. Send hands the edited draft to your assistant, who mails it for you.",
       briefing.emails,
+      "email",
       buildEmail
     ));
     lists.querySelectorAll(".card").forEach(updateActionAvailability);
-    applyFilter();
+    updateCounts();
   }
 
   function start(data, opts) {
@@ -811,6 +875,7 @@
     demoMode = !!(opts && opts.demo);
     store = loadStore(briefing.date);
     try { pruneStore(); } catch (e) {}
+    applyReopenAll();
     gate.hidden = true;
     board.hidden = false;
     document.getElementById("demo-banner").hidden = !demoMode;
@@ -1034,12 +1099,6 @@
   document.getElementById("forget-device").addEventListener("click", forgetDevice);
 
   board.addEventListener("click", function (event) {
-    var filterBtn = event.target.closest("[data-filter]");
-    if (filterBtn && board.contains(filterBtn)) {
-      filters[filterBtn.dataset.section] = filterBtn.dataset.filter;
-      applyFilter();
-      return;
-    }
     var btn = event.target.closest("button");
     if (!btn || !board.contains(btn)) return;
     var card = btn.closest(".card");
@@ -1047,6 +1106,7 @@
     var action = btn.dataset.action;
     if (action === "retry") action = btn.dataset.retry;
     if (action === "done" || action === "snooze" || action === "send" || action === "note") runAction(card, action);
+    else if (action === "reopen") moveBack(card);
     else if (action === "copy") copyCard(card);
     else if (action === "proof") proofread(card);
     else if (action === "undo") undoProof(card);
