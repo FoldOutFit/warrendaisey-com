@@ -1,6 +1,6 @@
 # Daily assistant
 
-Private page at [warrendaisey.com/assistant/](https://warrendaisey.com/assistant/). It is a static GitHub Pages folder. The briefing is decrypted in the browser. The page never sends mail itself. Send, Mark done, Snooze, and Send note POST a JSON action to the webhook stored inside that briefing.
+Private page at [warrendaisey.com/assistant/](https://warrendaisey.com/assistant/). It is a static GitHub Pages folder, and it stands alone: the public site header, navigation, and footer are not on this page. The briefing is decrypted in the browser. The page never sends mail itself. Send, Mark done, Snooze, and Send note POST a JSON action to the webhook stored inside that briefing.
 
 The page is `noindex,nofollow` and is not linked from the public navigation.
 
@@ -261,7 +261,7 @@ On load, before the lists render, the page applies this rule and then saves:
 2. Otherwise a local status wins. `done` and `sent` are Done. `sent_note` is Sent note to. `snoozed` with `snooze_until` after today is Snoozed. `open`, written by Move back to open, puts the card on the main list.
 3. Otherwise the card uses `state`, which defaults to open.
 
-The Tasks and Emails lists show only open cards. Under each list, Sent note to, Done, and Snoozed are collapsed sections, hidden when empty. An empty main list says “Nothing active. Sent-note and done items are below.” The header reads “N open tasks · M emails to answer · K sent note · J done”.
+The Tasks and Emails lists show only open cards. Sent note to, Done, and Snoozed are separate views, linked from the main list with their counts: `#sent-note`, `#done`, and `#snoozed`. Each view shows only that category, as one list, with a Back link to the main list. The browser back button returns to the previous view. None of those cards are rendered on the main list. An empty main list says “Nothing active. Sent note, done, and snoozed items are on their own lists.” The header reads “N open tasks · M emails to answer · K sent note · J done” on every view.
 
 Snooze lasts until the next local calendar date, then that local snooze no longer applies. Move back to open writes `status` `open` on this device and does not POST. Send note still posts `action` `note` with the same JSON body as before.
 

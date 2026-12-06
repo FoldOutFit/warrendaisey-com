@@ -785,18 +785,45 @@
       countPhrase(countWhere("done"), "done", "done");
   }
 
-  function appendCategory(section, key, label, items, build) {
-    if (!items.length) return;
-    var details = document.createElement("details");
-    details.className = "category";
-    details.dataset.category = key;
-    var summary = document.createElement("summary");
-    summary.textContent = label + " (" + items.length + ")";
-    details.appendChild(summary);
-    var stack = el("div", "stack");
-    items.forEach(function (item) { stack.appendChild(build(item)); });
-    details.appendChild(stack);
-    section.appendChild(details);
+  var VIEW_META = {
+    "sent-note": { kind: "sent_note", title: "Sent note to" },
+    "done": { kind: "done", title: "Done" },
+    "snoozed": { kind: "snoozed", title: "Snoozed" }
+  };
+
+  function activeHash() {
+    var hash = (window.location.hash || "").replace(/^#/, "");
+    return VIEW_META[hash] ? hash : "";
+  }
+
+  function pageHref(hash) {
+    var base = window.location.pathname + window.location.search;
+    return hash ? base + "#" + hash : base;
+  }
+
+  function collect(kind) {
+    var out = [];
+    briefing.tasks.forEach(function (item) {
+      if (classify("task", item.id) === kind) out.push({ type: "task", item: item });
+    });
+    briefing.emails.forEach(function (item) {
+      if (classify("email", item.id) === kind) out.push({ type: "email", item: item });
+    });
+    return out;
+  }
+
+  function buildViewNav() {
+    var nav = el("nav", "view-nav");
+    nav.setAttribute("aria-label", "Other lists");
+    ["sent-note", "done", "snoozed"].forEach(function (hash) {
+      var meta = VIEW_META[hash];
+      var link = document.createElement("a");
+      link.className = "text-btn view-link";
+      link.href = "#" + hash;
+      link.textContent = meta.title + " (" + collect(meta.kind).length + ")";
+      nav.appendChild(link);
+    });
+    return nav;
   }
 
   function buildSection(name, title, intro, items, type, build) {
@@ -806,23 +833,43 @@
     head.appendChild(el("h2", "", title));
     section.appendChild(head);
     section.appendChild(el("p", "fine", intro));
-    var groups = { open: [], sent_note: [], done: [], snoozed: [] };
+    var open = [];
     items.forEach(function (item) {
-      var view = classify(type, item.id);
-      if (!groups[view]) view = "open";
-      groups[view].push(item);
+      if (classify(type, item.id) === "open") open.push(item);
     });
     var empty = el("p", "empty");
-    empty.hidden = groups.open.length !== 0;
-    empty.textContent = "Nothing active. Sent-note and done items are below.";
+    empty.hidden = open.length !== 0;
+    empty.textContent = "Nothing active. Sent note, done, and snoozed items are on their own lists.";
     section.appendChild(empty);
     var stack = el("div", "stack");
-    groups.open.forEach(function (item) { stack.appendChild(build(item)); });
+    open.forEach(function (item) { stack.appendChild(build(item)); });
     section.appendChild(stack);
-    appendCategory(section, "sent_note", "Sent note to", groups.sent_note, build);
-    appendCategory(section, "done", "Done", groups.done, build);
-    appendCategory(section, "snoozed", "Snoozed", groups.snoozed, build);
     return section;
+  }
+
+  function renderCategory(hash) {
+    var meta = VIEW_META[hash];
+    var items = collect(meta.kind);
+    var section = el("section", "list-block");
+    section.id = "category";
+    var head = el("div", "view-head");
+    var back = document.createElement("a");
+    back.className = "text-btn back";
+    back.href = pageHref("");
+    back.textContent = "Back";
+    head.appendChild(back);
+    section.appendChild(head);
+    section.appendChild(el("h2", "view-title", meta.title));
+    if (!items.length) {
+      section.appendChild(el("p", "empty", "Nothing in this list."));
+    } else {
+      var stack = el("div", "stack");
+      items.forEach(function (entry) {
+        stack.appendChild(entry.type === "email" ? buildEmail(entry.item) : buildTask(entry.item));
+      });
+      section.appendChild(stack);
+    }
+    lists.appendChild(section);
   }
 
   function updateBadge(card) {
@@ -844,16 +891,12 @@
     else pill.textContent = "Done";
   }
 
-  function render() {
-    usedDomIds = {};
-    lists.textContent = "";
-    if (briefing.skipped) {
-      lists.appendChild(el("p", "banner warn", briefing.skipped + (briefing.skipped === 1 ? " item was skipped because it had no id." : " items were skipped because they had no id.")));
-    }
+  function renderMain() {
+    lists.appendChild(buildViewNav());
     lists.appendChild(buildSection(
       "tasks",
       "Tasks",
-      "Mark done or snooze once you have handled it. Send note files the card under Sent note to.",
+      "Mark done or snooze once you have handled it. Send note files the card on the Sent note to list.",
       briefing.tasks,
       "task",
       buildTask
@@ -866,6 +909,17 @@
       "email",
       buildEmail
     ));
+  }
+
+  function render() {
+    usedDomIds = {};
+    lists.textContent = "";
+    if (briefing.skipped) {
+      lists.appendChild(el("p", "banner warn", briefing.skipped + (briefing.skipped === 1 ? " item was skipped because it had no id." : " items were skipped because they had no id.")));
+    }
+    var hash = activeHash();
+    if (hash) renderCategory(hash);
+    else renderMain();
     lists.querySelectorAll(".card").forEach(updateActionAvailability);
     updateCounts();
   }
@@ -1115,6 +1169,12 @@
   board.addEventListener("input", function (event) {
     var card = event.target.closest(".card");
     if (card) saveFields(card);
+  });
+
+  window.addEventListener("hashchange", function () {
+    if (!briefing) return;
+    render();
+    window.scrollTo(0, 0);
   });
 
   boot();
