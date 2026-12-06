@@ -1253,6 +1253,170 @@
     });
   }
 
+  function rememberFields(type, id, fields) {
+    if (!fields) return;
+    var rec = ensureRecord(type, id);
+    if (typeof fields.note === "string") rec.note = fields.note;
+    if (type === "email") {
+      if (typeof fields.to === "string") rec.to = fields.to;
+      if (typeof fields.cc === "string") rec.cc = fields.cc;
+      if (typeof fields.subject === "string") rec.subject = fields.subject;
+      if (typeof fields.body === "string") rec.body = fields.body;
+    }
+    saveStore();
+  }
+
+  function fieldsFor(type, item) {
+    var rec = getRecord(type, item.id) || {};
+    return {
+      note: typeof rec.note === "string" ? rec.note : "",
+      to: typeof rec.to === "string" ? rec.to : (item.draft_to || ""),
+      cc: typeof rec.cc === "string" ? rec.cc : (item.draft_cc || ""),
+      subject: typeof rec.subject === "string" ? rec.subject : (item.draft_subject || ""),
+      body: typeof rec.body === "string" ? rec.body : (item.draft_body || "")
+    };
+  }
+
+  function payloadFrom(action, type, item, fields) {
+    return {
+      action: action,
+      item_type: type === "email" ? "email" : "task",
+      item_id: item.id,
+      thread_id: item.thread_id || "",
+      account: item.account || "",
+      to: type === "email" ? fields.to : "",
+      cc: type === "email" ? fields.cc : "",
+      subject: type === "email" ? fields.subject : "",
+      body: type === "email" ? fields.body : "",
+      note: fields.note || "",
+      client_time: clientTime()
+    };
+  }
+
+  function presentItem(type, item) {
+    var fields = fieldsFor(type, item);
+    var view = classify(type, item.id);
+    var bits = [];
+    if (type === "email") {
+      if (item.from_name) bits.push(item.from_name);
+      if (item.from_email) bits.push(item.from_email);
+    } else {
+      if (item.source) bits.push(item.source);
+      if (item.due) bits.push("Due " + formatWhen(item.due));
+    }
+    return {
+      type: type,
+      id: item.id,
+      view: view,
+      title: type === "email" ? (item.subject || "(no subject)") : item.title,
+      meta: bits.join(" · "),
+      details: type === "email" ? (item.snippet || "") : (item.details || ""),
+      proposed: item.proposed_solution || "",
+      why: item.why_it_needs_reply || "",
+      assistant_status: typeof item.assistant_status === "string" ? item.assistant_status : "",
+      needs_info: view === "open" && typeof item.needs_info === "string" ? item.needs_info : "",
+      fields: fields,
+      links: Array.isArray(item.links) ? item.links : [],
+      gmail: item.gmail_url || "",
+      allow: {
+        done: allows(item, "done"),
+        snooze: allows(item, "snooze"),
+        note: allows(item, "note"),
+        copy: allows(item, "copy"),
+        open: allows(item, "open"),
+        send: type === "email",
+        proof: type === "email"
+      }
+    };
+  }
+
+  function briefingCounts() {
+    var openTasks = 0;
+    var openEmails = 0;
+    if (!briefing) return { openTasks: 0, openEmails: 0, sent: 0, done: 0, snoozed: 0 };
+    briefing.tasks.forEach(function (item) {
+      if (classify("task", item.id) === "open") openTasks += 1;
+    });
+    briefing.emails.forEach(function (item) {
+      if (classify("email", item.id) === "open") openEmails += 1;
+    });
+    return {
+      openTasks: openTasks,
+      openEmails: openEmails,
+      sent: collect("sent_note").length,
+      done: collect("done").length,
+      snoozed: collect("snoozed").length
+    };
+  }
+
+  function listKind(kind) {
+    return collect(kind).map(function (entry) { return presentItem(entry.type, entry.item); });
+  }
+
+  function act(action, type, id, fields) {
+    var item = findItem(type, id);
+    if (!item || !briefing) return Promise.reject(new Error("That item is not in this briefing."));
+    rememberFields(type, id, fields);
+    var merged = fieldsFor(type, item);
+    if (fields) {
+      if (typeof fields.note === "string") merged.note = fields.note;
+      if (typeof fields.to === "string") merged.to = fields.to;
+      if (typeof fields.cc === "string") merged.cc = fields.cc;
+      if (typeof fields.subject === "string") merged.subject = fields.subject;
+      if (typeof fields.body === "string") merged.body = fields.body;
+    }
+    return window.AssistantActions.postAction(briefing.config, payloadFrom(action, type, item, merged)).then(function () {
+      var rec = ensureRecord(type, id);
+      if (action === "send") rec.status = "sent";
+      else if (action === "done") rec.status = "done";
+      else if (action === "snooze") {
+        rec.status = "snoozed";
+        rec.snooze_until = tomorrowLocal();
+      } else if (action === "note" && classify(type, id) !== "done") {
+        rec.status = "sent_note";
+        delete rec.snooze_until;
+      }
+      saveStore();
+      return { view: classify(type, id), message: statusCopy(action) };
+    });
+  }
+
+  function moveBackItem(type, id) {
+    var rec = ensureRecord(type, id);
+    rec.status = "open";
+    delete rec.snooze_until;
+    saveStore();
+  }
+
+  function proofFields(fields) {
+    if (!window.AssistantAI) return Promise.reject(new Error("Proofread isn’t available."));
+    return window.AssistantAI.complete([
+      { role: "system", content: PROOF_SYSTEM },
+      { role: "user", content: proofUser(fields) }
+    ], {}).then(function (text) { return cleanDraft(text); });
+  }
+
+  window.AssistantBriefing = {
+    adopt: function (data) {
+      briefing = normalize(data);
+      store = loadStore(briefing.date);
+      try { pruneStore(); } catch (e) {}
+      applyReopenAll();
+      return briefingCounts();
+    },
+    counts: briefingCounts,
+    list: listKind,
+    remember: rememberFields,
+    act: act,
+    moveBack: moveBackItem,
+    proof: proofFields,
+    failure: failureCopy,
+    copyText: function (type, id, fields) {
+      var item = findItem(type, id);
+      return item ? copyTextFor(type, item, fields || fieldsFor(type, item)) : "";
+    }
+  };
+
   window.AssistantUI = { start: start, boot: boot };
 
   if (!document.body || document.body.getAttribute("data-jarvis") !== "1") {
