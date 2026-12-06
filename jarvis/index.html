@@ -6,7 +6,8 @@
   <title>Jarvis</title>
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="same-origin">
-  <meta name="theme-color" content="#031018">
+  <meta name="theme-color" content="#f4f0e8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10141c" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,20 +15,19 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Orbitron:wght@600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/private/theme.css">
   <link rel="stylesheet" href="/private/gate.css">
+  <link rel="stylesheet" href="/private/app.css">
   <link rel="stylesheet" href="jarvis.css">
 </head>
 <body>
   <div id="app"></div>
   <p id="app-toast" class="toast" hidden role="status"></p>
   <script src="/assistant/crypto.js?v=2"></script>
-  <script src="/assistant/actions.js?v=1"></script>
-  <script src="/assistant/pollinations.js?v=1"></script>
   <script src="/private/gate.js?v=1"></script>
+  <script src="/private/api.js?v=1"></script>
   <script src="/private/pwa.js?v=1"></script>
-  <script src="jarvis.js?v=1"></script>
+  <script src="/private/push.js?v=1"></script>
+  <script src="jarvis.js?v=2"></script>
 </body>
 </html>

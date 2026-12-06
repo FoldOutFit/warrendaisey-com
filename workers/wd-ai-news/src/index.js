@@ -3,6 +3,7 @@ import { extractJson } from "../../lib/jsontext.js";
 import { parseFeed } from "../../lib/rss.js";
 import { knownUrls, mergeFeed } from "./merge.js";
 import seed from "../../../ai/seed.json" with { type: "json" };
+import catalog from "../../../ai/catalog.json" with { type: "json" };
 
 const FEEDS = [
   { name: "TechCrunch", url: "https://techcrunch.com/category/artificial-intelligence/feed/" },
@@ -137,6 +138,57 @@ async function refresh(env) {
   return { skipped: false, feed, considered: items.length, errors };
 }
 
+function replyText(result) {
+  if (!result) return "";
+  if (typeof result === "string") return result;
+  const reply = result.response || result.result || result.text || "";
+  return typeof reply === "string" ? reply : JSON.stringify(reply);
+}
+
+async function modelText(env, system, user) {
+  if (!env.AI) throw new Error("Workers AI is not bound on wd-ai-news.");
+  let last = "Workers AI did not answer.";
+  for (const model of ["@cf/meta/llama-3.2-3b-instruct", "@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"]) {
+    try {
+      const result = await env.AI.run(model, {
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user }
+        ],
+        max_tokens: 700,
+        temperature: 0.2
+      });
+      const text = replyText(result).trim();
+      if (text) return text;
+    } catch (err) {
+      last = err.message || last;
+    }
+  }
+  throw new Error(last);
+}
+
+async function chat(env, request) {
+  const input = await request.json().catch(() => null);
+  const question = input && typeof input.question === "string" ? input.question.trim() : "";
+  if (question.length < 2 || question.length > 500) return { error: "Ask a short question.", status: 400 };
+  const feed = await current(env);
+  const lines = [];
+  for (const key of Object.keys(feed.categories || {})) {
+    for (const item of (feed.categories[key] || []).slice(0, 6)) {
+      lines.push(key + ": " + item.title + " — " + item.summary);
+    }
+  }
+  for (const tool of catalog.tools || []) {
+    lines.push("tool " + tool.name + " [" + tool.features.join(", ") + "]: " + tool.summary + " Price: " + (tool.price || "not listed") + " " + (tool.price_note || ""));
+  }
+  const answer = await modelText(env, [
+    "You answer Warren’s questions about the AI notes below.",
+    "Use only those notes. If a price is not in the notes, say you don’t have it.",
+    "Do not invent prices, dates, or features. Plain sentences."
+  ].join(" "), "Notes:\n" + lines.join("\n").slice(0, 12000) + "\n\nQuestion: " + question);
+  return { answer };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -148,6 +200,10 @@ export default {
       if (url.pathname === "/api/feed" && request.method === "GET") {
         const feed = await current(env);
         return json(feed, 200, origin);
+      }
+      if (url.pathname === "/api/chat" && request.method === "POST") {
+        const result = await chat(env, request);
+        return json(result, result.status || 200, origin);
       }
       if (url.pathname === "/api/refresh" && request.method === "POST") {
         const result = await refresh(env);

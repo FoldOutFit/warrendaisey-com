@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
 import { asRecipes, extractJson } from "../lib/jsontext.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
@@ -37,6 +38,19 @@ test("mergeFeed keeps the standing leader list", () => {
   const next = mergeFeed(previous, { new: [{ title: "New model", summary: "Out", source: "Lab", url: "https://example.com/new", date: "2026-12-05", why: "Launch" }], leaders: [{ title: "Should not replace", url: "https://example.com/no", summary: "x", source: "x", date: "2026-12-05", why: "x" }] }, "2026-12-05T12:00:00Z");
   assert.equal(next.categories.leaders[0].title, "Grok");
   assert.equal(next.categories.new[0].title, "New model");
+});
+
+test("overlapping events sit in different columns", () => {
+  const { place } = createRequire(import.meta.url)("../../calendar/layout.js");
+  const hour = 60 * 60 * 1000;
+  const office = { start: 9 * hour, end: 11 * hour };
+  const lab = { start: 10 * hour, end: 12 * hour };
+  const later = { start: 13 * hour, end: 14 * hour };
+  place([office, lab, later]);
+  assert.equal(office.cols, 2);
+  assert.equal(lab.cols, 2);
+  assert.notEqual(office.col, lab.col);
+  assert.equal(later.cols, 1);
 });
 
 test("authorize accepts only the assistant key hash", () => {

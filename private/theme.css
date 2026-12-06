@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f4f0e8;
+  --bg-2: #fffdf8;
+  --ink: #1b1916;
+  --muted: #5f584e;
+  --line: #e3d8cb;
+  --accent: #1e3a5f;
+  --accent-ink: #f7f4ee;
+  --card: #fffdf8;
+  --danger: #8e322c;
+  --ok: #1c6b43;
+  --shadow: 0 14px 36px rgba(48, 32, 16, 0.08);
+  --font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --serif: "Iowan Old Style", Palatino, "Palatino Linotype", Georgia, serif;
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --hour: 3.25rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #10141c;
+    --bg-2: #171c26;
+    --ink: #f3f1ea;
+    --muted: #b7b2a8;
+    --line: #2d3444;
+    --accent: #d5e2ff;
+    --accent-ink: #121722;
+    --card: #171c26;
+    --danger: #ffb4ad;
+    --ok: #9be7c0;
+    --shadow: 0 16px 40px rgba(0, 0, 0, 0.38);
+  }
+}
+html { font-size: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.45;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

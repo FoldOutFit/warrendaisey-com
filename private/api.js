@@ -5,7 +5,8 @@
   var ENDPOINTS = {
     calendar: "https://wd-calendar.wtdaisey.workers.dev",
     recipes: "https://wd-recipes.wtdaisey.workers.dev",
-    news: "https://wd-ai-news.wtdaisey.workers.dev"
+    news: "https://wd-ai-news.wtdaisey.workers.dev",
+    jarvis: "https://wd-jarvis.wtdaisey.workers.dev"
   };
   var secret = "";
   var tokenPromise = null;

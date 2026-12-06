@@ -3,6 +3,10 @@
   "main": "src/index.js",
   "compatibility_date": "2026-12-05",
   "workers_dev": true,
+  "triggers": { "crons": ["*/15 * * * *"] },
+  "kv_namespaces": [
+    { "binding": "PUSH", "id": "REPLACE_WITH_CALENDAR_PUSH_KV_ID" }
+  ],
   "vars": {
     "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com"
   }

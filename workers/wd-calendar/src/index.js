@@ -1,4 +1,6 @@
 import { allowedOrigin, guard, json } from "../../lib/http.js";
+import { deletePush, notifyAll, savePush } from "../../lib/pushstore.js";
+import { vapidFromEnv } from "../../lib/webpush.js";
 
 const MAX_SPAN_MS = 62 * 24 * 60 * 60 * 1000;
 let tokenCache = { value: "", exp: 0 };
@@ -159,6 +161,22 @@ export default {
     const gated = guard(request, env);
     if (gated.response) return gated.response;
     const origin = gated.origin;
+    if (url.pathname === "/api/push/key" && request.method === "GET") {
+      const vapid = vapidFromEnv(env);
+      if (!vapid) return json({ error: "Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, and VAPID_SUBJECT." }, 503, origin);
+      return json({ publicKey: vapid.publicKey }, 200, origin);
+    }
+    if (url.pathname === "/api/push" && (request.method === "POST" || request.method === "DELETE")) {
+      if (!env.PUSH) return json({ error: "Set the PUSH KV namespace id on wd-calendar." }, 503, origin);
+      const body = await request.json().catch(() => ({}));
+      if (request.method === "DELETE") {
+        await deletePush(env.PUSH, body.endpoint || "");
+        return json({ ok: true }, 200, origin);
+      }
+      const saved = await savePush(env.PUSH, body.subscription, { enabled: true, leadMinutes: 15 });
+      if (saved.error) return json(saved, 400, origin);
+      return json({ ok: true }, 200, origin);
+    }
     if (missingGoogle(env)) {
       return json({ error: "wd-calendar needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REFRESH_TOKEN." }, 503, origin);
     }
@@ -191,5 +209,36 @@ export default {
     } catch (err) {
       return googleError(err, origin);
     }
+  },
+  async scheduled(controller, env, ctx) {
+    ctx.waitUntil(remind(env).catch(() => {}));
   }
 };
+
+async function remind(env) {
+  if (!env.PUSH || missingGoogle(env) || !vapidFromEnv(env)) return;
+  const now = Date.now();
+  const data = await listEvents(env, new Date(now).toISOString(), new Date(now + 2 * 60 * 60 * 1000).toISOString());
+  const sent = await env.PUSH.get("sent", "json") || {};
+  for (const event of data.events) {
+    if (event.allDay) continue;
+    const start = Date.parse(event.start);
+    if (!Number.isFinite(start)) continue;
+    const lead = start - now;
+    if (lead < 0 || lead > 20 * 60 * 1000) continue;
+    const key = event.calendarId + ":" + event.id + ":" + event.start;
+    if (sent[key]) continue;
+    await notifyAll(env.PUSH, env, {
+      title: event.title || "Calendar",
+      body: "Starting soon" + (event.location ? " · " + event.location : ""),
+      url: "/calendar/",
+      tag: "cal"
+    });
+    sent[key] = now;
+  }
+  const fresh = {};
+  for (const key of Object.keys(sent)) {
+    if (now - sent[key] < 7 * 24 * 60 * 60 * 1000) fresh[key] = sent[key];
+  }
+  await env.PUSH.put("sent", JSON.stringify(fresh));
+}
