@@ -1,0 +1,10 @@
+:root { --bg: #f4f2fb; --accent: #241b4a; --accent-ink: #f7f4ff; }
+.tabs { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 4px 0 8px; }
+.tabs .seg { flex-wrap: wrap; overflow: visible; }
+.tabs .seg button { flex: 1 1 calc(50% - 8px); }
+.story { padding: 14px; margin-bottom: 10px; }
+.story h2 { margin: 0 0 6px; font-size: 1.12rem; letter-spacing: -0.02em; }
+.story .meta { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.story p { margin: 0 0 8px; }
+.story a { font-weight: 650; }
+.why { color: var(--muted); font-size: 13px; }

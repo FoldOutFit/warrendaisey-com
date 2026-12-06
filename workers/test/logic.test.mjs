@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createHash } from "node:crypto";
+import { asRecipes, extractJson } from "../lib/jsontext.js";
+import { authorize } from "../lib/http.js";
+import { parseFeed } from "../lib/rss.js";
+import { mergeFeed } from "../wd-ai-news/src/merge.js";
+
+test("extractJson accepts an object reply and trailing commas", () => {
+  const already = { recipes: [{ title: "Soup" }] };
+  assert.equal(extractJson(already), already);
+  const parsed = extractJson('{"recipes":[{"title":"Soup","steps":["Simmer.",],}],}');
+  assert.equal(parsed.recipes[0].title, "Soup");
+  assert.equal(parsed.recipes[0].steps[0], "Simmer.");
+});
+
+test("extractJson reads a fenced recipe payload", () => {
+  const parsed = extractJson('```json\n{"recipes":[{"title":"Soup","ingredients":[{"name":"rice","amount":"150 g","from_list":true}],"steps":["Simmer."]}]}\n```');
+  const recipes = asRecipes(parsed);
+  assert.equal(recipes.length, 1);
+  assert.equal(recipes[0].ingredients[0].amount, "150 g");
+  assert.equal(recipes[0].ingredients[0].from_list, true);
+});
+
+test("parseFeed reads RSS and Atom links", () => {
+  const rss = `<?xml version="1.0"?><rss><channel><item><title>Hello</title><link>https://example.com/a</link><pubDate>Fri, 05 Dec 2026 12:00:00 GMT</pubDate><description><![CDATA[A <b>note</b>]]></description></item></channel></rss>`;
+  const atom = `<?xml version="1.0"?><feed><entry><title>Atom</title><link href="https://example.com/b"/><updated>2026-12-05T12:00:00Z</updated><summary>Short</summary></entry></feed>`;
+  const items = parseFeed(rss, "RSS").concat(parseFeed(atom, "Atom"));
+  assert.equal(items.length, 2);
+  assert.equal(items[0].url, "https://example.com/a");
+  assert.equal(items[0].summary, "A note");
+  assert.equal(items[1].source, "Atom");
+});
+
+test("mergeFeed keeps the standing leader list", () => {
+  const previous = { categories: { new: [], major: [], leaders: [{ id: "grok", title: "Grok", summary: "Current", source: "xAI", url: "https://grok.com/model", date: "2026-12-05", why: "Current" }], tools: [], research: [] } };
+  const next = mergeFeed(previous, { new: [{ title: "New model", summary: "Out", source: "Lab", url: "https://example.com/new", date: "2026-12-05", why: "Launch" }], leaders: [{ title: "Should not replace", url: "https://example.com/no", summary: "x", source: "x", date: "2026-12-05", why: "x" }] }, "2026-12-05T12:00:00Z");
+  assert.equal(next.categories.leaders[0].title, "Grok");
+  assert.equal(next.categories.new[0].title, "New model");
+});
+
+test("authorize accepts only the assistant key hash", () => {
+  const secret = "correct horse battery";
+  const hex = createHash("sha256").update(secret, "utf8").digest("hex");
+  const env = { ASSISTANT_KEY_SHA256: hex.toUpperCase() };
+  const ok = authorize(new Request("https://worker.test/", { headers: { Authorization: "Bearer " + hex } }), env);
+  const bad = authorize(new Request("https://worker.test/", { headers: { Authorization: "Bearer " + "ab".repeat(32) } }), env);
+  const missing = authorize(new Request("https://worker.test/"), {});
+  assert.equal(ok.ok, true);
+  assert.equal(bad.status, 401);
+  assert.equal(missing.status, 503);
+});

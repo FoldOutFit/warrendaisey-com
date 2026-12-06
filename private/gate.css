@@ -1,0 +1,116 @@
+[hidden] { display: none !important; }
+.gate {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom));
+  background: #f4f1ea;
+  color: #1c1915;
+  font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.gate-card {
+  width: min(420px, 100%);
+  background: #fffdf9;
+  border: 1px solid #e4ddd2;
+  border-radius: 18px;
+  padding: 28px 22px 22px;
+  box-shadow: 0 16px 40px rgba(40, 28, 12, 0.06);
+}
+.gate-kicker {
+  margin: 0 0 6px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a8176;
+}
+.gate h1 {
+  margin: 0 0 8px;
+  font-size: 1.7rem;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.gate-status { margin: 0; color: #5e574e; font-size: 15px; line-height: 1.45; }
+.gate-status[data-state="error"] { color: #9a3b32; }
+.gate-err { color: #9a3b32; font-size: 14px; margin: 10px 0 0; }
+.gate form { margin-top: 16px; }
+.gate .field { margin-top: 12px; }
+.gate label span { display: block; font-size: 13px; color: #6d665c; margin-bottom: 6px; }
+.file-pick {
+  position: relative;
+  display: block;
+  border: 1px dashed #d3cabb;
+  border-radius: 12px;
+  padding: 16px 14px;
+  text-align: center;
+  background: #faf7f2;
+  cursor: pointer;
+}
+.file-pick span { color: #6d665c; font-size: 13px; }
+.file-pick strong { display: block; margin-top: 4px; font-size: 16px; }
+.file-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+.gate-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #8a8176;
+  font-size: 12px;
+  margin: 16px 0 0;
+}
+.gate-or:before, .gate-or:after { content: ""; flex: 1; height: 1px; background: #e4ddd2; }
+.pass-row { display: flex; gap: 8px; align-items: center; }
+.pass-row input, .gate input[type="password"], .gate input[type="text"] {
+  width: 100%;
+  font-size: 16px;
+  padding: 12px 12px;
+  border-radius: 10px;
+  border: 1px solid #d9d0c4;
+  background: #fff;
+  color: inherit;
+  min-height: 44px;
+}
+.gate .btn, .gate .text-btn {
+  font: inherit;
+  cursor: pointer;
+}
+.gate .btn {
+  width: 100%;
+  margin-top: 16px;
+  min-height: 48px;
+  border: 0;
+  border-radius: 12px;
+  background: #1c1915;
+  color: #fffdf9;
+  font-weight: 650;
+  font-size: 16px;
+}
+.gate .btn:disabled { opacity: 0.55; }
+.gate .text-btn {
+  background: none;
+  border: 0;
+  color: #5e574e;
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: 15px;
+}
+.gate .forget { display: block; margin: 4px auto 0; }
+.device-note { color: #6d665c; font-size: 13px; line-height: 1.45; margin: 12px 0 0; }
+
+html.theme-hud .gate {
+  background:
+    radial-gradient(900px 420px at 50% -10%, rgba(70, 190, 220, 0.18), transparent 60%),
+    #041018;
+  color: #e7f6ff;
+}
+html.theme-hud .gate-card {
+  background: rgba(6, 22, 34, 0.88);
+  border-color: rgba(120, 220, 255, 0.35);
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.4), 0 0 40px rgba(60, 200, 255, 0.08);
+}
+html.theme-hud .gate-kicker { color: #7fdfff; }
+html.theme-hud .gate-status, html.theme-hud .device-note, html.theme-hud .file-pick span, html.theme-hud .gate label span, html.theme-hud .gate-or { color: #b7d6e4; }
+html.theme-hud .gate-status[data-state="error"], html.theme-hud .gate-err { color: #ffb4a8; }
+html.theme-hud .file-pick { background: rgba(8, 28, 42, 0.8); border-color: rgba(120, 220, 255, 0.35); }
+html.theme-hud .gate input { background: #071820; color: #e7f6ff; border-color: rgba(120, 220, 255, 0.35); }
+html.theme-hud .gate .btn { background: #d8f7ff; color: #04202c; }
+html.theme-hud .gate .text-btn { color: #d5eef8; }

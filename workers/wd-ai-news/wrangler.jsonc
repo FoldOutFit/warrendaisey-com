@@ -1,0 +1,19 @@
+{
+  "name": "wd-ai-news",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": true,
+  "ai": { "binding": "AI" },
+  "triggers": {
+    "crons": ["15 12 * * *"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "NEWS",
+      "id": "7062ecd66d4444b08348a6af7dc75ea4"
+    }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com"
+  }
+}

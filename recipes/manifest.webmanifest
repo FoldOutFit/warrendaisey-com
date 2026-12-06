@@ -1,0 +1,17 @@
+{
+  "name": "Warren's recipes",
+  "short_name": "Recipes",
+  "description": "Private recipe ideas",
+  "start_url": "/recipes/",
+  "scope": "/recipes/",
+  "display": "standalone",
+  "background_color": "#3d241c",
+  "theme_color": "#3d241c",
+  "lang": "en",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
