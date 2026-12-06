@@ -1,5 +1,6 @@
 [hidden] { display: none !important; }
 .gate {
+  font-size: 1rem;
   min-height: 100dvh;
   display: flex;
   align-items: center;
@@ -114,3 +115,12 @@ html.theme-hud .file-pick { background: rgba(8, 28, 42, 0.8); border-color: rgba
 html.theme-hud .gate input { background: #071820; color: #e7f6ff; border-color: rgba(120, 220, 255, 0.35); }
 html.theme-hud .gate .btn { background: #d8f7ff; color: #04202c; }
 html.theme-hud .gate .text-btn { color: #d5eef8; }
+@media (prefers-color-scheme: dark) {
+  .gate { background: var(--bg, #10141c); color: var(--ink, #f3f1ea); }
+  .gate-card { background: var(--card, #171c26); border-color: var(--line, #2d3444); color: inherit; }
+  .gate-kicker, .gate-status, .device-note, .file-pick span, .gate label span, .gate-or, .gate .text-btn { color: var(--muted, #b7b2a8); }
+  .gate h1, .file-pick strong { color: var(--ink, #f3f1ea); }
+  .file-pick, .gate input { background: var(--bg, #10141c); color: var(--ink, #f3f1ea); border-color: var(--line, #2d3444); }
+  .gate .btn { background: var(--accent, #d5e2ff); color: var(--accent-ink, #121722); }
+  .gate-status[data-state="error"], .gate-err { color: var(--danger, #ffb4ad); }
+}

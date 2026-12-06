@@ -1,10 +1,18 @@
-:root { --bg: #f4f2fb; --accent: #241b4a; --accent-ink: #f7f4ff; }
-.tabs { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 4px 0 8px; }
-.tabs .seg { flex-wrap: wrap; overflow: visible; }
-.tabs .seg button { flex: 1 1 calc(50% - 8px); }
-.story { padding: 14px; margin-bottom: 10px; }
-.story h2 { margin: 0 0 6px; font-size: 1.12rem; letter-spacing: -0.02em; }
-.story .meta { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
-.story p { margin: 0 0 8px; }
-.story a { font-weight: 650; }
-.why { color: var(--muted); font-size: 13px; }
+.search { margin: 0.6rem 0; }
+.seg { flex-wrap: wrap; overflow: visible; }
+.tabs .seg { flex-wrap: wrap; }
+.tabs .seg button { flex: 1 1 8rem; }
+.story, .tool { padding: 1rem; margin: 0 0 0.7rem; }
+.story h2, .tool h2 { margin: 0 0 0.35rem; font-size: 1.2rem; letter-spacing: -0.02em; }
+.meta, .why, .price-note { color: var(--muted); font-size: 0.82rem; }
+.price { margin: 0.4rem 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.4rem 0; }
+.chips span { border: 1px solid var(--line); border-radius: 999px; padding: 0.15rem 0.5rem; font-size: 0.75rem; }
+.chat-log { display: flex; flex-direction: column; gap: 0.5rem; margin: 0.6rem 0 5rem; }
+.bubble { padding: 0.7rem 0.8rem; border-radius: 0.9rem; background: var(--card); border: 1px solid var(--line); }
+.bubble.me { background: var(--accent); color: var(--accent-ink); }
+.askbar {
+  position: sticky; bottom: 0; display: flex; gap: 0.4rem;
+  padding: 0.5rem 0 calc(0.4rem + var(--safe-b)); background: var(--bg);
+}
+.askbar input { flex: 1; }

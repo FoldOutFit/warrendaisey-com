@@ -1,0 +1,12 @@
+{
+  "name": "wd-mail-push",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": true,
+  "kv_namespaces": [
+    { "binding": "MAIL", "id": "e9bd876d4c684004b08e963b5585207e" }
+  ],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com,https://wd-inbox.wtdaisey.workers.dev"
+  }
+}

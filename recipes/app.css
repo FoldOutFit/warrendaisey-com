@@ -1,26 +1,55 @@
-:root {
-  --bg: #f6efe6;
-  --accent: #8c3a2f;
-  --accent-ink: #fffaf6;
+.book-wrap {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: calc(0.8rem + var(--safe-t)) 0.8rem calc(1rem + var(--safe-b));
+  background:
+    radial-gradient(circle at 20% 0%, rgba(120, 80, 40, 0.18), transparent 40%),
+    var(--bg);
 }
-.composer textarea { min-height: 140px; }
-.recipes { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
-.recipe { overflow: hidden; }
-.recipe img, .recipe .ph {
-  width: 100%;
-  aspect-ratio: 16 / 10;
-  object-fit: cover;
-  background: #efe4d6;
-  display: block;
+.book {
+  width: min(40rem, 100%);
+  min-height: min(78dvh, 46rem);
+  perspective: 1600px;
+  position: relative;
 }
-.recipe .body { padding: 14px 14px 16px; }
-.recipe h2 { margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -0.03em; }
-.meta { color: var(--muted); font-size: 13px; margin: 0 0 8px; }
-.credit { color: var(--muted); font-size: 12px; margin: 6px 0 0; }
-.credit a { color: inherit; }
-.amounts { margin: 10px 0; padding: 10px 12px; background: #fff6ea; border-radius: 12px; }
-.amounts h3, .steps h3, .also h3 { margin: 0 0 6px; font-size: 0.95rem; }
-.amounts li, .also li, .steps li { margin: 4px 0; }
-.missing { color: var(--danger); }
-.steps ol { margin: 0; padding-left: 1.2rem; }
+.cover, .page {
+  background: #f7f1e6;
+  color: #241c16;
+  border-radius: 0.3rem 1rem 1rem 0.3rem;
+  box-shadow: 0 18px 50px rgba(40, 24, 8, 0.28), inset 0 0 0 1px rgba(80, 50, 20, 0.15);
+  min-height: min(78dvh, 46rem);
+}
+@media (prefers-color-scheme: dark) {
+  .cover, .page { background: #1c1814; color: #f6efe4; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
+}
+.cover {
+  background:
+    linear-gradient(160deg, rgba(255, 220, 160, 0.18), transparent 40%),
+    #1f3a32;
+  color: #f6ecd8;
+  display: flex; flex-direction: column; justify-content: flex-end;
+  padding: 2rem 1.5rem 2.2rem;
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+.cover .rule { width: 3rem; height: 2px; background: #e6c98a; margin-bottom: 0.8rem; }
+.cover p { margin: 0; letter-spacing: 0.16em; text-transform: uppercase; font-size: 0.78rem; color: #e6c98a; }
+.cover h1 { font-family: var(--serif); font-weight: 500; font-size: 3rem; line-height: 0.95; margin: 0.3rem 0 0.6rem; letter-spacing: -0.03em; }
+.cover .by { letter-spacing: 0.04em; text-transform: none; font-size: 1.15rem; color: #f6ecd8; }
+.page { padding: 1.2rem 1.15rem 1.4rem; display: flex; flex-direction: column; }
+.page h2 { font-family: var(--serif); font-weight: 560; font-size: 2rem; line-height: 1.05; margin: 0.2rem 0 0.4rem; }
+.folio { color: var(--muted); font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; }
+.page img, .ph { width: 100%; aspect-ratio: 16/10; object-fit: cover; border-radius: 0.4rem; background: #efe4d4; margin: 0.6rem 0; }
 .ph { display: grid; place-items: center; color: var(--muted); }
+.meta { color: var(--muted); margin: 0; }
+.amounts, .also, .steps { margin: 0.4rem 0; }
+.amounts h3, .also h3, .steps h3 { font-family: var(--serif); font-size: 1.15rem; margin: 0.4rem 0; }
+.amounts li, .also li, .steps li { margin: 0.25rem 0; }
+.missing { color: var(--danger); }
+.credit { color: var(--muted); font-size: 0.78rem; }
+.nav-pages { display: flex; justify-content: space-between; gap: 0.5rem; margin-top: auto; padding-top: 0.8rem; }
+.nav-pages button { min-height: 2.75rem; }
+.ask textarea { min-height: 7rem; background: transparent; }
+.turned { animation: turn 0.45s ease; }
+@keyframes turn { from { transform: rotateY(-8deg); opacity: 0.6; } to { transform: none; opacity: 1; } }

@@ -84,3 +84,67 @@ If the free plan rejects the cron on deploy, delete the `triggers` block, deploy
 `https://wd-calendar.wtdaisey.workers.dev/health` (and the recipes and news hosts) should return `{"ok":true,...}` with no key. The API routes return 401 without the bearer hash.
 
 `node --test workers/test/logic.test.mjs` from the repo root checks the JSON, RSS, merge, and key-hash logic. It does not call Google or Workers AI.
+
+## Redesign deploy (calendar push, Jarvis, mail push, AI chat)
+
+The pages call:
+
+- `https://wd-calendar.wtdaisey.workers.dev`
+- `https://wd-recipes.wtdaisey.workers.dev`
+- `https://wd-ai-news.wtdaisey.workers.dev`
+- `https://wd-jarvis.wtdaisey.workers.dev`
+
+Generate one VAPID key pair (the `web-push` CLI format: 65-byte public point and 32-byte private scalar, both base64url). Set the same three secrets on `wd-calendar`, `wd-jarvis`, and `wd-mail-push`. Do not commit them.
+
+```bash
+npx wrangler secret put VAPID_PUBLIC_KEY
+npx wrangler secret put VAPID_PRIVATE_KEY
+npx wrangler secret put VAPID_SUBJECT
+```
+
+`VAPID_SUBJECT` is a `mailto:` address, for example `mailto:wtdaisey@gmail.com`.
+
+Create two new KV namespaces and paste the ids into the wrangler files, replacing the placeholders:
+
+```bash
+cd workers/wd-calendar && npx wrangler kv namespace create PUSH
+cd ../wd-jarvis && npx wrangler kv namespace create JARVIS
+cd ../wd-mail-push && npx wrangler kv namespace create MAIL
+```
+
+Then deploy, from each folder:
+
+```bash
+npx wrangler secret put ASSISTANT_KEY_SHA256
+npx wrangler deploy
+```
+
+`wd-calendar` and `wd-jarvis` and `wd-mail-push` all need `ASSISTANT_KEY_SHA256` (the same hash as the other workers). `wd-calendar` also still needs the Google secrets. `wd-ai-news` does not need new secrets; redeploy it so `/api/chat` is live. Its cron stays `15 12 * * *`.
+
+Crons added here:
+
+- `wd-calendar`: `*/15 * * * *` — a reminder when an event starts within 20 minutes.
+- `wd-jarvis`: `*/15 * * * *` — due-task reminders, and a morning summary at 12:00 UTC (about 7am Eastern Standard Time) for devices that opted in.
+
+If the free plan rejects a 15-minute cron, change it to `5 * * * *` (once an hour). Reminders then land in that hour, not 15 minutes before.
+
+### Email
+
+`wd-inbox` source is not in this repo, so the inbox page itself is unchanged. `wd-mail-push` is the smallest piece that can notify. From the Gmail Pub/Sub handler in wd-inbox, after you know a new message arrived:
+
+```js
+await fetch("https://wd-mail-push.wtdaisey.workers.dev/api/notify", {
+  method: "POST",
+  headers: {
+    Authorization: "Bearer " + ASSISTANT_KEY_SHA256,
+    "Content-Type": "application/json"
+  },
+  body: JSON.stringify({ from: fromHeader, subject: subject })
+});
+```
+
+Also serve `workers/wd-mail-push/mail-push-sw.js` at `/mail-push-sw.js` on the inbox worker, and call `setupMailPush(bearerHex)` from `client-snippet.js` after unlock. That adds only an on/off control. iOS shows the permission prompt only from a Home Screen icon on iOS 16.4 or later, and only after a tap.
+
+### iOS push
+
+Notifications work from an installed Home Screen web app, not from a Safari tab. The manifests are already `display: standalone`. Turning a switch on calls `Notification.requestPermission()` inside the click. If the VAPID keys change later, every device has to turn notifications on again.

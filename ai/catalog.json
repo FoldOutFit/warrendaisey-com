@@ -1,0 +1,68 @@
+{
+  "as_of": "2026-12-06",
+  "categories": [
+    { "id": "image", "title": "Image and photo", "blurb": "Tools people open when the job is a picture." },
+    { "id": "coding", "title": "Coding", "blurb": "Models and apps aimed at writing and fixing software." },
+    { "id": "computer", "title": "Computer use", "blurb": "Agents that work on a computer or in the browser, the way a person would click through a task." },
+    { "id": "video", "title": "Video and animation", "blurb": "Longer motion, not a single still. WeMotion is the one built for directing a film." },
+    { "id": "research", "title": "Research", "blurb": "Cited answers and long digging." },
+    { "id": "social", "title": "Social media", "blurb": "Turning a longer video into posts people can publish." },
+    { "id": "chat", "title": "Everyday chat", "blurb": "The general assistant most people keep open." }
+  ],
+  "tools": [
+    {
+      "name": "Claude",
+      "features": ["chat", "coding", "research", "computer"],
+      "summary": "Anthropic’s assistant. Pro adds Claude Code and Claude in Chrome. Fable is the flagship technical model; Opus is the everyday one they still point people to.",
+      "price": "Free is $0. Pro is $20 a month, or $17 a month when you pay $200 for the year. Max is $100 a month. Ultra is $200 a month.",
+      "price_note": "US list prices from claude.com/pricing, before tax. As of Dec 6, 2026.",
+      "source": "https://claude.com/pricing",
+      "url": "https://claude.com/pricing"
+    },
+    {
+      "name": "ChatGPT",
+      "features": ["chat", "coding", "image"],
+      "summary": "OpenAI’s app. The pricing page lists a free plan plus Go, Plus, and Pro. Plus adds GPT-6.2, more image creation, and Codex. Pro adds a choice of three usage tiers and faster image creation. The page text did not include dollar amounts.",
+      "price": "",
+      "price_note": "No dollar figure was printed in the pricing page text read on Dec 6, 2026, so none is shown.",
+      "source": "https://chatgpt.com/pricing",
+      "url": "https://chatgpt.com/pricing"
+    },
+    {
+      "name": "Gemini",
+      "features": ["chat", "research"],
+      "summary": "Google’s assistant. Paid Google AI plans add higher Gemini limits. Pro and Ultra list access to Gemini 4 Neon, Carbon, and Hydrogen.",
+      "price": "Google AI Plus is $4.99 a month. Pro is $19.99 a month. Ultra is $99.99 a month (5x) or $199.99 a month (20x).",
+      "price_note": "From Google’s AI plans page, before tax. As of Dec 6, 2026.",
+      "source": "https://one.google.com/about/google-ai-plans/",
+      "url": "https://one.google.com/about/google-ai-plans/"
+    },
+    {
+      "name": "Perplexity",
+      "features": ["research", "computer", "chat"],
+      "summary": "Cited answers, plus Perplexity Computer on the paid plan. The Pro page describes expanded Computer access: agents that can carry a task, including in the browser.",
+      "price": "Pro is $17 a month when billed annually. Max is $167 a month when billed annually.",
+      "price_note": "Those are the annual prices on perplexity.ai/pro as read Dec 6, 2026. A separate monthly price was not on that page, so it is not shown.",
+      "source": "https://www.perplexity.ai/pro",
+      "url": "https://www.perplexity.ai/pro"
+    },
+    {
+      "name": "WeMotion",
+      "features": ["video"],
+      "summary": "A Mac app for motion films. You describe the film, then pause and point at a frame to change it. It exports up to 4K at 60 fps on the Mac. It is especially good when the piece is long enough to direct, not just a one-off clip.",
+      "price": "The app is free. There is no WeMotion subscription. You bring an Anthropic API key, or a Claude Pro or Max plan through Claude Code. The free Claude plan is not supported.",
+      "price_note": "From wemotion.ai, as of Dec 6, 2026. Claude’s own plan prices are listed under Claude.",
+      "source": "https://wemotion.ai/",
+      "url": "https://wemotion.ai/"
+    },
+    {
+      "name": "Opus Clip",
+      "features": ["social", "video"],
+      "summary": "Turns a longer video into short clips with captions, reframing, and posting to social accounts. This is the one aimed at publishing, rather than at directing a film.",
+      "price": "Free is $0. Starter is $15 a month. Pro is $29 a month. Business is custom.",
+      "price_note": "From opus.pro/pricing, as of Dec 6, 2026.",
+      "source": "https://www.opus.pro/pricing",
+      "url": "https://www.opus.pro/pricing"
+    }
+  ]
+}
