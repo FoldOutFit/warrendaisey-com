@@ -1,14 +1,14 @@
 # Daily assistant
 
-Private page at [warrendaisey.com/assistant/](https://warrendaisey.com/assistant/). It is a static GitHub Pages folder, and it stands alone: the public site header, navigation, and footer are not on this page. The briefing is decrypted in the browser. The page never sends mail itself. Send, Mark done, Snooze, and Send note POST a JSON action to the webhook stored inside that briefing.
+The live briefing is [warrendaisey.com/jarvis/](https://warrendaisey.com/jarvis/). `/assistant/` redirects there and keeps the query string and hash, so `?demo=1`, `?enc=sample`, and `#done` still work. The encrypted file stays at `assistant/data.enc.json`. Publish scripts keep writing that path. Jarvis decrypts it with the same `crypto.js` and the same passphrase. One unlock on Jarvis opens the briefing. The page never sends mail itself. Send, Mark done, Snooze, and Send note POST a JSON action to the webhook stored inside that briefing.
 
 The page is `noindex,nofollow` and is not linked from the public navigation.
 
 ## Try it
 
-- Fictional data, no passphrase: [/assistant/?demo=1](https://warrendaisey.com/assistant/?demo=1) loads `sample.json`.
-- Encrypted sample: [/assistant/?enc=sample](https://warrendaisey.com/assistant/?enc=sample) loads `sample.enc.json`. The passphrase is `demo`. That passphrase is for this fake file only. Do not reuse it for a real briefing.
-- A real day: `/assistant/` loads `assistant/data.enc.json`. Until that file is published, the gate says the briefing has not arrived.
+- Fictional data, no passphrase: [/jarvis/?demo=1](https://warrendaisey.com/jarvis/?demo=1) loads `sample.json`.
+- Encrypted sample: [/jarvis/?enc=sample](https://warrendaisey.com/jarvis/?enc=sample) loads `sample.enc.json`. The passphrase is `demo`. That passphrase is for this fake file only. Do not reuse it for a real briefing.
+- A real day: `/jarvis/` loads `assistant/data.enc.json` through the same unlock as the other private apps. Until that file is published, the gate says the briefing has not arrived. `/assistant/` only redirects.
 
 People and messages in `sample.json` are invented (`example.com` only). Do not put a real person’s mail in the sample.
 

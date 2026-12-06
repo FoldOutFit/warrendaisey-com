@@ -5,30 +5,44 @@
   var bad = false;
   var editing = null;
   var busy = false;
+  var live = false;
+  var wired = false;
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
     });
   }
+
+  function forbidden(value) {
+    return /\bpasshe\b/i.test(value || "") || /\bgpa\b/i.test(value || "");
+  }
+
   function when(value) {
     if (!value) return "No due date";
     var date = new Date(value);
     if (isNaN(date.getTime())) return value;
     return date.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   }
-  function openCount() { return tasks.filter(function (task) { return !task.done; }).length; }
-  function render() {
-    var mount = document.getElementById("app");
-    mount.hidden = false;
-    var list = tasks.map(function (task) {
-      return '<article class="card task' + (task.done ? " done" : "") + '" data-id="' + esc(task.id) + '">' +
-        '<button type="button" class="check" data-act="toggle" aria-label="Check off">' + (task.done ? "✓" : "") + "</button>" +
-        "<div><strong>" + esc(task.title) + "</strong><div class=\"due\">" + esc(when(task.due)) + "</div>" +
-        (task.notes ? "<p>" + esc(task.notes) + "</p>" : "") + "</div>" +
-        '<div class="task-actions"><button type="button" class="text-btn" data-act="edit">Edit</button>' +
+
+  function visibleTasks() {
+    return tasks.filter(function (task) {
+      return !forbidden(task.title) && !forbidden(task.notes);
+    });
+  }
+
+  function renderOwn() {
+    var extra = document.getElementById("jarvis-extra");
+    if (!extra) return;
+    var list = visibleTasks().map(function (task) {
+      return '<article class="card task" data-id="' + esc(task.id) + '">' +
+        "<h3>" + esc(task.title) + (task.done ? " · done" : "") + "</h3>" +
+        '<p class="meta-line">' + esc(when(task.due)) + "</p>" +
+        (task.notes ? "<p>" + esc(task.notes) + "</p>" : "") +
+        '<div class="action-row"><button type="button" class="text-btn" data-act="toggle">' + (task.done ? "Mark open" : "Mark done") + "</button>" +
+        '<button type="button" class="text-btn" data-act="edit">Edit</button>' +
         '<button type="button" class="text-btn" data-act="delete">Delete</button></div></article>';
-    }).join("") || '<p class="status">Nothing on the list yet.</p>';
+    }).join("") || '<p class="empty">Nothing on your Jarvis list yet.</p>';
     var dueValue = "";
     if (editing && editing.due) {
       var due = new Date(editing.due);
@@ -37,76 +51,75 @@
         dueValue = due.getFullYear() + "-" + pad(due.getMonth() + 1) + "-" + pad(due.getDate()) + "T" + pad(due.getHours()) + ":" + pad(due.getMinutes());
       }
     }
-    mount.innerHTML =
-      '<div class="app"><header class="top"><div><p class="word" style="letter-spacing:.18em;font-size:.78rem;margin:0">JARVIS</p><h1>What needs you</h1></div>' +
-      '<button type="button" class="text-btn" id="lock">Lock</button></header>' +
-      '<div class="halo" aria-hidden="true"><i></i><i></i><i></i><strong>' + openCount() + " open</strong></div>" +
-      '<section class="card summary"><h2>Summary</h2><p>' + esc(summary) + '</p>' +
-      '<button type="button" class="btn" id="summarize"' + (busy ? " disabled" : "") + ">Write today’s summary</button></section>" +
-      '<div class="switches"><button type="button" class="text-btn" id="push-on">Due reminders on</button>' +
-      '<button type="button" class="text-btn" id="push-morning">Morning summary on</button>' +
-      '<button type="button" class="text-btn" id="push-off">Notifications off</button></div>' +
-      '<p class="status' + (bad ? " bad" : "") + '" id="note">' + esc(status) + "</p>" +
-      list +
-      '<form class="card composer" id="form"><h2>' + (editing ? "Edit task" : "Add a task") + "</h2>" +
-      '<label class="stack"><span>Task</span><input name="title" required maxlength="200" value="' + esc(editing ? editing.title : "") + '"></label>' +
-      '<label class="stack"><span>Due</span><input name="due" type="datetime-local" value="' + esc(dueValue) + '"></label>' +
-      '<label class="stack"><span>Notes</span><textarea name="notes" maxlength="2000">' + esc(editing ? editing.notes || "" : "") + "</textarea></label>" +
-      '<div class="row" style="margin-top:.7rem"><button class="btn" type="submit">' + (editing ? "Save" : "Add") + '</button>' +
-      (editing ? '<button type="button" class="text-btn" id="cancel">Cancel</button>' : "") + "</div></form></div>";
-    document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
-    document.getElementById("summarize").addEventListener("click", summarize);
-    document.getElementById("form").addEventListener("submit", save);
-    var cancel = document.getElementById("cancel");
-    if (cancel) cancel.addEventListener("click", function () { editing = null; render(); });
-    mount.querySelectorAll(".task").forEach(function (card) {
-      card.addEventListener("click", function (event) {
-        var button = event.target.closest("button");
-        if (!button) return;
-        var task = tasks.filter(function (item) { return item.id === card.dataset.id; })[0];
-        if (!task) return;
-        if (button.dataset.act === "toggle") { task.done = !task.done; persist(task); }
-        else if (button.dataset.act === "edit") { editing = task; render(); }
-        else if (button.dataset.act === "delete") remove(task);
+    var summaryText = forbidden(summary) ? "Summary hidden." : summary;
+    extra.innerHTML =
+      '<section class="list-block" id="own-list" aria-label="Your Jarvis list">' +
+      "<h2>Your list</h2>" +
+      '<p class="fine">Tasks you add here stay on Jarvis, separate from today’s briefing.</p>' +
+      '<section class="card" style="padding:1rem"><h3>Summary</h3><p>' + esc(summaryText) + "</p>" +
+      '<div class="action-row"><button type="button" class="text-btn" id="summarize"' + (busy || !live ? " disabled" : "") + ">Write today’s summary</button></div></section>" +
+      (live ? '<div class="action-row switches"><button type="button" class="text-btn" id="push-on">Due reminders on</button>' +
+        '<button type="button" class="text-btn" id="push-morning">Morning summary on</button>' +
+        '<button type="button" class="text-btn" id="push-off">Notifications off</button></div>' : "") +
+      '<p class="fine' + (bad ? "" : "") + '" id="own-note">' + esc(status) + "</p>" +
+      '<div class="stack">' + list + "</div>" +
+      '<form class="card" id="own-form" style="padding:1rem"><h3>' + (editing ? "Edit task" : "Add a task") + "</h3>" +
+      '<label class="field"><span>Task</span><input name="title" required maxlength="200" value="' + esc(editing ? editing.title : "") + '"></label>' +
+      '<label class="field"><span>Due</span><input name="due" type="datetime-local" value="' + esc(dueValue) + '"></label>' +
+      '<label class="field"><span>Notes</span><textarea name="notes" maxlength="2000">' + esc(editing ? editing.notes || "" : "") + "</textarea></label>" +
+      '<div class="action-row"><button class="text-btn" type="submit">' + (editing ? "Save" : "Add") + "</button>" +
+      (editing ? '<button type="button" class="text-btn" id="own-cancel">Cancel</button>' : "") +
+      "</div></form></section>";
+    if (!wired) {
+      wired = true;
+      extra.addEventListener("click", onClick);
+      extra.addEventListener("submit", onSubmit);
+    }
+  }
+
+  function onClick(event) {
+    var button = event.target.closest("button");
+    if (!button) return;
+    if (button.id === "summarize") { summarize(); return; }
+    if (button.id === "own-cancel") { editing = null; renderOwn(); return; }
+    if (button.id === "push-on") { notify({ due: true }); return; }
+    if (button.id === "push-morning") { notify({ morning: true, due: true }); return; }
+    if (button.id === "push-off") {
+      window.WdPush.disable("jarvis").then(function () {
+        status = "Notifications are off on this device.";
+        bad = false;
+        renderOwn();
       });
-    });
-    document.getElementById("push-on").addEventListener("click", function () { notify({ due: true }); });
-    document.getElementById("push-morning").addEventListener("click", function () { notify({ morning: true, due: true }); });
-    document.getElementById("push-off").addEventListener("click", function () {
-      window.WdPush.disable("jarvis").then(function () { status = "Notifications are off on this device."; bad = false; render(); });
-    });
+      return;
+    }
+    var card = button.closest(".task");
+    if (!card) return;
+    var task = tasks.filter(function (item) { return item.id === card.dataset.id; })[0];
+    if (!task) return;
+    if (button.dataset.act === "toggle") { task.done = !task.done; persist(task); }
+    else if (button.dataset.act === "edit") { editing = task; renderOwn(); }
+    else if (button.dataset.act === "delete") remove(task);
   }
-  function notify(prefs) {
-    var note = window.WdPush.readyNote();
-    if (note) { status = note; bad = true; render(); return; }
-    window.WdPush.toggle("jarvis", prefs).then(function () {
-      status = prefs.morning ? "Morning summary and due reminders are on for this device." : "Due reminders are on for this device.";
-      bad = false;
-      render();
-    }, function (err) { status = err.message; bad = true; render(); });
-  }
-  function persist(task) {
-    return WdApi.request("jarvis", "/api/tasks", { method: "PATCH", body: task }).then(load, function (err) {
-      status = err.message || "Couldn’t save.";
-      bad = true;
-      render();
-    });
-  }
-  function remove(task) {
-    WdApi.request("jarvis", "/api/tasks", { method: "DELETE", body: { id: task.id } }).then(load, function () {
-      status = "Couldn’t delete that."; bad = true; render();
-    });
-  }
-  function save(event) {
+
+  function onSubmit(event) {
+    if (!event.target || event.target.id !== "own-form") return;
     event.preventDefault();
+    if (!live) {
+      status = "Your list saves after Jarvis is unlocked on the live page.";
+      bad = true;
+      renderOwn();
+      return;
+    }
     var data = new FormData(event.target);
     var title = String(data.get("title") || "").trim();
-    if (!title) return;
+    if (!title || forbidden(title)) return;
+    var notes = String(data.get("notes") || "").trim();
+    if (forbidden(notes)) return;
     var dueRaw = String(data.get("due") || "");
     var body = {
       id: editing ? editing.id : "",
       title: title,
-      notes: String(data.get("notes") || "").trim(),
+      notes: notes,
       due: dueRaw ? new Date(dueRaw).toISOString() : ""
     };
     var method = editing ? "PATCH" : "POST";
@@ -114,21 +127,54 @@
     WdApi.request("jarvis", "/api/tasks", { method: method, body: body }).then(load, function () {
       status = "The list couldn’t be saved. Deploy wd-jarvis first.";
       bad = true;
-      render();
+      renderOwn();
     });
   }
+
+  function notify(prefs) {
+    var note = window.WdPush.readyNote();
+    if (note) { status = note; bad = true; renderOwn(); return; }
+    window.WdPush.toggle("jarvis", prefs).then(function () {
+      status = prefs.morning ? "Morning summary and due reminders are on for this device." : "Due reminders are on for this device.";
+      bad = false;
+      renderOwn();
+    }, function (err) { status = err.message; bad = true; renderOwn(); });
+  }
+
+  function persist(task) {
+    return WdApi.request("jarvis", "/api/tasks", { method: "PATCH", body: task }).then(load, function (err) {
+      status = err.message || "Couldn’t save.";
+      bad = true;
+      renderOwn();
+    });
+  }
+
+  function remove(task) {
+    WdApi.request("jarvis", "/api/tasks", { method: "DELETE", body: { id: task.id } }).then(load, function () {
+      status = "Couldn’t delete that.";
+      bad = true;
+      renderOwn();
+    });
+  }
+
   function load() {
     return WdApi.request("jarvis", "/api/tasks").then(function (res) {
       if (!res.ok) throw new Error((res.json && res.json.error) || "Couldn’t load the list.");
       tasks = Array.isArray(res.json.tasks) ? res.json.tasks : [];
       bad = false;
-      render();
+      status = "";
+      renderOwn();
     });
   }
+
   function summarize() {
-    busy = true; render();
-    var start = new Date(); start.setHours(0, 0, 0, 0);
-    var end = new Date(start); end.setDate(end.getDate() + 1);
+    if (!live) return;
+    busy = true;
+    renderOwn();
+    var start = new Date();
+    start.setHours(0, 0, 0, 0);
+    var end = new Date(start);
+    end.setDate(end.getDate() + 1);
     WdApi.request("calendar", "/api/events?start=" + encodeURIComponent(start.toISOString()) + "&end=" + encodeURIComponent(end.toISOString())).then(function (cal) {
       var events = cal.ok && cal.json && Array.isArray(cal.json.events) ? cal.json.events : [];
       return WdApi.request("jarvis", "/api/summary", { method: "POST", body: { events: events.slice(0, 20) } });
@@ -136,40 +182,80 @@
       busy = false;
       summary = (res.json && (res.json.summary || res.json.error)) || "No summary.";
       bad = !res.ok;
-      render();
+      renderOwn();
     }, function () {
       busy = false;
       summary = "The summary needs the Jarvis worker.";
       bad = true;
-      render();
+      renderOwn();
     });
   }
+
+  function params() { return new URLSearchParams(location.search); }
+
   function preview() {
     var host = location.hostname;
-    return (host === "localhost" || host === "127.0.0.1") && new URLSearchParams(location.search).get("preview") === "1";
+    return (host === "localhost" || host === "127.0.0.1") && params().get("preview") === "1";
   }
+
+  window.JarvisExtras = {
+    afterRender: function () {
+      var extra = document.getElementById("jarvis-extra");
+      if (!extra || extra.dataset.ready === "1") return;
+      extra.dataset.ready = "1";
+      renderOwn();
+    }
+  };
+
+  function showBriefing(data, demo) {
+    document.body.classList.add("assistant-page");
+    window.AssistantUI.start(data, { demo: !!demo });
+  }
+
+  function loadSample() {
+    return fetch("/assistant/sample.json?v=" + Date.now(), { cache: "no-store" }).then(function (res) {
+      if (!res.ok) throw new Error("Couldn’t load the demo.");
+      return res.json();
+    });
+  }
+
   function boot() {
-    if (preview()) {
-      tasks = [
-        { id: "1", title: "Turn in the lab worksheet", due: new Date().toISOString(), notes: "Before six.", done: false },
-        { id: "2", title: "Book a study room", due: "", notes: "", done: true }
-      ];
-      summary = "The lab worksheet is still open. The study room is already checked off. The real list asks for the key, then lives on the worker.";
-      render();
+    var query = params();
+    if (query.get("demo") === "1" || preview()) {
+      if (preview()) {
+        tasks = [
+          { id: "preview-1", title: "Turn in the lab worksheet", due: new Date().toISOString(), notes: "Before six.", done: false },
+          { id: "preview-2", title: "Book a study room", due: "", notes: "", done: true }
+        ];
+        summary = "Preview list only. The live list asks for the key, then lives on the worker.";
+      } else {
+        status = "This demo uses the fictional briefing. Your Jarvis list saves on the live page.";
+      }
+      loadSample().then(function (data) { showBriefing(data, true); }, function (err) {
+        document.getElementById("app").textContent = err.message || "Couldn’t load the demo.";
+      });
+      return;
+    }
+    if (query.get("enc") === "sample") {
+      document.body.classList.add("assistant-page");
+      window.AssistantUI.boot();
       return;
     }
     WdGate.open({
       title: "Jarvis",
       kicker: "private",
       onReady: function (ctx) {
+        live = true;
         WdApi.setSecret(ctx.secret);
+        showBriefing(ctx.briefing, false);
         return load().catch(function (err) {
           status = err.message || "The list isn’t reachable yet.";
           bad = true;
-          render();
+          renderOwn();
         });
       }
     });
   }
+
   boot();
 })();

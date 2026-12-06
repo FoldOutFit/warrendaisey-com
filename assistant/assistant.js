@@ -19,12 +19,67 @@
   var proofBusy = false;
   var toastTimer = 0;
   var usedDomIds = {};
+  var wired = false;
 
-  var gate = document.getElementById("gate");
-  var board = document.getElementById("board");
-  var form = document.getElementById("unlock");
-  var gateStatus = document.getElementById("gate-status");
-  var lists = document.getElementById("lists");
+  var gate = null;
+  var board = null;
+  var form = null;
+  var gateStatus = null;
+  var lists = null;
+
+  function assetUrl(name) {
+    if (/^(https?:|\/)/.test(name)) return name;
+    return "/assistant/" + name;
+  }
+
+  function bindDom() {
+    gate = document.getElementById("gate");
+    board = document.getElementById("board");
+    form = document.getElementById("unlock");
+    gateStatus = document.getElementById("gate-status");
+    lists = document.getElementById("lists");
+  }
+
+  function ensureShell() {
+    if (document.getElementById("board") && document.getElementById("lists")) {
+      bindDom();
+      return;
+    }
+    var root = document.getElementById("app") || document.body;
+    root.hidden = false;
+    root.innerHTML = [
+      '<section class="dash-hero"><div class="blob blob-1" aria-hidden="true"></div><div class="blob blob-2" aria-hidden="true"></div>',
+      '<div class="wrap"><p class="script">private</p><h1>JARVIS</h1>',
+      '<p class="lead" id="hero-lead">Tasks to finish and emails to answer, with a draft already started.</p>',
+      '<p class="prepared" id="prepared"></p></div></section>',
+      '<main id="main"><div class="dash">',
+      '<section id="gate" aria-label="Unlock briefing"><div class="gate-card">',
+      '<h2>Unlock today’s briefing</h2>',
+      '<p class="gate-status" id="gate-status" role="status">Loading today’s briefing…</p>',
+      '<form id="unlock" hidden>',
+      '<div class="field"><label for="key-file"><span>Choose key file</span></label>',
+      '<input id="key-file" class="key-file" type="file" accept=".txt,text/plain"></div>',
+      '<p class="gate-or">or type it</p>',
+      '<div class="field"><label for="passphrase"><span>Passphrase</span></label>',
+      '<div class="pass-row"><input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required>',
+      '<button type="button" class="text-btn" id="toggle-pass" aria-pressed="false">Show</button></div></div>',
+      '<p class="device-note">After one unlock, this phone opens later briefings on its own. On iPhone, choose the key file once from the Files app. This page cannot open that file by itself later.</p>',
+      '<button class="btn btn-coral unlock" type="submit">Unlock</button>',
+      '<button type="button" class="text-btn forget" id="forget-device" hidden>Forget this phone</button>',
+      '</form>',
+      '<p class="gate-links" id="gate-links" hidden>',
+      '<a class="text-btn" href="/jarvis/?demo=1">Open the fictional demo</a>',
+      '<a class="text-btn" id="sample-link" href="/jarvis/?enc=sample">Unlock the encrypted sample</a>',
+      '</p></div></section>',
+      '<section id="board" hidden aria-label="Daily briefing">',
+      '<p class="banner" id="demo-banner" hidden><strong>Demo.</strong> These tasks and people are fictional. Proofread still calls the free assistant. Send, Done, and Snooze post to the sample endpoint, which does not accept mail.</p>',
+      '<div class="summary"><p id="counts" aria-live="polite"></p>',
+      '<button type="button" class="text-btn" id="lock">Lock this device</button></div>',
+      '<div id="lists"></div><div id="jarvis-extra"></div></section>',
+      '</div></main><p class="toast" id="toast" role="status" hidden></p>'
+    ].join("");
+    bindDom();
+  }
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
 
@@ -274,11 +329,22 @@
     }
   }
 
+  function forbiddenCopy(item) {
+    var keys = ["title", "details", "proposed_solution", "assistant_status", "needs_info", "subject", "snippet", "why_it_needs_reply", "draft_subject", "draft_body", "from_name", "source"];
+    var blob = "";
+    var i;
+    for (i = 0; i < keys.length; i++) {
+      if (item && typeof item[keys[i]] === "string") blob += " " + item[keys[i]];
+    }
+    return /\bpasshe\b/i.test(blob) || /\bgpa\b/i.test(blob);
+  }
+
   function takeItems(list, kind) {
     var seen = Object.create(null);
     var out = [];
     var skipped = 0;
     (Array.isArray(list) ? list : []).forEach(function (item) {
+      if (item && typeof item === "object" && forbiddenCopy(item)) return;
       var ok = item && typeof item === "object" && typeof item.id === "string" && item.id.trim();
       if (kind === "task") ok = ok && typeof item.title === "string" && item.title.trim();
       if (!ok || seen[item.id]) {
@@ -352,6 +418,7 @@
 
   function saveFields(card) {
     var type = card.dataset.type;
+    if ((type !== "task" && type !== "email") || !card.dataset.id) return;
     var rec = ensureRecord(type, card.dataset.id);
     var fields = readFields(card);
     rec.note = fields.note;
@@ -922,9 +989,16 @@
     else renderMain();
     lists.querySelectorAll(".card").forEach(updateActionAvailability);
     updateCounts();
+    var extra = document.getElementById("jarvis-extra");
+    if (extra) extra.hidden = !!activeHash();
+    if (!activeHash() && window.JarvisExtras && typeof window.JarvisExtras.afterRender === "function") {
+      window.JarvisExtras.afterRender();
+    }
   }
 
   function start(data, opts) {
+    ensureShell();
+    wire();
     briefing = normalize(data);
     demoMode = !!(opts && opts.demo);
     store = loadStore(briefing.date);
@@ -941,7 +1015,7 @@
   }
 
   function loadJson(name) {
-    return fetch(name + "?v=" + Date.now(), { cache: "no-store" }).then(function (res) {
+    return fetch(assetUrl(name) + "?v=" + Date.now(), { cache: "no-store" }).then(function (res) {
       if (res.status === 404) {
         throw Object.assign(new Error(name === "data.enc.json"
           ? "Today’s briefing hasn’t been published yet."
@@ -1084,6 +1158,8 @@
   }
 
   function boot() {
+    ensureShell();
+    wire();
     var params = new URLSearchParams(window.location.search);
     if (params.get("demo") === "1") {
       setGate("Loading the fictional demo…", "");
@@ -1119,63 +1195,69 @@
     });
   }
 
-  form.addEventListener("submit", function (event) {
-    event.preventDefault();
-    unlockWith(document.getElementById("passphrase").value.trim());
-  });
-
-  document.getElementById("key-file").addEventListener("change", function () {
-    var input = this;
-    var file = input.files && input.files[0];
-    if (!file || busyUnlock) return;
-    readKeyFile(file).then(function (passphrase) {
-      input.value = "";
-      if (!passphrase) {
-        setGate("That key file was empty.", "error");
-        return;
-      }
-      unlockWith(passphrase);
-    }, function (err) {
-      input.value = "";
-      setGate((err && err.message) || "Couldn’t read that key file.", "error");
+  function wire() {
+    if (wired) return;
+    bindDom();
+    if (!board || !form) return;
+    wired = true;
+    form.addEventListener("submit", function (event) {
+      event.preventDefault();
+      unlockWith(document.getElementById("passphrase").value.trim());
     });
-  });
+    document.getElementById("key-file").addEventListener("change", function () {
+      var input = this;
+      var file = input.files && input.files[0];
+      if (!file || busyUnlock) return;
+      readKeyFile(file).then(function (passphrase) {
+        input.value = "";
+        if (!passphrase) {
+          setGate("That key file was empty.", "error");
+          return;
+        }
+        unlockWith(passphrase);
+      }, function (err) {
+        input.value = "";
+        setGate((err && err.message) || "Couldn’t read that key file.", "error");
+      });
+    });
+    document.getElementById("toggle-pass").addEventListener("click", function () {
+      var input = document.getElementById("passphrase");
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      this.textContent = show ? "Hide" : "Show";
+      this.setAttribute("aria-pressed", show ? "true" : "false");
+    });
+    document.getElementById("lock").addEventListener("click", forgetDevice);
+    document.getElementById("forget-device").addEventListener("click", forgetDevice);
+    board.addEventListener("click", function (event) {
+      var btn = event.target.closest("button");
+      if (!btn || !board.contains(btn)) return;
+      var card = btn.closest(".card");
+      if (!card) return;
+      var action = btn.dataset.action;
+      if (action === "retry") action = btn.dataset.retry;
+      if (action === "done" || action === "snooze" || action === "send" || action === "note") runAction(card, action);
+      else if (action === "reopen") moveBack(card);
+      else if (action === "copy") copyCard(card);
+      else if (action === "proof") proofread(card);
+      else if (action === "undo") undoProof(card);
+    });
+    board.addEventListener("input", function (event) {
+      var card = event.target.closest(".card");
+      if (card) saveFields(card);
+    });
+    window.addEventListener("hashchange", function () {
+      if (!briefing) return;
+      render();
+      window.scrollTo(0, 0);
+    });
+  }
 
-  document.getElementById("toggle-pass").addEventListener("click", function () {
-    var input = document.getElementById("passphrase");
-    var show = input.type === "password";
-    input.type = show ? "text" : "password";
-    this.textContent = show ? "Hide" : "Show";
-    this.setAttribute("aria-pressed", show ? "true" : "false");
-  });
+  window.AssistantUI = { start: start, boot: boot };
 
-  document.getElementById("lock").addEventListener("click", forgetDevice);
-  document.getElementById("forget-device").addEventListener("click", forgetDevice);
-
-  board.addEventListener("click", function (event) {
-    var btn = event.target.closest("button");
-    if (!btn || !board.contains(btn)) return;
-    var card = btn.closest(".card");
-    if (!card) return;
-    var action = btn.dataset.action;
-    if (action === "retry") action = btn.dataset.retry;
-    if (action === "done" || action === "snooze" || action === "send" || action === "note") runAction(card, action);
-    else if (action === "reopen") moveBack(card);
-    else if (action === "copy") copyCard(card);
-    else if (action === "proof") proofread(card);
-    else if (action === "undo") undoProof(card);
-  });
-
-  board.addEventListener("input", function (event) {
-    var card = event.target.closest(".card");
-    if (card) saveFields(card);
-  });
-
-  window.addEventListener("hashchange", function () {
-    if (!briefing) return;
-    render();
-    window.scrollTo(0, 0);
-  });
-
-  boot();
+  if (!document.body || document.body.getAttribute("data-jarvis") !== "1") {
+    ensureShell();
+    wire();
+    boot();
+  }
 })();

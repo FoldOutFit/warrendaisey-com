@@ -7,9 +7,9 @@ These three Cloudflare Workers back the private pages on warrendaisey.com. The p
 | [/calendar/](https://warrendaisey.com/calendar/) | `wd-calendar` | `https://wd-calendar.wtdaisey.workers.dev` |
 | [/recipes/](https://warrendaisey.com/recipes/) | `wd-recipes` | `https://wd-recipes.wtdaisey.workers.dev` |
 | [/ai/](https://warrendaisey.com/ai/) | `wd-ai-news` | `https://wd-ai-news.wtdaisey.workers.dev` |
-| [/jarvis/](https://warrendaisey.com/jarvis/) | none | Same encrypted briefing as `/assistant/` |
+| [/jarvis/](https://warrendaisey.com/jarvis/) | optional `wd-jarvis` for your own list | The daily briefing. `/assistant/` redirects here |
 
-Jarvis is a second view of the daily briefing. It does not need a worker. Send, done, snooze, and notes still post to the webhook inside that briefing. Proofread still uses the free assistant already on the site.
+Jarvis is the daily briefing. It reads `assistant/data.enc.json` and does not need a worker for that file. Send, done, snooze, and notes still post to the webhook inside the briefing. Proofread still uses the free assistant already on the site. Your own Jarvis list, summary, and notifications use `wd-jarvis` when that worker is deployed.
 
 The pages call a worker with `Authorization: Bearer` plus the SHA-256 of the trimmed key file. The raw passphrase stays in the browser, in the same `localStorage` entry the assistant already uses (`wd-assistant-device`). A Home Screen icon keeps its own copy of the key, same as Mail. Unlock it once on the icon.
 

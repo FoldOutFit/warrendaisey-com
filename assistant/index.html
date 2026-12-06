@@ -3,80 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Daily assistant | Warren Daisey</title>
-  <meta name="description" content="Private daily briefing of tasks and email drafts.">
+  <title>Jarvis</title>
   <meta name="robots" content="noindex,nofollow">
-  <meta name="referrer" content="same-origin">
-  <meta name="theme-color" content="#13213C">
-  <link rel="icon" href="/assets/warren-avatar.jpg" type="image/jpeg">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Josefin+Sans:wght@400;600;700&family=Caveat:wght@600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles.css">
-  <link rel="stylesheet" href="../pages.css">
-  <link rel="stylesheet" href="assistant.css?v=4">
+  <link rel="canonical" href="/jarvis/">
+  <script>
+    location.replace("/jarvis/" + location.search + location.hash);
+  </script>
+  <meta http-equiv="refresh" content="0; url=/jarvis/">
 </head>
-<body class="assistant-page">
-  <a class="skip" href="#main">Skip to content</a>
-
-  <section class="dash-hero">
-    <div class="blob blob-1" aria-hidden="true"></div>
-    <div class="blob blob-2" aria-hidden="true"></div>
-    <div class="wrap">
-      <p class="script">private</p>
-      <h1>TODAY’S <em>assistant</em></h1>
-      <p class="lead" id="hero-lead">Tasks to finish and emails to answer, with a draft already started.</p>
-      <p class="prepared" id="prepared"></p>
-    </div>
-  </section>
-
-  <main id="main">
-    <div class="dash">
-      <section id="gate" aria-label="Unlock briefing">
-        <div class="gate-card">
-          <h2>Unlock today’s briefing</h2>
-          <p class="gate-status" id="gate-status" role="status">Loading today’s briefing…</p>
-          <form id="unlock" hidden>
-            <div class="field">
-              <label for="key-file"><span>Choose key file</span></label>
-              <input id="key-file" class="key-file" type="file" accept=".txt,text/plain">
-            </div>
-            <p class="gate-or">or type it</p>
-            <div class="field">
-              <label for="passphrase"><span>Passphrase</span></label>
-              <div class="pass-row">
-                <input id="passphrase" name="passphrase" type="password" autocomplete="current-password" required>
-                <button type="button" class="text-btn" id="toggle-pass" aria-pressed="false">Show</button>
-              </div>
-            </div>
-            <p class="device-note">After one unlock, this phone opens later briefings on its own. On iPhone, choose the key file once from the Files app. This page cannot open that file by itself later.</p>
-            <button class="btn btn-coral unlock" type="submit">Unlock</button>
-            <button type="button" class="text-btn forget" id="forget-device" hidden>Forget this phone</button>
-          </form>
-          <p class="gate-links" id="gate-links" hidden>
-            <a class="text-btn" href="?demo=1">Open the fictional demo</a>
-            <a class="text-btn" id="sample-link" href="?enc=sample">Unlock the encrypted sample</a>
-          </p>
-        </div>
-      </section>
-
-      <section id="board" hidden aria-label="Daily briefing">
-        <p class="banner" id="demo-banner" hidden><strong>Demo.</strong> These tasks and people are fictional. Proofread still calls the free assistant. Send, Done, and Snooze post to the sample endpoint, which does not accept mail.</p>
-        <div class="summary">
-          <p id="counts" aria-live="polite"></p>
-          <button type="button" class="text-btn" id="lock">Lock this device</button>
-        </div>
-        <div id="lists"></div>
-      </section>
-      <noscript><p class="noscript-note">This page unlocks the briefing in your browser and needs JavaScript.</p></noscript>
-    </div>
-  </main>
-
-  <p class="toast" id="toast" role="status" hidden></p>
-  <script src="../script.js"></script>
-  <script src="crypto.js?v=2"></script>
-  <script src="actions.js?v=1"></script>
-  <script src="pollinations.js?v=1"></script>
-  <script src="assistant.js?v=4"></script>
+<body>
+  <p><a href="/jarvis/">Continue to Jarvis</a></p>
 </body>
 </html>
