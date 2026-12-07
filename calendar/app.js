@@ -9,6 +9,9 @@
   var draft = null;
   var pending = null;
   var painted = "";
+  var nowTimer = 0;
+  var scrolledToNow = false;
+  var TZ = "America/New_York";
 
   function pad(n) { return (n < 10 ? "0" : "") + n; }
   function ymd(date) { return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()); }
@@ -29,6 +32,86 @@
   }
   function clock(date) {
     return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  function nyParts(date) {
+    var map = {};
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: TZ,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23"
+    }).formatToParts(date || new Date()).forEach(function (part) {
+      map[part.type] = part.value;
+    });
+    return map;
+  }
+  function nyYmd(date) {
+    var part = nyParts(date);
+    return part.year + "-" + part.month + "-" + part.day;
+  }
+  function nyClock(date) {
+    return (date || new Date()).toLocaleTimeString("en-US", {
+      timeZone: TZ,
+      hour: "numeric",
+      minute: "2-digit"
+    });
+  }
+  function nowTopPct(date) {
+    var part = nyParts(date);
+    var minutes = Number(part.hour) * 60 + Number(part.minute) + Number(part.second) / 60;
+    return (minutes - 6 * 60) / (17 * 60) * 100;
+  }
+  function syncNowBar() {
+    var body = document.getElementById("cal-body");
+    if (!body) return false;
+    Array.prototype.forEach.call(body.querySelectorAll(".now-bar"), function (node) {
+      node.remove();
+    });
+    if (view !== "day" && view !== "week") return false;
+    var now = new Date();
+    var today = nyYmd(now);
+    var top = nowTopPct(now);
+    if (top < 0 || top > 100) return false;
+    var grid = body.querySelector('.grid[data-day="' + today + '"]');
+    if (!grid) return false;
+    var bar = document.createElement("div");
+    bar.className = "now-bar";
+    bar.setAttribute("aria-hidden", "true");
+    bar.style.top = top.toFixed(3) + "%";
+    bar.innerHTML = '<span class="now-dot"></span><span class="now-label">' + esc(nyClock(now)) + "</span>";
+    grid.appendChild(bar);
+    return true;
+  }
+  function scrollTodayWeekColumn() {
+    var bar = document.querySelector(".now-bar");
+    if (!bar) return;
+    var weekDay = bar.closest(".week-day");
+    var scroller = document.querySelector(".week-scroll");
+    if (!weekDay || !scroller) return;
+    var overflow = window.getComputedStyle(scroller).overflowX;
+    if (overflow !== "auto" && overflow !== "scroll") return;
+    weekDay.scrollIntoView({ inline: "center", block: "nearest" });
+  }
+  function scrollToNowBar() {
+    var bar = document.querySelector(".now-bar");
+    if (!bar || scrolledToNow) return;
+    scrolledToNow = true;
+    scrollTodayWeekColumn();
+    var rect = bar.getBoundingClientRect();
+    var delta = rect.top - (window.innerHeight / 2);
+    window.scrollBy({ top: delta, left: 0, behavior: "smooth" });
+  }
+  function placeNowBar(scrollIfFirst) {
+    var shown = syncNowBar();
+    if (!shown) return;
+    requestAnimationFrame(function () {
+      scrollTodayWeekColumn();
+      if (scrollIfFirst && !scrolledToNow) requestAnimationFrame(scrollToNowBar);
+    });
   }
   function dayLabel(date) {
     return date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -157,7 +240,7 @@
       ticks += '<div class="tick"><time>' + esc(new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" })) + "</time></div>";
     }
     return (all.length ? '<div class="all-day">' + all.map(eventButton).join("") + "</div>" : "") +
-      '<div class="grid"><div class="ticks">' + ticks + '</div><div class="canvas">' + blocks + "</div></div>";
+      '<div class="grid" data-day="' + ymd(day) + '"><div class="ticks">' + ticks + '</div><div class="canvas">' + blocks + "</div></div>";
   }
   function dayHtml(day) {
     return timeGrid(day);
@@ -261,6 +344,7 @@
         if (found) openDetail(found);
       });
     });
+    placeNowBar(true);
   }
   function blankDraft() {
     var start = new Date(cursor);
@@ -496,6 +580,7 @@
       events = sample();
       statusText = "Preview on this computer. The real page still asks for the key.";
       render();
+      startNowClock();
       return;
     }
     WdGate.open({
@@ -507,11 +592,20 @@
       }
     });
     document.addEventListener("visibilitychange", function () {
-      if (!document.hidden && document.getElementById("cal-body")) refresh();
+      if (document.hidden || !document.getElementById("cal-body")) return;
+      placeNowBar(false);
+      refresh();
     });
     timer = window.setInterval(function () {
       if (!document.hidden && document.getElementById("cal-body")) refresh();
     }, 60000);
+    startNowClock();
+  }
+  function startNowClock() {
+    if (nowTimer) window.clearInterval(nowTimer);
+    nowTimer = window.setInterval(function () {
+      if (!document.hidden && document.getElementById("cal-body")) placeNowBar(false);
+    }, 30000);
   }
   boot();
 })();

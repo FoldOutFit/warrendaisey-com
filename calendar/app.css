@@ -13,7 +13,7 @@
 .dots { display: flex; gap: 0.15rem; min-height: 0.4rem; }
 .dots i { width: 0.32rem; height: 0.32rem; border-radius: 50%; background: #c4553a; display: block; }
 .all-day { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem; }
-.grid { display: grid; grid-template-columns: 3.4rem 1fr; border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; background: var(--card); }
+.grid { position: relative; display: grid; grid-template-columns: 3.4rem 1fr; border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; background: var(--card); }
 .ticks { display: flex; flex-direction: column; }
 .tick { height: var(--hour); border-top: 1px solid var(--line); color: var(--muted); font-size: 0.72rem; padding: 0.15rem 0.3rem 0; }
 .tick:first-child { border-top: 0; }
@@ -52,4 +52,49 @@
 @media (min-width: 64rem) {
   .week-scroll { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: visible; }
   .week-day { min-width: 0; }
+}
+
+.now-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 4;
+  height: 2px;
+  background: var(--now, #c4553a);
+  pointer-events: none;
+  transform: translateY(-1px);
+}
+.now-bar .now-dot {
+  position: absolute;
+  left: 3.05rem;
+  top: 50%;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--now, #c4553a);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px var(--card);
+}
+.now-bar .now-label {
+  position: absolute;
+  left: 3.4rem;
+  top: 50%;
+  transform: translate(0.35rem, -50%);
+  background: var(--now, #c4553a);
+  color: #fffdf8;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1;
+  padding: 0.18rem 0.4rem;
+  border-radius: 999px;
+  white-space: nowrap;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
+@media (prefers-color-scheme: dark) {
+  .now-bar, .now-bar .now-dot, .now-bar .now-label { --now: #e08b7a; }
+  .now-bar .now-label { color: #1b1916; }
+}
+@media (max-width: 30rem) {
+  .now-bar .now-label { font-size: 0.62rem; padding: 0.14rem 0.32rem; }
 }
