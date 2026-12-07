@@ -1,0 +1,37 @@
+{
+  "name": "Making Room with Sari",
+  "short_name": "Making Room",
+  "description": "Making Room with Sari",
+  "start_url": "/makingroomwithsari/",
+  "scope": "/makingroomwithsari/",
+  "display": "browser",
+  "background_color": "#F7F2EA",
+  "theme_color": "#4A3728",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/makingroomwithsari-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/makingroomwithsari-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/makingroomwithsari-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/makingroomwithsari-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

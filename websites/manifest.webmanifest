@@ -1,0 +1,37 @@
+{
+  "name": "Websites by Warren",
+  "short_name": "Websites",
+  "description": "Websites by Warren",
+  "start_url": "/websites/",
+  "scope": "/websites/",
+  "display": "browser",
+  "background_color": "#FFF7EC",
+  "theme_color": "#0f1c30",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/websites-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/websites-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/websites-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/websites-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

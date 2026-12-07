@@ -1,0 +1,37 @@
+{
+  "name": "Warren's awards",
+  "short_name": "Awards",
+  "description": "Warren's awards",
+  "start_url": "/awards/",
+  "scope": "/awards/",
+  "display": "browser",
+  "background_color": "#FFF7EC",
+  "theme_color": "#13213C",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/awards-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/awards-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/awards-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/awards-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

@@ -1,0 +1,37 @@
+{
+  "name": "Warren's apps",
+  "short_name": "Apps",
+  "description": "Warren's apps",
+  "start_url": "/apps/",
+  "scope": "/apps/",
+  "display": "browser",
+  "background_color": "#FFF7EC",
+  "theme_color": "#13213C",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/apps-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/apps-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/apps-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/apps-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

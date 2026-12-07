@@ -1,0 +1,37 @@
+{
+  "name": "Warren's research",
+  "short_name": "Research",
+  "description": "Warren's research",
+  "start_url": "/research/",
+  "scope": "/research/",
+  "display": "browser",
+  "background_color": "#FFF7EC",
+  "theme_color": "#13213C",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/research-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/research-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/research-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/research-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

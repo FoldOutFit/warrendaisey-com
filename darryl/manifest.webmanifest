@@ -1,0 +1,37 @@
+{
+  "name": "Darryl B. Daisey",
+  "short_name": "Darryl",
+  "description": "Darryl B. Daisey",
+  "start_url": "/darryl/",
+  "scope": "/darryl/",
+  "display": "browser",
+  "background_color": "#ffffff",
+  "theme_color": "#0f2a55",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/darryl-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/darryl-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/darryl-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/darryl-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

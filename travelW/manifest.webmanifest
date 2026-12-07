@@ -1,0 +1,37 @@
+{
+  "name": "Trip swipe (W)",
+  "short_name": "Trip W",
+  "description": "Trip swipe (W)",
+  "start_url": "/travelW/",
+  "scope": "/travelW/",
+  "display": "standalone",
+  "background_color": "#13213C",
+  "theme_color": "#13213C",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/travelW-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/travelW-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/travelW-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/travelW-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

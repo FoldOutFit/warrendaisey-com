@@ -1,0 +1,37 @@
+{
+  "name": "Trip swipe (S)",
+  "short_name": "Trip S",
+  "description": "Trip swipe (S)",
+  "start_url": "/travelS/",
+  "scope": "/travelS/",
+  "display": "standalone",
+  "background_color": "#13213C",
+  "theme_color": "#13213C",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/travelS-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/travelS-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/travelS-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/travelS-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
