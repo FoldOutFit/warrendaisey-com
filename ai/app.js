@@ -25,7 +25,11 @@
     });
   }
   function when(value) {
-    var date = value ? new Date(value) : null;
+    if (!value) return "";
+    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value));
+    var date = match
+      ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+      : new Date(value);
     if (!date || isNaN(date.getTime())) return "";
     return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
   }
@@ -44,13 +48,18 @@
     var list = feed && feed.categories && feed.categories[tab] ? feed.categories[tab] : [];
     list = list.filter(function (item) { return hit(item.title + " " + item.summary + " " + item.source); });
     if (!list.length) return '<p class="status">Nothing matches.</p>';
-    return list.map(function (item) {
+    return list.map(function (item, i) {
       var href = safeUrl(item.url);
-      return '<article class="card story"><h2>' + esc(item.title) + "</h2>" +
-        '<p class="meta">' + esc([item.source, when(item.date)].filter(Boolean).join(" · ")) + "</p>" +
-        "<p>" + esc(item.summary) + "</p>" +
+      var date = when(item.date);
+      return '<article class="card story' + (i === 0 && !query.trim() ? " lead" : "") + '"><h2>' + esc(item.title) + "</h2>" +
+        '<p class="meta">' +
+          (date ? "<time datetime=\"" + esc(item.date) + '">' + esc(date) + "</time>" : "") +
+          (date && item.source ? '<span class="dot" aria-hidden="true">·</span>' : "") +
+          (item.source ? '<span class="source">' + esc(item.source) + "</span>" : "") +
+        "</p>" +
+        '<p class="summary">' + esc(item.summary) + "</p>" +
         (item.why ? '<p class="why">' + esc(item.why) + "</p>" : "") +
-        (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Source</a>' : "") +
+        (href ? '<a class="more" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Source</a>' : "") +
         "</article>";
     }).join("");
   }
@@ -65,15 +74,15 @@
     });
     var cards = tools.map(function (tool) {
       var href = safeUrl(tool.url);
-      return '<article class="card tool"><h2>' + esc(tool.name) + "</h2><p>" + esc(tool.summary) + "</p>" +
+      return '<article class="card tool"><h2>' + esc(tool.name) + "</h2><p class=\"summary\">" + esc(tool.summary) + "</p>" +
         (tool.price ? '<p class="price">' + esc(tool.price) + "</p>" : "") +
         (tool.price_note ? '<p class="price-note">' + esc(tool.price_note) + "</p>" : "") +
-        (href ? '<a href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Pricing source</a>' : "") +
+        (href ? '<a class="more" href="' + esc(href) + '" target="_blank" rel="noopener noreferrer">Pricing source</a>' : "") +
         "</article>";
     }).join("") || '<p class="status">Nothing in this feature matches.</p>';
-    return '<div class="seg" style="margin:0.4rem 0 0.8rem">' + chips + "</div>" +
-      (current ? "<p>" + esc(current.blurb) + "</p>" : "") +
-      '<p class="price-note">Prices checked ' + esc(catalog.as_of) + ". If a number wasn’t on the source, it isn’t here.</p>" + cards;
+    return '<div class="feature-head"><div class="seg feature-seg" role="tablist" aria-label="Features">' + chips + "</div>" +
+      (current ? '<p class="blurb">' + esc(current.blurb) + "</p>" : "") +
+      '<p class="price-note">Prices checked ' + esc(when(catalog.as_of) || catalog.as_of) + ". If a number wasn’t on the source, it isn’t here.</p></div>" + cards;
   }
   function chatView() {
     var log = chat.map(function (item) {
@@ -88,17 +97,26 @@
     mount.hidden = false;
     var body = tab === "features" ? features() : tab === "chat" ? chatView() : stories();
     mount.innerHTML =
-      '<div class="app"><header class="top"><div><h1>AI news</h1><p>' + esc(message) + '</p></div>' +
-      '<button type="button" class="text-btn" id="lock">Lock</button></header>' +
-      '<input class="search" id="find" type="search" placeholder="Search" value="' + esc(query) + '" aria-label="Search">' +
+      '<div class="app"><div class="chrome"><header class="top"><div class="brand"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M9.4 13.6c.2-1.4 1.2-2.5 2.6-2.8 1.4-.2 2.5.6 3.1 1.8.2 1.4-.6 2.6-1.8 3.2-1.4.3-2.6-.5-3.2-1.7Z" fill="#9ad7ff"/><path d="M16.6 6.8 17.5 9l2.2.9-2.2.9-.9 2.2-.9-2.2-2.2-.9 2.2-.9Z" fill="#d8c6ff"/><path d="M17.4 16.2 17.9 17.4 19.1 17.9 17.9 18.4 17.4 19.6 16.9 18.4 15.7 17.9 16.9 17.4Z" fill="#d8c6ff"/></svg></span><h1>AI news</h1></div>' +
+      '<button type="button" class="text-btn" id="lock">Lock</button>' +
+      '<p class="eyebrow' + (bad ? " status bad" : "") + '"><span>' + esc(message) + "</span>" +
+      (tab === "chat" ? "" : '<button type="button" class="text-btn" id="refresh"' + (refreshing ? " disabled" : "") + ">" + (refreshing ? "Updating…" : "Update now") + "</button>") +
+      "</p></header>" +
+      (tab === "chat" ? "" : '<div class="find-wrap"><input class="search" id="find" type="search" placeholder="Search stories and tools" value="' + esc(query) + '" aria-label="Search"></div>') +
       '<div class="tabs"><div class="seg" role="tablist">' + TABS.map(function (pair) {
         return '<button type="button" data-tab="' + pair[0] + '" aria-pressed="' + (tab === pair[0] ? "true" : "false") + '">' + pair[1] + "</button>";
-      }).join("") + "</div></div>" +
-      (tab === "chat" ? "" : '<button type="button" class="text-btn" id="refresh"' + (refreshing ? " disabled" : "") + ">" + (refreshing ? "Updating…" : "Update now") + "</button>") +
-      body + "</div>";
+      }).join("") + "</div></div></div>" +
+      '<div class="feed">' + body + "</div></div>";
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
+    mount.querySelectorAll(".tabs [aria-pressed='true'], .feature-seg [aria-pressed='true']").forEach(function (node) {
+      var scroller = node.closest(".tabs, .feature-seg");
+      if (!scroller) return;
+      var nr = node.getBoundingClientRect();
+      var sr = scroller.getBoundingClientRect();
+      scroller.scrollLeft += (nr.left + nr.right) / 2 - (sr.left + sr.right) / 2;
+    });
     var find = document.getElementById("find");
-    find.addEventListener("input", function () {
+    if (find) find.addEventListener("input", function () {
       query = find.value;
       if (tab === "chat") return;
       var pos = find.selectionStart;
