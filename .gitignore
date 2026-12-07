@@ -11,3 +11,6 @@ assistant/*-plain.json
 assistant/*.dec.json
 assistant/*.out.json
 assistant/private/
+
+# AI News: plaintext editions for localhost preview only. Commit editions.enc.json instead.
+ai/preview-editions.json
