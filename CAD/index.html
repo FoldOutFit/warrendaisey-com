@@ -12,16 +12,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Josefin+Sans:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/private/gate.css">
   <link rel="stylesheet" href="styles.css">
-  <script>
-    window.__CAD_UNLOCK_KEY = "wd-cad-gallery-unlock";
-    window.__CAD_UNLOCK_HASH = "f592a73de0e9b32647b6b7868617697bddffde412ef09d512d2d799fe075d6ff";
-    try {
-      if (localStorage.getItem(window.__CAD_UNLOCK_KEY) === window.__CAD_UNLOCK_HASH) {
-        document.documentElement.classList.add("cad-unlocked");
-      }
-    } catch (e) {}
-  </script>
   <script type="importmap">
   {
     "imports": {
@@ -30,11 +22,17 @@
     }
   }
   </script>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="CAD">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/cad-180.png">
+  <link rel="manifest" href="/CAD/manifest.webmanifest">
 </head>
 <body>
   <!--
     Add a model: put the STL in models/<group>/ and append an object to
-    models.json with name, file, and optional description, group, and
+    models.enc.json (see README.md) with name, file, and optional description, group, and
     preview (a lighter mesh for the on-page viewer). See README.md.
   -->
   <a class="skip" href="#main">Skip to content</a>
@@ -44,25 +42,15 @@
         <span class="brand-name">Warren Daisey</span>
         <span class="brand-label">CAD</span>
       </a>
-      <a class="home-link" href="https://warrendaisey.com/">warrendaisey.com</a>
+      <span class="bar-actions">
+        <button type="button" class="lock-btn home-link" id="lock" hidden>Lock</button>
+        <a class="home-link" href="https://warrendaisey.com/">warrendaisey.com</a>
+      </span>
     </div>
   </header>
   <main id="main">
-    <div class="wrap gate" id="gate">
-      <header class="intro">
-        <p class="eyebrow">A small gallery</p>
-        <h1>This gallery is <em>locked</em></h1>
-        <p class="lede">Enter the password to view and download the models.</p>
-      </header>
-      <form id="gate-form" class="gate-form" autocomplete="off">
-        <label class="gate-label" for="gate-password">Password</label>
-        <div class="gate-row">
-          <input id="gate-password" name="password" type="password" autocomplete="current-password" required>
-          <button type="submit">Unlock</button>
-        </div>
-        <p class="gate-error" id="gate-error" hidden>That password isn’t right.</p>
-      </form>
-    </div>
+    <div class="wrap" id="app"></div>
+    <p id="app-toast" class="toast" hidden role="status"></p>
     <div class="gallery-content" id="gallery-content" hidden>
       <div class="gallery-shell">
         <nav class="section-nav" id="section-nav" aria-label="Gallery sections" hidden>
@@ -94,6 +82,8 @@
       <a href="https://warrendaisey.com/">Back to warrendaisey.com</a>
     </div>
   </footer>
+  <script src="/assistant/crypto.js?v=2"></script>
+  <script src="/private/gate.js?v=1"></script>
   <script type="module" src="gate.js"></script>
   <noscript>
     <p class="wrap" style="padding:1rem 0 2rem">JavaScript is needed to unlock this gallery and view the 3D previews.</p>

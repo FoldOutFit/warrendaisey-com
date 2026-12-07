@@ -1,81 +1,40 @@
-const STORAGE_KEY = window.__CAD_UNLOCK_KEY || "wd-cad-gallery-unlock";
-const PASSWORD_HASH = window.__CAD_UNLOCK_HASH || "f592a73de0e9b32647b6b7868617697bddffde412ef09d512d2d799fe075d6ff";
+/* Unlock for the CAD gallery. Uses the same shared code and the same key as
+   /calendar, /email, and /assistant: /assistant/crypto.js and /private/gate.js.
+   One key file, one saved copy per device (localStorage "wd-assistant-device").
+   The model list (models.enc.json) is encrypted with that same key, so it is
+   not readable until a device has unlocked. */
+const MODELS_SRC = "models.enc.json";
 
-async function sha256Hex(text) {
-  const data = new TextEncoder().encode(text);
-  const buffer = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(buffer))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function isUnlocked() {
+async function loadModels(secret) {
+  const res = await fetch(`${MODELS_SRC}?v=${Date.now()}`, { cache: "no-store" });
+  if (!res.ok) throw new Error("The model list couldn’t be downloaded.");
+  const file = await res.json();
   try {
-    return localStorage.getItem(STORAGE_KEY) === PASSWORD_HASH;
-  } catch {
-    return false;
+    const { data } = await window.AssistantCrypto.unlock(file, secret);
+    return data.models || [];
+  } catch (err) {
+    throw new Error("This key didn’t open the model list.");
   }
 }
 
-function persistUnlock() {
-  try {
-    localStorage.setItem(STORAGE_KEY, PASSWORD_HASH);
-  } catch {
-    // Private mode can block storage; the session can still proceed unlocked.
+async function onReady(ctx) {
+  if (!ctx.secret) {
+    // Opened from this tab's session copy but no saved key on this device: ask again.
+    window.AssistantCrypto.clearSession();
+    location.reload();
+    return;
   }
-}
-
-function showError() {
-  const error = document.getElementById("gate-error");
-  const input = document.getElementById("gate-password");
-  if (error) error.hidden = false;
-  if (input) {
-    input.setAttribute("aria-invalid", "true");
-    input.focus();
-    input.select();
-  }
-}
-
-function clearError() {
-  const error = document.getElementById("gate-error");
-  const input = document.getElementById("gate-password");
-  if (error) error.hidden = true;
-  if (input) input.removeAttribute("aria-invalid");
-}
-
-let started = false;
-
-async function revealAndLoad() {
-  if (started) return;
-  started = true;
+  const models = await loadModels(ctx.secret);
   document.documentElement.classList.add("cad-unlocked");
-  document.getElementById("gate")?.setAttribute("hidden", "");
+  document.getElementById("app")?.setAttribute("hidden", "");
   document.getElementById("gallery-content")?.removeAttribute("hidden");
+  const lock = document.getElementById("lock");
+  if (lock) {
+    lock.hidden = false;
+    lock.addEventListener("click", () => window.WdGate.lock());
+  }
   const { init } = await import("./gallery.js");
-  init();
+  init(models);
 }
 
-async function onSubmit(event) {
-  event.preventDefault();
-  const input = document.getElementById("gate-password");
-  const guess = (input?.value || "").trim();
-  if (!guess) {
-    showError();
-    return;
-  }
-  const hash = await sha256Hex(guess);
-  if (hash === PASSWORD_HASH) {
-    clearError();
-    persistUnlock();
-    await revealAndLoad();
-    return;
-  }
-  showError();
-}
-
-if (isUnlocked()) {
-  revealAndLoad();
-} else {
-  document.getElementById("gate-form")?.addEventListener("submit", onSubmit);
-  document.getElementById("gate-password")?.focus();
-}
+window.WdGate.open({ title: "CAD", kicker: "private", onReady });

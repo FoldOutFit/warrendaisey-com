@@ -547,79 +547,27 @@ html:not(.cad-unlocked) #section-nav { display: none; }
 html.cad-unlocked #gate { display: none; }
 html.cad-unlocked #gallery-content { display: block; }
 
-.gate { padding-bottom: 3.4rem; }
-
-.gate-form {
-  max-width: 26rem;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  padding: 1.35rem 1.4rem 1.45rem;
-  box-shadow: 0 16px 36px rgba(15, 28, 48, .08);
-}
-
-.gate-label {
-  display: block;
-  font-family: var(--label);
-  font-size: .68rem;
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  font-weight: 700;
-  color: #9a4a2e;
-  margin-bottom: .55rem;
-}
-
-.gate-row {
-  display: flex;
-  gap: .6rem;
-  align-items: stretch;
-}
-
-.gate-row input {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--sans);
-  font-size: 1rem;
+/* Unlock card: markup and behavior come from /private/gate.js (shared with
+   Calendar, Mail, and the assistant); these rules only dress it in this page's colors. */
+#app .gate {
+  min-height: 0;
+  padding: 2.4rem 0 3.4rem;
+  background: transparent;
   color: var(--ink);
-  background: #fff;
-  border: 2px solid var(--line);
-  border-radius: 999px;
-  padding: .75rem 1.05rem;
+  font-family: var(--sans);
 }
-
-.gate-row input:focus {
-  outline: none;
-  border-color: var(--gold);
-}
-
-.gate-row input[aria-invalid="true"] {
-  border-color: #9a4a2e;
-}
-
-.gate-row button {
-  font-family: var(--label);
-  font-size: .72rem;
-  font-weight: 700;
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  background: var(--navy);
-  color: #fff;
-  border: 2px solid var(--navy);
-  border-radius: 999px;
-  padding: .75rem 1.2rem .7rem;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.gate-row button:hover {
-  background: var(--navy-2);
-  border-color: var(--navy-2);
-}
-
-.gate-error {
-  color: #9a4a2e;
-  margin-top: .8rem;
-  font-size: .98rem;
-}
-
-.gate-error[hidden] { display: none; }
+#app .gate-card { background: var(--card); border-color: var(--line); color: var(--ink); box-shadow: 0 16px 40px rgba(15, 28, 48, .07); }
+#app .gate-kicker { font-family: var(--label); color: var(--muted); }
+#app .gate h1 { font-family: var(--serif); font-weight: 600; color: var(--navy); letter-spacing: -.01em; }
+#app .gate-status, #app .device-note, #app .file-pick span, #app .gate label span, #app .gate-or, #app .gate .text-btn { color: var(--muted); }
+#app .gate-status[data-state="error"], #app .gate-err { color: #9a3b32; }
+#app .file-pick, #app .gate input { background: var(--paper); color: var(--ink); border-color: var(--line); }
+#app .file-pick strong { color: var(--navy); }
+#app .gate .btn { background: var(--navy); color: #fff; }
+#app .gate .btn:hover { background: var(--navy-2); }
+#app .gate-or::before, #app .gate-or::after { background: var(--line); }
+.bar-actions { display: flex; align-items: center; gap: 1.1rem; }
+@media (max-width: 520px) { .bar-actions a.home-link { display: none; } }
+.lock-btn { cursor: pointer; background: none; border: 0; border-bottom: 2px solid transparent; }
+.toast { position: fixed; left: 50%; bottom: 1rem; transform: translateX(-50%); background: var(--navy); color: #fff; padding: .6rem 1rem; border-radius: 10px; z-index: 50; max-width: 90vw; }
+.toast[hidden] { display: none; }

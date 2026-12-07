@@ -1,15 +1,25 @@
 # CAD gallery
 
-This folder is the public gallery at https://warrendaisey.com/CAD/.
+This folder is the private gallery at https://warrendaisey.com/CAD/.
 
 A lowercase `/cad/` path also exists (`../cad/index.html`) and redirects here, because GitHub Pages URLs are case-sensitive.
 
-The public page asks for a password before loading the model list or previews. The check is client-side (see `gate.js`) and is remembered in localStorage. Direct file URLs are still reachable; this is a convenience gate, not real access control.
+The page opens with Warren's assistant key, the same key file that unlocks /calendar, /email, /assistant, and the other private apps (shared code: `/assistant/crypto.js` and `/private/gate.js`; see `gate.js` here). It is chosen once from Files on a device and remembered on that device in localStorage (`wd-assistant-device`). The old gallery password is gone.
+
+`models.enc.json` is the model list encrypted with that same key (AES-GCM, PBKDF2-SHA256, the same envelope as `assistant/data.enc.json`). The page decrypts it in the browser after unlock. What this protects: the list of names, groups, descriptions, and file paths is unreadable without the key. What it does not protect: the STL files under `models/` are still ordinary public files on GitHub Pages in a public repo, so anyone who knows or guesses an exact path can download it, and earlier commits still contain the old plaintext `models.json`. Real access control for the files would need them served from something that checks the key (a Worker or R2).
 
 ## How to add a model
 
 1. Put the file in `models/<group>/`. STL is the format the viewer already loads.
-2. Add an object to `models.json` (the page reads this list on load):
+2. Add an object to the model list. It is encrypted, so edit a decrypted copy kept outside the repo:
+
+```
+ASSISTANT_PASSPHRASE=… node CAD/tools/models-vault.mjs decrypt CAD/models.enc.json /tmp/models.json
+# edit /tmp/models.json, then
+ASSISTANT_PASSPHRASE=… node CAD/tools/models-vault.mjs encrypt /tmp/models.json CAD/models.enc.json
+```
+
+Each entry looks like this:
 
 ```json
 {
@@ -57,6 +67,6 @@ Optional `extras` is a list of additional downloads on the same card (for exampl
 
 3. Commit and push to `main`. GitHub Pages will publish the new card at `/CAD/`.
 
-After unlock, a section navigator is built from the same `group` values in `models.json`. New groups show up in that list automatically.
+After unlock, a section navigator is built from the same `group` values in the model list. New groups show up in that list automatically.
 
 Keep each file under GitHub's 100 MB limit. Previews lazy-load when a card scrolls into view, so the page's initial load stays light even when a project includes large download files.

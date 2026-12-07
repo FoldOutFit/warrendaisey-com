@@ -638,14 +638,10 @@ function observePreviews(els) {
   for (const el of els) observer.observe(el);
 }
 
-async function init() {
+function init(models) {
   const root = document.getElementById("gallery");
   try {
-    const res = await fetch("models.json", { cache: "no-cache" });
-    if (!res.ok) throw new Error(`models.json returned ${res.status}`);
-    const data = await res.json();
-    const models = Array.isArray(data) ? data : data.models || [];
-    renderGallery(models);
+    renderGallery(Array.isArray(models) ? models : (models && models.models) || []);
   } catch (err) {
     console.error(err);
     root.innerHTML = '<p class="error">The model list couldn’t be loaded.</p>';

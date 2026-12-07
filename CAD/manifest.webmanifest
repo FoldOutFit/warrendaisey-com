@@ -1,0 +1,37 @@
+{
+  "name": "Warren's CAD gallery",
+  "short_name": "CAD",
+  "description": "Warren's CAD gallery",
+  "start_url": "/CAD/",
+  "scope": "/CAD/",
+  "display": "standalone",
+  "background_color": "#f5f1ea",
+  "theme_color": "#0f1c30",
+  "lang": "en",
+  "icons": [
+    {
+      "src": "/assets/icons/cad-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/cad-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icons/cad-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "/assets/icons/cad-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
