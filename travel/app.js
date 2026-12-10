@@ -1,8 +1,18 @@
-/* Private travel map: contacts, visited places, and a flight recap.
-   Sample trips load only on localhost with ?preview=1 and are never saved. */
+/* Private travel: four sections behind one unlock. Sample trips load only
+   on localhost with ?preview=1 and are never saved. */
 (function () {
   var EMPTY = { type: "FeatureCollection", features: [] };
-  var view = "map";
+  var SECTIONS = ["places", "contacts", "recap", "itinerary"];
+  var TITLES = {
+    places: ["Places", "Countries, states, and the days you’ve been away."],
+    contacts: ["Contacts", "The people you know, pinned to where they are."],
+    recap: ["Flight recap", "Every route from home, drawn across the globe."],
+    itinerary: ["Itinerary", "Flights, stays, and the plan for each day."]
+  };
+  var view = "titles";
+  var titleFocus = "places";
+  var selectedTripId = "";
+  var fitNext = false;
   var state = null;
   var stats = null;
   var map = null;
@@ -18,6 +28,7 @@
   var stateIds = [];
   var badgeMarkers = [];
   var clusterMarkers = [];
+  var routeMarkers = [];
   var homeMarker = null;
   var placingId = "";
   var savedView = null;
@@ -60,7 +71,15 @@
       { id: "tyo", title: "Tokyo", start: "2025-04-04", end: "2025-04-12", stops: [stop("Tokyo", "JP", "", 35.6762, 139.6503, "2025-04-04", "2025-04-12")] },
       { id: "nyc", title: "New York", start: "2025-08-15", end: "2025-08-17", stops: [stop("New York", "US", "NY", 40.7128, -74.006, "2025-08-15", "2025-08-17")] },
       { id: "rom", title: "Rome", start: "2025-10-01", end: "2025-10-06", stops: [stop("Rome", "IT", "", 41.9028, 12.4964, "2025-10-01", "2025-10-06")] },
-      { id: "mex", title: "Mexico City", start: "2026-01-20", end: "2026-01-24", stops: [stop("Mexico City", "MX", "", 19.4326, -99.1332, "2026-01-20", "2026-01-24")] }
+      { id: "mex", title: "Mexico City", start: "2026-01-20", end: "2026-01-24", stops: [stop("Mexico City", "MX", "", 19.4326, -99.1332, "2026-01-20", "2026-01-24")] },
+      { id: "lis", title: "Lisbon", start: "2026-12-09", end: "2026-12-14", stops: [stop("Lisbon", "PT", "", 38.7223, -9.1393, "2026-12-09", "2026-12-14")], items: [
+        { id: "lf", kind: "flight", title: "Charlotte to Lisbon", date: "2026-12-09", time: "18:40", endDate: "2026-12-10", endTime: "07:55", airline: "TAP", flightNo: "TP202", confirmation: "ABC123" },
+        { id: "lh", kind: "stay", title: "Hotel da Baixa", date: "2026-12-10", time: "15:00", endDate: "2026-12-14", endTime: "11:00", address: "Rua da Prata 80, Lisbon", confirmation: "HTL9" },
+        { id: "la", kind: "activity", title: "Belém walk", date: "2026-12-10", time: "16:30" },
+        { id: "ln", kind: "reservation", title: "Time Out Market", date: "2026-12-11", time: "13:00", note: "Table under Warren" },
+        { id: "lt", kind: "transport", title: "Tram 28", date: "2026-12-11", time: "10:15" },
+        { id: "lm", kind: "note", title: "Buy a transit card", date: "2026-12-11", time: "09:00" }
+      ] }
     ];
     return data;
   }
@@ -69,7 +88,11 @@
     data = data || base;
     data.home = Object.assign(base.home, data.home || {});
     data.contacts = data.contacts || [];
-    data.trips = data.trips || [];
+    data.trips = (data.trips || []).map(function (trip) {
+      trip.stops = trip.stops || [];
+      trip.items = trip.items || [];
+      return trip;
+    });
     data.marks = data.marks || { countries: {}, states: {}, cities: [] };
     data.marks.countries = data.marks.countries || {};
     data.marks.states = data.marks.states || {};
@@ -129,46 +152,71 @@
 
   function shell() {
     return '' +
-      '<div class="shell" id="shell" data-view="map">' +
-        '<header class="topbar">' +
-          '<div class="top-row">' +
-            '<div class="brand"><img src="apple-touch-icon.png" alt=""><div><p class="kicker">Private</p><h1>Travel</h1></div></div>' +
-            '<div class="top-actions">' +
-              '<button type="button" class="tbtn" data-action="people">People</button>' +
-              '<button type="button" class="tbtn" data-action="import">Import</button>' +
-              '<button type="button" class="tbtn icon" data-action="settings" aria-label="Settings">⚙</button>' +
-              '<button type="button" class="tbtn" id="lock" data-action="lock">Lock</button>' +
-            '</div>' +
+      '<div class="shell" id="shell" data-open="titles">' +
+        '<div class="deck-wrap">' +
+          '<div class="deck" id="deck" tabindex="0">' +
+            slide("places", "01", orbitArt()) +
+            slide("contacts", "02", '<span class="pin-float pin-a"></span><span class="pin-float pin-b"></span><span class="pin-float pin-c"></span>') +
+            slide("recap", "03", '<svg class="arc-svg" viewBox="0 0 320 140" aria-hidden="true"><path class="arc-path" d="M20 110 C 90 20, 200 20, 300 90"/></svg>') +
+            slide("itinerary", "04", '<div class="rail" aria-hidden="true"><i class="tick"></i><i class="tick"></i><i class="tick"></i></div>') +
           '</div>' +
-          '<p class="banner" id="banner" hidden></p>' +
-        '</header>' +
-        '<div class="body">' +
-          '<section class="panel" id="panel"></section>' +
-          '<div class="stage"><div class="map-wrap" id="map-wrap">' +
-            '<div id="map"></div>' +
-            '<div class="float" id="float"><input id="q" type="search" placeholder="Search people" autocomplete="off" enterkeyhint="search">' +
-              '<div class="search-results" id="search-results" hidden></div>' +
-              '<p class="map-stats" id="map-stats"></p><p class="status" id="status" hidden></p></div>' +
-            '<div class="hud" id="hud" hidden>' +
-              '<p class="hud-label" id="hud-label"></p><p class="hud-km" id="hud-km">+0 km</p>' +
-              '<div class="hud-controls">' +
-                '<p class="hud-credit">© Esri, Maxar, Earthstar Geographics · © OpenStreetMap</p>' +
-                '<button type="button" id="recap-play">Play</button>' +
-                '<button type="button" id="recap-replay">Replay</button>' +
-                '<button type="button" id="recap-full">Full screen</button>' +
-                '<button type="button" id="recap-save">Save video</button>' +
-              '</div></div>' +
-          '</div></div>' +
+          '<div class="deck-ui">' +
+            '<div class="deck-tools"><button type="button" class="tbtn icon" data-action="settings" aria-label="Settings">⚙</button><button type="button" class="tbtn" data-action="lock">Lock</button></div>' +
+            '<p class="banner deck-banner" hidden></p>' +
+            '<button type="button" class="arrow prev tbtn" data-action="title-step" data-dir="-1" aria-label="Previous section">‹</button>' +
+            '<button type="button" class="arrow next tbtn" data-action="title-step" data-dir="1" aria-label="Next section">›</button>' +
+            '<div class="dots" id="dots">' + SECTIONS.map(function (id) {
+              return '<button type="button" class="dot" data-action="title" data-section="' + id + '" aria-label="' + esc(TITLES[id][0]) + '"></button>';
+            }).join("") + '</div>' +
+          '</div>' +
         '</div>' +
-        '<nav class="nav" aria-label="Sections">' +
-          '<button type="button" data-action="view" data-view="map" aria-pressed="true">' + icon("pin") + 'Map</button>' +
-          '<button type="button" data-action="view" data-view="places" aria-pressed="false">' + icon("globe") + 'Places</button>' +
-          '<button type="button" data-action="view" data-view="trips" aria-pressed="false">' + icon("route") + 'Trips</button>' +
-          '<button type="button" data-action="view" data-view="recap" aria-pressed="false">' + icon("play") + 'Recap</button>' +
-        '</nav>' +
+        '<div class="page" id="page">' +
+          '<header class="topbar">' +
+            '<div class="top-row">' +
+              '<button type="button" class="tbtn" data-action="back">Back</button>' +
+              '<h1 id="page-title">Places</h1>' +
+              '<div class="top-actions">' +
+                '<button type="button" class="tbtn only-contacts" data-action="import">Import</button>' +
+                '<button type="button" class="tbtn only-itinerary" data-action="edit-trip">Plan</button>' +
+                '<button type="button" class="tbtn icon" data-action="settings" aria-label="Settings">⚙</button>' +
+                '<button type="button" class="tbtn" data-action="lock">Lock</button>' +
+              '</div>' +
+            '</div>' +
+            '<div class="switcher" id="switcher">' + SECTIONS.map(function (id) {
+              return '<button type="button" class="chip" data-action="open" data-section="' + id + '">' + esc(TITLES[id][0]) + '</button>';
+            }).join("") + '</div>' +
+            '<p class="banner" hidden></p>' +
+          '</header>' +
+          '<div class="body">' +
+            '<section class="panel" id="panel"></section>' +
+            '<div class="stage"><div class="map-wrap" id="map-wrap">' +
+              '<div id="map"></div>' +
+              '<div class="float" id="float"><input id="q" type="search" placeholder="Search people" autocomplete="off" enterkeyhint="search">' +
+                '<div class="search-results" id="search-results" hidden></div>' +
+                '<p class="map-stats" id="map-stats"></p><p class="status" id="status" hidden></p></div>' +
+              '<div class="hud" id="hud" hidden>' +
+                '<p class="hud-label" id="hud-label"></p><p class="hud-km" id="hud-km">+0 km</p>' +
+                '<div class="hud-controls">' +
+                  '<p class="hud-credit">© Esri, Maxar, Earthstar Geographics · © OpenStreetMap</p>' +
+                  '<button type="button" id="recap-play">Play</button>' +
+                  '<button type="button" id="recap-replay">Replay</button>' +
+                  '<button type="button" id="recap-full">Full screen</button>' +
+                  '<button type="button" id="recap-save">Save video</button>' +
+                '</div></div>' +
+            '</div></div>' +
+          '</div>' +
+        '</div>' +
         '<input id="file" type="file" accept=".vcf,.vcard,.csv,text/vcard,text/csv,text/x-vcard" hidden>' +
         '<dialog class="sheet" id="sheet"></dialog>' +
       '</div>';
+  }
+  function slide(id, num, art) {
+    return '<section class="slide slide-' + id + '" data-section="' + id + '">' + art +
+      '<div class="slide-copy"><p class="eyebrow">' + num + '</p><h1>' + esc(TITLES[id][0]) + '</h1><p>' + esc(TITLES[id][1]) + '</p>' +
+      '<button type="button" class="tbtn enter" data-action="enter" data-section="' + id + '">Enter</button></div></section>';
+  }
+  function orbitArt() {
+    return '<div class="orbit" aria-hidden="true"></div>';
   }
   function icon(name) {
     var paths = {
@@ -212,22 +260,23 @@
     var panel = document.getElementById("panel");
     if (!panel || !stats) return;
     var html = "";
-    if (view === "map") {
-      html = '<div class="section-title"><h2>On this map</h2></div>' + statCards() +
-        '<p class="muted">People are pins. Countries and states are filled from your trips. Home is ' + esc(state.home.name) + '.</p>' +
-        peopleRows(8);
+    if (view === "contacts") {
+      html = '<div class="section-title"><h2>People</h2><button type="button" class="ghost" data-action="import">Import</button></div>' +
+        '<p class="muted">Pins stay encrypted on this phone.</p>' + peopleRows();
     } else if (view === "places") {
       html = statCards() + chips() +
-        '<p class="muted">' + esc(stats.continents.join(", ") || "No continents yet") + '. Percent uses ' + stats.worldCount + ' countries: the 193 UN members plus Vatican City and Palestine.</p>' +
+        '<p class="muted">' + esc(stats.continents.join(", ") || "No continents yet") + '. Percent uses ' + stats.worldCount + ' countries: the 193 UN members plus Vatican City and Palestine. Dated trips come from Itinerary.</p>' +
         '<div class="section-title"><h2>Countries</h2></div>' + countryRows() +
         '<div class="actions"><button type="button" class="ghost" data-action="add-country">Country</button><button type="button" class="ghost" data-action="add-state">State</button><button type="button" class="ghost" data-action="add-city">City</button></div>' +
         stateRows() + cityRows();
-    } else if (view === "trips") {
-      html = '<div class="section-title"><h2>Trips</h2><button type="button" class="ghost" data-action="edit-trip">Add</button></div>' +
-        (state.trips.length ? "" : '<p class="empty">Add a trip with dates. Days fill the map, and the recap flies each route from ' + esc(state.home.name) + '.</p>') +
-        tripRows();
-    }
+    } else if (view === "itinerary") html = renderItinerary();
     panel.innerHTML = html;
+    var title = document.getElementById("page-title");
+    if (title && TITLES[view]) title.textContent = TITLES[view][0];
+    document.querySelectorAll("#switcher button").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", btn.dataset.section === view ? "true" : "false");
+    });
+    updateDots();
   }
   function peopleRows(limit) {
     var list = state.contacts.slice(0, limit || state.contacts.length);
@@ -248,6 +297,91 @@
     return '<div class="section-title"><h2>Cities</h2></div>' + stats.cities.map(function (city) {
       return '<div class="row"><span>' + esc(city.name) + '<br><small>' + esc(city.country || "") + '</small></span><strong class="days">' + (city.days ? city.days + "d" : "") + '</strong></div>';
     }).join("");
+  }
+  function chosenTrip() {
+    if (selectedTripId) {
+      var picked = findTrip(selectedTripId);
+      if (picked) return picked;
+    }
+    var today = isoToday(new Date());
+    var trips = state.trips.slice().sort(function (a, b) { return String(a.start || "").localeCompare(String(b.start || "")); });
+    var current = trips.filter(function (trip) { return trip.start && trip.start <= today && (trip.end || trip.start) >= today; })[0];
+    if (current) return current;
+    var upcoming = trips.filter(function (trip) { return trip.start && trip.start >= today; })[0];
+    return upcoming || trips[trips.length - 1] || null;
+  }
+  function itemStamp(item, end) {
+    var date = end ? (item.endDate || item.date) : item.date;
+    var time = end ? (item.endTime || item.time || "23:59") : (item.time || "00:00");
+    if (!date) return null;
+    if (time.length === 5) time += ":00";
+    var parsed = new Date(date + "T" + time);
+    return isNaN(parsed.getTime()) ? null : parsed;
+  }
+  function onDay(item, day) {
+    if (!item.date) return false;
+    var end = item.endDate || item.date;
+    return item.date <= day && end >= day;
+  }
+  function kindLabel(kind) {
+    return { flight: "Flight", stay: "Stay", activity: "Activity", reservation: "Reservation", transport: "Transport", note: "Note" }[kind] || "Item";
+  }
+  function itemLine(item, tripId) {
+    var when = [item.time, item.endTime].filter(Boolean).join("–");
+    var meta = item.kind === "flight"
+      ? [item.airline, item.flightNo, item.confirmation && ("Conf " + item.confirmation)].filter(Boolean).join(" · ")
+      : [item.address, item.confirmation && ("Conf " + item.confirmation), item.note].filter(Boolean).join(" · ");
+    return '<div class="item-row"><button type="button" class="row" data-action="edit-item" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '"><span><span class="kind">' +
+      esc(kindLabel(item.kind)) + (when ? " · " + esc(when) : "") + '</span><br><strong>' + esc(item.title) + '</strong>' +
+      (meta ? '<br><small>' + esc(meta) + '</small>' : "") + '</span></button>' +
+      (item.link ? '<a class="ghost" href="' + esc(item.link) + '" target="_blank" rel="noopener">Link</a>' : "") + '</div>';
+  }
+  function todayBlock(trip) {
+    var today = isoToday(new Date());
+    var items = (trip.items || []).filter(function (item) { return onDay(item, today); });
+    var now = new Date();
+    var upcoming = (trip.items || []).map(function (item) { return { item: item, at: itemStamp(item, false) }; }).filter(function (row) {
+      return row.at && row.at >= now;
+    }).sort(function (a, b) { return a.at - b.at; });
+    var next = upcoming[0] && upcoming[0].item;
+    return '<div class="now-grid"><article class="now-card"><h2>Today</h2>' +
+      (items.length ? items.map(function (item) { return '<p><strong>' + esc(item.title) + '</strong><br><small>' + esc(item.time || kindLabel(item.kind)) + '</small></p>'; }).join("") : '<p class="muted">Nothing scheduled today.</p>') +
+      '</article><article class="now-card"><h2>Next up</h2>' +
+      (next ? '<p><strong>' + esc(next.title) + '</strong><br><small>' + esc((next.date || "") + (next.time ? " · " + next.time : "")) + '</small></p>' : '<p class="muted">Nothing else on this trip.</p>') +
+      '</article></div>';
+  }
+  function timeline(trip) {
+    var days = {};
+    (trip.items || []).forEach(function (item) {
+      if (item.date) days[item.date] = true;
+      if (item.endDate) days[item.endDate] = true;
+    });
+    (trip.stops || []).forEach(function (stop) { if (stop.arrive) days[stop.arrive] = true; });
+    if (trip.start) days[trip.start] = true;
+    var list = Object.keys(days).sort();
+    if (!list.length) return '<p class="empty">Add a flight, stay, or plan for a day.</p>';
+    return list.map(function (day) {
+      var items = (trip.items || []).filter(function (item) { return onDay(item, day); }).sort(function (a, b) { return String(a.time || "").localeCompare(String(b.time || "")); });
+      var stops = (trip.stops || []).filter(function (stop) { return stop.arrive === day; }).map(function (stop) { return esc(stop.city); }).join(", ");
+      return '<section class="day"><h3>' + esc(day) + (stops ? " · " + stops : "") + '</h3>' +
+        (items.length ? items.map(function (item) { return itemLine(item, trip.id); }).join("") : '<p class="muted">No timed items.</p>') + '</section>';
+    }).join("");
+  }
+  function renderItinerary() {
+    var trip = chosenTrip();
+    var chipsHtml = '<div class="chips">' + state.trips.slice().sort(function (a, b) { return String(b.start || "").localeCompare(String(a.start || "")); }).map(function (item) {
+      return '<button type="button" class="chip" data-action="select-trip" data-id="' + esc(item.id) + '" aria-pressed="' + (trip && trip.id === item.id ? "true" : "false") + '">' + esc(item.title || "Trip") + '</button>';
+    }).join("") + '</div>';
+    if (!trip) {
+      return '<p class="empty">Plan a trip with dates and destinations. Places and the flight recap use that same trip.</p><button type="button" class="primary" data-action="edit-trip">Plan a trip</button>';
+    }
+    if (!selectedTripId) selectedTripId = trip.id;
+    var route = (trip.stops || []).map(function (stop) { return stop.city; }).filter(Boolean).join(" → ");
+    return chipsHtml + todayBlock(trip) +
+      '<div class="section-title"><h2>' + esc(trip.title || "Trip") + '</h2><button type="button" class="ghost" data-action="edit-trip" data-id="' + esc(trip.id) + '">Destinations</button></div>' +
+      '<p class="muted">' + esc(trip.start || "") + (trip.end ? " – " + esc(trip.end) : "") + (route ? " · " + esc(route) : "") + '</p>' +
+      '<button type="button" class="ghost" data-action="add-item" data-trip="' + esc(trip.id) + '">Add item</button>' +
+      timeline(trip);
   }
   function tripRows() {
     return state.trips.slice().sort(function (a, b) { return String(b.start || "").localeCompare(String(a.start || "")); }).map(function (trip) {
@@ -270,33 +404,69 @@
     syncHome();
     refreshBadges();
     if (view === "recap" && recap && recap.snapshot().phase !== "play") recap.build(state.home, TravelStats.legs(state));
+    if (view === "itinerary" && fitNext) { fitNext = false; fitRoute(); }
     persist();
   }
 
-  function setView(next) {
+  function parseHash() {
+    var raw = (location.hash || "").replace(/^#/, "");
+    if (SECTIONS.indexOf(raw) >= 0) return { open: raw };
+    var title = /^title\/(places|contacts|recap|itinerary)$/.exec(raw);
+    if (title) return { open: "titles", focus: title[1] };
+    return { open: "titles", focus: titleFocus || "places" };
+  }
+  function hashFor(open, focus) {
+    return open === "titles" ? "#title/" + (focus || titleFocus) : "#" + open;
+  }
+  function updateDots() {
+    document.querySelectorAll("#dots .dot").forEach(function (dot) {
+      dot.setAttribute("aria-pressed", dot.dataset.section === titleFocus ? "true" : "false");
+    });
+  }
+  function focusTitle(id, smooth) {
+    titleFocus = id || "places";
+    var slideNode = document.querySelector('.slide[data-section="' + titleFocus + '"]');
+    if (slideNode && slideNode.scrollIntoView) slideNode.scrollIntoView({ behavior: smooth ? "smooth" : "auto", inline: "start", block: "nearest" });
+    updateDots();
+  }
+  function applyOpen(next, focus, fromPop) {
+    var leavingRecap = view === "recap" && next !== "recap";
     if (map && view !== "recap" && next === "recap") {
       var center = map.getCenter();
       savedView = { center: [center.lng, center.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
     }
-    var leavingRecap = view === "recap" && next !== "recap";
-    view = next;
+    if (next === "titles") {
+      view = "titles";
+      if (focus) titleFocus = focus;
+    } else if (SECTIONS.indexOf(next) >= 0) {
+      view = next;
+      titleFocus = next;
+      if (next === "itinerary") fitNext = true;
+    }
     var shellNode = document.getElementById("shell");
-    shellNode.dataset.view = view;
-    shellNode.querySelectorAll(".nav button").forEach(function (btn) {
-      btn.setAttribute("aria-pressed", btn.dataset.view === view ? "true" : "false");
-    });
-    document.getElementById("hud").hidden = view !== "recap";
+    if (shellNode) shellNode.dataset.open = view === "titles" ? "titles" : view;
+    var hud = document.getElementById("hud");
+    if (hud) hud.hidden = view !== "recap";
     if (view !== "recap" && recap) recap.pause();
     syncLayers();
     renderPanel();
     syncHome();
     refreshBadges();
+    refreshClusterLabels();
+    if (view === "titles") focusTitle(titleFocus, false);
     if (view === "recap" && recap) recap.build(state.home, TravelStats.legs(state));
+    var hash = hashFor(view === "titles" ? "titles" : view, titleFocus);
+    if (!fromPop && location.hash !== hash) history.pushState({ t: view, focus: titleFocus }, "", hash);
     requestAnimationFrame(function () {
       if (!map) return;
       map.resize();
-      if (leavingRecap && savedView) map.jumpTo(savedView);
+      if (leavingRecap && savedView && view !== "recap") map.jumpTo(savedView);
+      if (view === "itinerary" && fitNext) { fitNext = false; fitRoute(); }
     });
+  }
+  function readHash(fromPop) {
+    var parsed = parseHash();
+    applyOpen(parsed.open, parsed.focus, fromPop);
   }
 
   function openSheet(html) {
@@ -414,7 +584,10 @@
     var btn = event.target.closest("[data-action]");
     if (!btn) return;
     var action = btn.dataset.action;
-    if (action === "view") setView(btn.dataset.view);
+    if (action === "enter" || action === "open") applyOpen(btn.dataset.section, btn.dataset.section, false);
+    else if (action === "back") applyOpen("titles", view === "titles" ? titleFocus : view, false);
+    else if (action === "title") focusTitle(btn.dataset.section, true);
+    else if (action === "title-step") stepTitle(Number(btn.dataset.dir));
     else if (action === "period") { state.period = btn.dataset.period; refresh(); }
     else if (action === "people") openPeople();
     else if (action === "import") document.getElementById("file").click();
@@ -424,6 +597,9 @@
       else if (window.WdGate) WdGate.lock();
     } else if (action === "contact") openContact(btn.dataset.id);
     else if (action === "edit-trip") openTrip(btn.dataset.id || "");
+    else if (action === "select-trip") { selectedTripId = btn.dataset.id; fitNext = true; refresh(); }
+    else if (action === "add-item") openItem(btn.dataset.trip, "");
+    else if (action === "edit-item") openItem(btn.dataset.trip, btn.dataset.id);
     else if (action === "add-country") openPicker("country");
     else if (action === "add-state") openPicker("state");
     else if (action === "add-city") openCityForm();
@@ -434,7 +610,8 @@
     else if (action === "fly") { fly({ lat: Number(btn.dataset.lat), lon: Number(btn.dataset.lon) }, Number(btn.dataset.zoom) || 4); closeSheet(); }
     else if (action === "drop-pin") beginPin(btn.dataset.id);
     else if (action === "delete-contact") { state.contacts = state.contacts.filter(function (c) { return c.id !== btn.dataset.id; }); closeSheet(); refresh(); }
-    else if (action === "delete-trip") { state.trips = state.trips.filter(function (t) { return t.id !== btn.dataset.id; }); closeSheet(); refresh(); }
+    else if (action === "delete-trip") { state.trips = state.trips.filter(function (t) { return t.id !== btn.dataset.id; }); if (selectedTripId === btn.dataset.id) selectedTripId = ""; closeSheet(); refresh(); }
+    else if (action === "delete-item") deleteItem(btn.dataset.trip, btn.dataset.id);
     else if (action === "erase") confirmErase();
     else if (action === "erase-yes") doErase();
     else if (action === "add-stop") addStopField();
@@ -444,6 +621,7 @@
     if (!form.dataset || !form.dataset.form) return;
     event.preventDefault();
     if (form.dataset.form === "trip") saveTrip(form);
+    else if (form.dataset.form === "item") saveItem(form);
     else if (form.dataset.form === "contact") saveContact(form);
     else if (form.dataset.form === "settings") saveSettings(form);
     else if (form.dataset.form === "city") saveCity(form);
@@ -554,8 +732,11 @@
     chain.then(function () {
       stops.forEach(function (stop) { delete stop.countryName; delete stop.adminName; });
       var existing = findTrip(trip.id);
+      trip.items = existing && existing.items ? existing.items : [];
       if (existing) state.trips = state.trips.map(function (item) { return item.id === trip.id ? trip : item; });
       else state.trips.push(trip);
+      selectedTripId = trip.id;
+      fitNext = true;
       if (!trip.title) trip.title = stops.map(function (stop) { return stop.city; }).filter(Boolean).join(", ");
       refresh();
       status("Trip saved.");
@@ -580,15 +761,85 @@
   }
   function fly(place, zoom) {
     if (!map || !place || place.lat == null) return;
-    setView("map");
+    if (view === "titles") applyOpen("places", "places", false);
     map.flyTo({ center: [place.lon, place.lat], zoom: zoom || 4, essential: true });
   }
   function beginPin(id) {
     placingId = id;
     closeSheet();
-    setView("map");
+    if (view !== "contacts") applyOpen("contacts", "contacts", false);
     status("Tap the map to place this contact.");
-    map.getCanvas().style.cursor = "crosshair";
+    if (map) map.getCanvas().style.cursor = "crosshair";
+  }
+  function stepTitle(dir) {
+    var index = SECTIONS.indexOf(titleFocus);
+    if (index < 0) index = 0;
+    var next = SECTIONS[(index + dir + SECTIONS.length) % SECTIONS.length];
+    focusTitle(next, true);
+    if (view === "titles") history.replaceState({ t: "titles", focus: next }, "", "#title/" + next);
+  }
+  function openItem(tripId, itemId) {
+    var trip = findTrip(tripId);
+    if (!trip) return;
+    var item = (trip.items || []).filter(function (entry) { return entry.id === itemId; })[0] || { kind: "flight", title: "", date: trip.start || "", time: "", endDate: "", endTime: "", airline: "", flightNo: "", confirmation: "", address: "", link: "", note: "" };
+    var kinds = ["flight", "stay", "activity", "reservation", "transport", "note"];
+    openSheet(
+      '<h2>' + (itemId ? "Edit item" : "Add item") + '</h2>' +
+      '<form class="stack" data-form="item" data-trip="' + esc(trip.id) + '" data-id="' + esc(item.id || "") + '">' +
+        '<label>Kind<select name="kind">' + kinds.map(function (kind) {
+          return '<option value="' + kind + '"' + (item.kind === kind ? " selected" : "") + '>' + esc(kindLabel(kind)) + '</option>';
+        }).join("") + '</select></label>' +
+        '<label>Title<input name="title" required value="' + esc(item.title || "") + '"></label>' +
+        '<div class="dates"><label>Date<input name="date" type="date" required value="' + esc(item.date || "") + '"></label><label>Time<input name="time" type="time" value="' + esc(item.time || "") + '"></label></div>' +
+        '<div class="dates"><label>End date<input name="endDate" type="date" value="' + esc(item.endDate || "") + '"></label><label>End time<input name="endTime" type="time" value="' + esc(item.endTime || "") + '"></label></div>' +
+        '<div class="dates"><label>Airline<input name="airline" value="' + esc(item.airline || "") + '"></label><label>Flight<input name="flightNo" value="' + esc(item.flightNo || "") + '"></label></div>' +
+        '<label>Confirmation<input name="confirmation" value="' + esc(item.confirmation || "") + '"></label>' +
+        '<label>Address<input name="address" value="' + esc(item.address || "") + '"></label>' +
+        '<label>Link<input name="link" type="url" placeholder="https://" value="' + esc(item.link || "") + '"></label>' +
+        '<label>Note<input name="note" value="' + esc(item.note || "") + '"></label>' +
+        '<button class="primary" type="submit">Save item</button>' +
+        (itemId ? '<button type="button" class="danger" data-action="delete-item" data-trip="' + esc(trip.id) + '" data-id="' + esc(itemId) + '">Delete item</button>' : '') +
+      '</form>'
+    );
+  }
+  function saveItem(form) {
+    var trip = findTrip(form.dataset.trip);
+    if (!trip) return;
+    var item = {
+      id: form.dataset.id || uid(),
+      kind: form.kind.value,
+      title: form.title.value.trim(),
+      date: form.date.value,
+      time: form.time.value,
+      endDate: form.endDate.value,
+      endTime: form.endTime.value,
+      airline: form.airline.value.trim(),
+      flightNo: form.flightNo.value.trim(),
+      confirmation: form.confirmation.value.trim(),
+      address: form.address.value.trim(),
+      link: form.link.value.trim(),
+      note: form.note.value.trim()
+    };
+    if (!item.title || !item.date) { status("Add a title and a date."); return; }
+    trip.items = trip.items || [];
+    var replaced = false;
+    trip.items = trip.items.map(function (entry) {
+      if (entry.id !== item.id) return entry;
+      replaced = true;
+      return item;
+    });
+    if (!replaced) trip.items.push(item);
+    selectedTripId = trip.id;
+    closeSheet();
+    refresh();
+    status("Saved to the itinerary.");
+  }
+  function deleteItem(tripId, itemId) {
+    var trip = findTrip(tripId);
+    if (!trip) return;
+    trip.items = (trip.items || []).filter(function (item) { return item.id !== itemId; });
+    closeSheet();
+    refresh();
   }
   function confirmErase() {
     openSheet('<h2>Erase this phone?</h2><p>The encrypted travel data on this phone is deleted. Nothing is removed from anywhere else.</p><div class="actions"><button type="button" class="danger" data-action="erase-yes">Erase</button><button type="button" class="ghost" data-action="settings">Cancel</button></div>');
@@ -695,25 +946,70 @@
     var cities = map.getSource("cities");
     if (contacts) contacts.setData(contactCollection());
     if (cities) cities.setData(cityCollection());
+    paintRoute();
+  }
+  function paintRoute() {
+    if (!map || !map.getSource("route-lines")) return;
+    var trip = view === "itinerary" ? chosenTrip() : null;
+    var stops = trip ? (trip.stops || []).filter(function (stop) { return stop.lat != null && stop.lon != null; }) : [];
+    var lines = [];
+    for (var i = 1; i < stops.length; i++) {
+      if (window.TravelRecap) TravelRecap.arcLine(stops[i - 1], stops[i], 32).forEach(function (part) { lines.push(part); });
+    }
+    map.getSource("route-lines").setData({
+      type: "FeatureCollection",
+      features: lines.map(function (line) {
+        return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } };
+      })
+    });
+    map.getSource("route-points").setData({
+      type: "FeatureCollection",
+      features: stops.map(function (stop) {
+        return { type: "Feature", properties: { name: stop.city || "" }, geometry: { type: "Point", coordinates: [stop.lon, stop.lat] } };
+      })
+    });
+    routeMarkers.forEach(function (marker) { marker.remove(); });
+    routeMarkers = [];
+    if (view !== "itinerary") return;
+    stops.forEach(function (stop) {
+      var el = document.createElement("div");
+      el.className = "badge";
+      el.textContent = stop.city || "";
+      routeMarkers.push(new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([stop.lon, stop.lat]).addTo(map));
+    });
+  }
+  function fitRoute() {
+    if (!map) return;
+    var trip = chosenTrip();
+    var stops = trip ? (trip.stops || []).filter(function (stop) { return stop.lat != null; }) : [];
+    if (stops.length < 1) return;
+    var bounds = new maplibregl.LngLatBounds();
+    stops.forEach(function (stop) { bounds.extend([stop.lon, stop.lat]); });
+    if (stops.length === 1) map.easeTo({ center: [stops[0].lon, stops[0].lat], zoom: 4.2 });
+    else map.fitBounds(bounds, { padding: 64, maxZoom: 4.2, duration: 700 });
+  }
+  function layerSet(ids, visible) {
+    ids.forEach(function (id) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", visible ? "visible" : "none");
+    });
   }
   function syncLayers() {
     if (!map || !map.getLayer("country-fill")) return;
-    var base = view === "recap" ? "none" : "visible";
-    ["country-fill", "country-line", "state-fill", "state-line", "cities", "contact-pts", "clusters"].forEach(function (id) {
-      map.setLayoutProperty(id, "visibility", base);
-    });
-    var arcs = view === "recap" ? "visible" : "none";
-    ["arcs-glow", "arcs-core"].forEach(function (id) { map.setLayoutProperty(id, "visibility", arcs); });
+    layerSet(["country-fill", "country-line", "state-fill", "state-line", "cities"], view === "places");
+    layerSet(["contact-pts", "clusters"], view === "contacts");
+    layerSet(["arcs-glow", "arcs-core"], view === "recap");
+    layerSet(["route-line", "route-stops"], view === "itinerary");
+    paintRoute();
   }
   function syncHome() {
     if (!homeMarker || !state) return;
-    if (view === "recap") homeMarker.remove();
-    else homeMarker.setLngLat([state.home.lon, state.home.lat]).addTo(map);
+    if (view === "places") homeMarker.setLngLat([state.home.lon, state.home.lat]).addTo(map);
+    else homeMarker.remove();
   }
   function refreshBadges() {
     badgeMarkers.forEach(function (marker) { marker.remove(); });
     badgeMarkers = [];
-    if (!map || !stats || view === "recap") return;
+    if (!map || !stats || view !== "places") return;
     var zoom = map.getZoom();
     var countries = stats.countries.filter(function (item) { return item.lat != null && (zoom < 4 || item.iso !== "US"); });
     if (countries.length > 16) countries = countries.slice().sort(function (a, b) { return b.days - a.days; }).slice(0, 16);
@@ -737,7 +1033,7 @@
   function refreshClusterLabels() {
     clusterMarkers.forEach(function (marker) { marker.remove(); });
     clusterMarkers = [];
-    if (!map || !map.getSource("contacts") || view === "recap") return;
+    if (!map || !map.getSource("contacts") || view !== "contacts") return;
     var seen = {};
     var features = [];
     try { features = map.querySourceFeatures("contacts"); }
@@ -815,12 +1111,16 @@
       map.addSource("cities", { type: "geojson", data: EMPTY });
       map.addSource("contacts", { type: "geojson", data: EMPTY, cluster: true, clusterRadius: 46, clusterMaxZoom: 8 });
       map.addSource("arcs", { type: "geojson", data: EMPTY });
+      map.addSource("route-lines", { type: "geojson", data: EMPTY });
+      map.addSource("route-points", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "country-fill", type: "fill", source: "countries", paint: fillPaint() });
       map.addLayer({ id: "country-line", type: "line", source: "countries", paint: linePaint() });
       map.addLayer({ id: "state-fill", type: "fill", source: "states", paint: fillPaint(), minzoom: 3.2 });
       map.addLayer({ id: "state-line", type: "line", source: "states", paint: linePaint(), minzoom: 3.2 });
       map.addLayer({ id: "arcs-glow", type: "line", source: "arcs", layout: { visibility: "none" }, paint: { "line-color": "#3d8bff", "line-width": 8, "line-blur": 5, "line-opacity": 0.75 } });
       map.addLayer({ id: "arcs-core", type: "line", source: "arcs", layout: { visibility: "none" }, paint: { "line-color": "#f3fbff", "line-width": 2.2 } });
+      map.addLayer({ id: "route-line", type: "line", source: "route-lines", layout: { visibility: "none" }, paint: { "line-color": "#ffb020", "line-width": 3, "line-opacity": 0.9 } });
+      map.addLayer({ id: "route-stops", type: "circle", source: "route-points", layout: { visibility: "none" }, paint: { "circle-radius": 6, "circle-color": "#ffb020", "circle-stroke-width": 2, "circle-stroke-color": "#fff" } });
       map.addLayer({ id: "cities", type: "circle", source: "cities", paint: { "circle-radius": 4.5, "circle-color": "#ffd36a", "circle-stroke-width": 1.5, "circle-stroke-color": "#ffffff" } });
       map.addLayer({ id: "clusters", type: "circle", source: "contacts", filter: ["has", "point_count"], paint: { "circle-color": "#1c6cff", "circle-radius": 16, "circle-stroke-width": 2, "circle-stroke-color": "#d7f3ff" } });
       map.addLayer({ id: "contact-pts", type: "circle", source: "contacts", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": 6, "circle-color": "#7fd0ff", "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });
@@ -853,7 +1153,9 @@
         map.getSource("states").setData(pair[1]);
         countriesReady = true;
         paintMap();
+        syncLayers();
         refreshBadges();
+        if (view === "itinerary") fitRoute();
       }).catch(function () { status("The map outlines didn’t load."); });
     });
     map.on("zoomend", refreshBadges);
@@ -957,12 +1259,28 @@
     });
     document.addEventListener("fullscreenchange", function () { if (map) map.resize(); });
     window.addEventListener("keydown", function (event) {
-      if (event.code !== "Space" || view !== "recap") return;
       var tag = event.target && event.target.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      event.preventDefault();
-      document.getElementById("recap-play").click();
+      if (event.code === "Space" && view === "recap") {
+        event.preventDefault();
+        document.getElementById("recap-play").click();
+      } else if (view === "titles" && (event.code === "ArrowRight" || event.code === "ArrowLeft")) {
+        event.preventDefault();
+        stepTitle(event.code === "ArrowRight" ? 1 : -1);
+      }
     });
+    document.getElementById("deck").addEventListener("scroll", function () {
+      if (view !== "titles") return;
+      var deck = document.getElementById("deck");
+      var index = Math.round(deck.scrollLeft / Math.max(1, deck.clientWidth));
+      var slideNode = deck.querySelectorAll(".slide")[index];
+      var id = slideNode && slideNode.dataset.section;
+      if (!id || id === titleFocus) return;
+      titleFocus = id;
+      updateDots();
+      if (view === "titles" && location.hash !== "#title/" + id) history.replaceState({ t: "titles", focus: id }, "", "#title/" + id);
+    });
+    window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
     if (location.hostname.endsWith("warrendaisey.com") && "serviceWorker" in navigator) {
       navigator.serviceWorker.register("sw.js").catch(function () {});
@@ -977,16 +1295,17 @@
     mount.hidden = false;
     mount.innerHTML = shell();
     if (previewMode) {
-      var banner = document.getElementById("banner");
-      banner.hidden = false;
-      banner.textContent = "Sample trips on this computer. Nothing is saved. The live page asks for your key.";
+      document.querySelectorAll(".banner").forEach(function (banner) {
+        banner.hidden = false;
+        banner.textContent = "Sample trips on this computer. Nothing is saved. The live page asks for your key.";
+      });
     }
     stats = TravelStats.compute(state, currentPeriod());
     wire();
     bootMap();
-    renderPanel();
-    renderMapStats();
     ready = true;
+    readHash(true);
+    if (!location.hash) history.replaceState({ t: "titles", focus: titleFocus }, "", "#title/" + titleFocus);
   }
 
   function boot() {
