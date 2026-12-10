@@ -1,23 +1,32 @@
-.app { max-width: 72rem; }
+.app {
+  max-width: 76rem;
+  padding-bottom: calc(5.4rem + var(--safe-b));
+}
+html.standalone body { overscroll-behavior: none; }
+
 .nav-days { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.8rem 0; }
-.nav-days strong { font-size: 1.05rem; letter-spacing: -0.02em; }
+.nav-days strong { font-size: 1.05rem; letter-spacing: -0.02em; text-align: center; }
 .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; }
 .month .dow, .month button.day { text-align: center; font-size: 0.78rem; }
 .month .dow { color: var(--muted); padding: 0.25rem 0; }
 .month button.day {
-  border: 0; background: transparent; border-radius: 0.75rem; min-height: 3rem;
-  padding: 0.35rem 0; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; color: inherit;
+  border: 0; background: transparent; border-radius: 0.75rem; min-height: 2.75rem;
+  padding: 0.3rem 0; display: flex; flex-direction: column; align-items: center; gap: 0.12rem; color: inherit;
 }
 .month button.day.out { color: var(--muted); }
 .month button.day.on { background: var(--accent); color: var(--accent-ink); }
+.month button.day.today:not(.on) { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .dots { display: flex; gap: 0.15rem; min-height: 0.4rem; }
 .dots i { width: 0.32rem; height: 0.32rem; border-radius: 50%; background: #c4553a; display: block; }
 .all-day { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem; }
-.grid { position: relative; display: grid; grid-template-columns: 3.4rem 1fr; border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; background: var(--card); }
+.grid { position: relative; display: grid; grid-template-columns: 3.2rem 1fr; border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; background: var(--card); }
+.grid.no-axis { grid-template-columns: 1fr; }
+.grid.no-axis .ticks { display: none; }
 .ticks { display: flex; flex-direction: column; }
-.tick { height: var(--hour); border-top: 1px solid var(--line); color: var(--muted); font-size: 0.72rem; padding: 0.15rem 0.3rem 0; }
+.tick { height: var(--hour); border-top: 1px solid var(--line); color: var(--muted); font-size: 0.68rem; padding: 0.12rem 0.2rem 0; }
 .tick:first-child { border-top: 0; }
-.canvas { position: relative; height: calc(var(--hour) * 17); border-left: 1px solid var(--line); }
+.canvas { position: relative; height: calc(var(--hour) * var(--rows, 12)); border-left: 1px solid var(--line); }
+.grid.no-axis .canvas { border-left: 0; }
 .canvas::before {
   content: "";
   position: absolute; inset: 0;
@@ -32,69 +41,83 @@
 }
 .event.block b, .event.block span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .event.block span { color: var(--muted); font-size: 0.75rem; }
-.week-scroll { display: flex; gap: 0.6rem; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 0.4rem; }
-.week-day { flex: 1 0 16rem; scroll-snap-align: start; min-width: 16rem; }
-.week-day h2 { margin: 0 0 0.35rem; font-size: 0.92rem; }
-.agenda, .day-block { display: flex; flex-direction: column; gap: 0.45rem; }
-.day-block h2 { margin: 0.8rem 0 0.2rem; font-size: 0.95rem; }
+.agenda, .day-block, .day-side { display: flex; flex-direction: column; gap: 0.45rem; }
+.day-block h2, .day-side h2 { margin: 0.8rem 0 0.2rem; font-size: 0.95rem; }
+.quiet-day { margin: 0; color: var(--muted); font-size: 0.88rem; }
 .event.chip {
   display: block; width: 100%; text-align: left; border: 0; border-left: 4px solid #c4553a;
   background: var(--card); border-radius: 0.8rem; padding: 0.65rem 0.75rem; box-shadow: var(--shadow); color: inherit;
 }
 .event.chip b { display: block; }
 .event.chip span { color: var(--muted); font-size: 0.85rem; }
+.day-side { display: none; }
+.week-strip { display: flex; gap: 0.35rem; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 0.55rem; }
+.week-strip button {
+  flex: 1 0 4.4rem; scroll-snap-align: start; border: 1px solid var(--line); background: var(--card);
+  border-radius: 0.8rem; min-height: 3rem; padding: 0.3rem 0.2rem; color: inherit;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.05rem;
+}
+.week-strip button b { font-size: 0.95rem; }
+.week-strip button span { color: var(--muted); font-size: 0.72rem; }
+.week-strip button.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+.week-strip button.on span { color: inherit; }
+.week-strip button.today:not(.on) { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.week-columns { display: none; }
+.week-day h2 { margin: 0 0 0.35rem; font-size: 0.92rem; }
 .fab {
-  position: fixed; right: 1rem; bottom: calc(1rem + var(--safe-b));
-  width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 0;
+  position: fixed; right: calc(1rem + var(--safe-r)); bottom: calc(1rem + var(--safe-b));
+  width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 0; z-index: 4;
   background: var(--accent); color: var(--accent-ink); font-size: 1.7rem; box-shadow: var(--shadow);
 }
-.push-row { margin: 0.4rem 0 0.2rem; }
-@media (min-width: 64rem) {
-  .week-scroll { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: visible; }
-  .week-day { min-width: 0; }
-}
+.push-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.15rem 0 0.35rem; }
+.zone-note { margin: 0; color: var(--muted); font-size: 0.82rem; }
 
 .now-bar {
-  position: absolute;
-  left: 0;
-  right: 0;
-  z-index: 4;
-  height: 2px;
-  background: var(--now, #c4553a);
-  pointer-events: none;
-  transform: translateY(-1px);
+  position: absolute; left: 0; right: 0; z-index: 4; height: 2px;
+  background: var(--now, #c4553a); pointer-events: none; transform: translateY(-1px);
 }
 .now-bar .now-dot {
-  position: absolute;
-  left: 3.05rem;
-  top: 50%;
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: var(--now, #c4553a);
-  transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 2px var(--card);
+  position: absolute; left: 0; top: 50%; width: 0.55rem; height: 0.55rem; border-radius: 50%;
+  background: var(--now, #c4553a); transform: translate(-40%, -50%); box-shadow: 0 0 0 2px var(--card);
 }
 .now-bar .now-label {
-  position: absolute;
-  left: 3.4rem;
-  top: 50%;
-  transform: translate(0.35rem, -50%);
-  background: var(--now, #c4553a);
-  color: #fffdf8;
-  font-size: 0.68rem;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1;
-  padding: 0.18rem 0.4rem;
-  border-radius: 999px;
-  white-space: nowrap;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  position: absolute; left: 0.45rem; top: 50%; transform: translateY(-50%);
+  background: var(--now, #c4553a); color: #fffdf8; font-size: 0.68rem; font-weight: 700;
+  line-height: 1; padding: 0.18rem 0.4rem; border-radius: 999px; white-space: nowrap;
 }
 @media (prefers-color-scheme: dark) {
   .now-bar, .now-bar .now-dot, .now-bar .now-label { --now: #e08b7a; }
   .now-bar .now-label { color: #1b1916; }
 }
-@media (max-width: 30rem) {
-  .now-bar .now-label { font-size: 0.62rem; padding: 0.14rem 0.32rem; }
+
+/* Cover and other narrow phones: one day across, a little less hour height. */
+@media (max-width: 36rem) {
+  .month button.day { min-height: 2.55rem; font-size: 0.74rem; }
+  .top h1 { font-size: 1.45rem; }
+}
+@media (max-height: 720px) {
+  :root { --hour: 2.45rem; }
+}
+@media (max-height: 520px) {
+  :root { --hour: 1.9rem; }
+  .top p, .zone-note { display: none; }
+}
+
+/* iPhone Duo inner screen is 951px wide and short. Split lists off the center crease.
+   A desktop that is both wide and tall still gets the seven-day board. */
+@media (min-width: 52rem) {
+  .day-layout, .month-layout {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 1.35rem; align-items: start;
+  }
+  .day-side { display: flex; position: sticky; top: calc(0.5rem + var(--safe-t)); }
+  .agenda { columns: 2; column-gap: 1.5rem; }
+  .agenda .day-block, .agenda .quiet-day { break-inside: avoid; }
+  .week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: visible; }
+  .week-strip button { flex: none; min-width: 0; }
+}
+@media (min-width: 70rem) and (min-height: 800px) {
+  .week-strip, .week-one { display: none; }
+  .week-columns { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.45rem; }
+  .week-day { min-width: 0; }
 }

@@ -40,6 +40,28 @@ test("mergeFeed keeps the standing leader list", () => {
   assert.equal(next.categories.new[0].title, "New model");
 });
 
+test("eastern calendar days stay on the New York clock", () => {
+  const { instant, ymd, addDays, weekStart, coversInstant, spanOnDay, hourWindow, minutes } = createRequire(import.meta.url)("../../calendar/layout.js");
+  const morning = instant("2026-12-10", 9, 30);
+  assert.equal(ymd(morning), "2026-12-10");
+  assert.equal(minutes(morning), 9 * 60 + 30);
+  assert.equal(addDays("2026-12-31", 1), "2027-01-01");
+  assert.equal(weekStart("2026-12-10"), "2026-12-06");
+  const late = instant("2026-12-10", 23, 0).getTime();
+  const early = instant("2026-12-11", 1, 0).getTime();
+  assert.equal(coversInstant(late, early, "2026-12-10"), true);
+  assert.equal(coversInstant(late, early, "2026-12-11"), true);
+  assert.equal(coversInstant(late, early, "2026-12-12"), false);
+  const span = spanOnDay(late, early, "2026-12-11");
+  assert.equal(span.startMin, 0);
+  assert.equal(span.endMin, 60);
+  const windowed = hourWindow([{ startMin: 6 * 60, endMin: 7 * 60 }], 19 * 60, true);
+  assert.equal(windowed.startHour, 6);
+  assert.equal(windowed.endHour, 20);
+  assert.equal(ymd(instant("2026-03-08", 12, 0)), "2026-03-08");
+  assert.equal(ymd(instant("2026-11-01", 12, 0)), "2026-11-01");
+});
+
 test("overlapping events sit in different columns", () => {
   const { place } = createRequire(import.meta.url)("../../calendar/layout.js");
   const hour = 60 * 60 * 1000;

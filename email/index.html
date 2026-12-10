@@ -2,22 +2,73 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Redirecting to the inbox</title>
-  <meta name="robots" content="noindex">
-  <link rel="canonical" href="https://wd-inbox.wtdaisey.workers.dev/">
-  <meta http-equiv="refresh" content="0;url=https://wd-inbox.wtdaisey.workers.dev/">
-  <script>
-    (function () {
-      var dest = "https://wd-inbox.wtdaisey.workers.dev/" + location.search + location.hash;
-      location.replace(dest);
-    })();
-  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mail</title>
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#f7f6f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Mail">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" sizes="180x180">
+  <link rel="manifest" href="manifest.webmanifest">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f7f6f3; --card: #fff; --ink: #1b1b18; --muted: #6b6b67; --line: #ebebe6;
+      --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px);
+      --safe-l: env(safe-area-inset-left, 0px); --safe-r: env(safe-area-inset-right, 0px);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg: #191919; --card: #202020; --ink: #e8e7e4; --muted: #9a9a96; --line: #2f2f2f; }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100dvh; background: var(--bg); color: var(--ink);
+      font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex; align-items: center; justify-content: center;
+      padding: calc(24px + var(--safe-t)) calc(20px + var(--safe-r)) calc(24px + var(--safe-b)) calc(20px + var(--safe-l));
+    }
+    .card {
+      width: min(28rem, 100%); background: var(--card); border: 1px solid var(--line);
+      border-radius: 16px; padding: 28px 22px; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.06);
+    }
+    .brand { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+    .brand img { width: 48px; height: 48px; border-radius: 12px; }
+    h1 { font-size: 1.35rem; margin: 0; letter-spacing: -0.03em; }
+    p { margin: 0; color: var(--muted); }
+    .go {
+      display: flex; align-items: center; justify-content: center; margin-top: 18px;
+      min-height: 48px; border-radius: 10px; background: var(--ink); color: var(--card);
+      text-decoration: none; font-weight: 650;
+    }
+  </style>
 </head>
 <body>
-  <p>Warren's inbox is at <a id="to" href="https://wd-inbox.wtdaisey.workers.dev/">wd-inbox.wtdaisey.workers.dev</a>.</p>
+  <div class="card">
+    <div class="brand"><img src="apple-touch-icon.png" width="48" height="48" alt=""><div><h1>Mail</h1><p>Warren’s inbox</p></div></div>
+    <p id="note">Opening the inbox…</p>
+    <a class="go" id="to" href="https://wd-inbox.wtdaisey.workers.dev/">Open inbox</a>
+  </div>
   <script>
-    document.getElementById("to").href = "https://wd-inbox.wtdaisey.workers.dev/" + location.search + location.hash;
+    (function () {
+      var params = new URLSearchParams(location.search);
+      params.delete("home");
+      var qs = params.toString();
+      var dest = "https://wd-inbox.wtdaisey.workers.dev/" + (qs ? "?" + qs : "") + location.hash;
+      document.getElementById("to").href = dest;
+      var standalone = !!(navigator.standalone || (window.matchMedia && (
+        matchMedia("(display-mode: standalone)").matches || matchMedia("(display-mode: fullscreen)").matches
+      )));
+      if (standalone || params.has("home") || /(?:^|[?&])home=1(?:&|$)/.test(location.search)) {
+        document.getElementById("note").textContent = "This Home Screen icon opens Mail. The inbox keeps its own key, folders, and sync on the next screen. After it opens, use Share and Add to Home Screen if you want the inbox itself on your Home Screen.";
+      } else {
+        location.replace(dest);
+      }
+      if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
+    })();
   </script>
 </body>
 </html>

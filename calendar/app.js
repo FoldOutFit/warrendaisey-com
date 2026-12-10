@@ -1,8 +1,10 @@
 (function () {
+  var L = window.CalLayout;
   var VIEWS = ["day", "week", "month", "agenda"];
   var view = "day";
-  var cursor = startOfDay(new Date());
+  var cursor = L.ymd(new Date());
   var events = [];
+  var eventVersion = 0;
   var statusText = "Loading your calendar…";
   var statusBad = false;
   var timer = 0;
@@ -10,14 +12,10 @@
   var pending = null;
   var painted = "";
   var nowTimer = 0;
-  var scrolledToNow = false;
-  var TZ = "America/New_York";
+  var scrolledKey = "";
+  var bounds = { startHour: 8, endHour: 20 };
+  var CACHE_KEY = "wd-calendar-cache";
 
-  function pad(n) { return (n < 10 ? "0" : "") + n; }
-  function ymd(date) { return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()); }
-  function startOfDay(date) { return new Date(date.getFullYear(), date.getMonth(), date.getDate()); }
-  function addDays(date, n) { var d = new Date(date); d.setDate(d.getDate() + n); return d; }
-  function sameDay(a, b) { return ymd(a) === ymd(b); }
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
@@ -25,153 +23,77 @@
   }
   function parseWhen(value) {
     if (!value) return null;
-    var match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-    if (match) return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return L.instant(value, 0, 0);
     var date = new Date(value);
     return isNaN(date.getTime()) ? null : date;
   }
   function clock(date) {
-    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    return date.toLocaleTimeString("en-US", { timeZone: L.TZ, hour: "numeric", minute: "2-digit" });
   }
-  function nyParts(date) {
-    var map = {};
-    new Intl.DateTimeFormat("en-US", {
-      timeZone: TZ,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23"
-    }).formatToParts(date || new Date()).forEach(function (part) {
-      map[part.type] = part.value;
-    });
-    return map;
-  }
-  function nyYmd(date) {
-    var part = nyParts(date);
-    return part.year + "-" + part.month + "-" + part.day;
-  }
-  function nyClock(date) {
-    return (date || new Date()).toLocaleTimeString("en-US", {
-      timeZone: TZ,
-      hour: "numeric",
-      minute: "2-digit"
-    });
-  }
-  function nowTopPct(date) {
-    var part = nyParts(date);
-    var minutes = Number(part.hour) * 60 + Number(part.minute) + Number(part.second) / 60;
-    return (minutes - 6 * 60) / (17 * 60) * 100;
-  }
-  function syncNowBar() {
-    var body = document.getElementById("cal-body");
-    if (!body) return false;
-    Array.prototype.forEach.call(body.querySelectorAll(".now-bar"), function (node) {
-      node.remove();
-    });
-    if (view !== "day" && view !== "week") return false;
-    var now = new Date();
-    var today = nyYmd(now);
-    var top = nowTopPct(now);
-    if (top < 0 || top > 100) return false;
-    var grid = body.querySelector('.grid[data-day="' + today + '"]');
-    if (!grid) return false;
-    var bar = document.createElement("div");
-    bar.className = "now-bar";
-    bar.setAttribute("aria-hidden", "true");
-    bar.style.top = top.toFixed(3) + "%";
-    bar.innerHTML = '<span class="now-dot"></span><span class="now-label">' + esc(nyClock(now)) + "</span>";
-    grid.appendChild(bar);
-    return true;
-  }
-  function scrollTodayWeekColumn() {
-    var bar = document.querySelector(".now-bar");
-    if (!bar) return;
-    var weekDay = bar.closest(".week-day");
-    var scroller = document.querySelector(".week-scroll");
-    if (!weekDay || !scroller) return;
-    var overflow = window.getComputedStyle(scroller).overflowX;
-    if (overflow !== "auto" && overflow !== "scroll") return;
-    weekDay.scrollIntoView({ inline: "center", block: "nearest" });
-  }
-  function scrollToNowBar() {
-    var bar = document.querySelector(".now-bar");
-    if (!bar || scrolledToNow) return;
-    scrolledToNow = true;
-    scrollTodayWeekColumn();
-    var rect = bar.getBoundingClientRect();
-    var delta = rect.top - (window.innerHeight / 2);
-    window.scrollBy({ top: delta, left: 0, behavior: "smooth" });
-  }
-  function placeNowBar(scrollIfFirst) {
-    var shown = syncNowBar();
-    if (!shown) return;
-    requestAnimationFrame(function () {
-      scrollTodayWeekColumn();
-      if (scrollIfFirst && !scrolledToNow) requestAnimationFrame(scrollToNowBar);
-    });
-  }
-  function dayLabel(date) {
-    return date.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  function dayLabel(ymd) {
+    return L.label(ymd, { weekday: "long", month: "long", day: "numeric" });
   }
   function heading() {
     if (view === "day") return dayLabel(cursor);
     if (view === "week") {
-      var start = weekStart(cursor);
-      var end = addDays(start, 6);
-      return start.toLocaleDateString(undefined, { month: "short", day: "numeric" }) + " – " +
-        end.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+      var start = L.weekStart(cursor);
+      var end = L.addDays(start, 6);
+      return L.label(start, { month: "short", day: "numeric" }) + " – " + L.label(end, { month: "short", day: "numeric" });
     }
-    if (view === "month") return cursor.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    if (view === "month") return L.label(cursor.slice(0, 8) + "01", { month: "long", year: "numeric" });
     return "Next three weeks";
-  }
-  function weekStart(date) {
-    var d = startOfDay(date);
-    d.setDate(d.getDate() - d.getDay());
-    return d;
   }
   function range() {
     var start;
     var end;
     if (view === "day") {
-      start = startOfDay(cursor);
-      end = addDays(start, 1);
+      start = cursor;
+      end = L.addDays(cursor, 1);
     } else if (view === "week") {
-      start = weekStart(cursor);
-      end = addDays(start, 7);
+      start = L.weekStart(cursor);
+      end = L.addDays(start, 7);
     } else if (view === "month") {
-      start = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-      start = weekStart(start);
-      end = addDays(start, 42);
+      var first = cursor.slice(0, 8) + "01";
+      start = L.weekStart(first);
+      end = L.addDays(start, 42);
     } else {
-      start = startOfDay(new Date());
-      end = addDays(start, 21);
+      start = L.ymd(new Date());
+      end = L.addDays(start, 21);
     }
-    return { start: start, end: end };
+    return { start: start, end: end, startMs: L.instant(start, 0, 0).getTime(), endMs: L.instant(end, 0, 0).getTime() };
   }
   function shift(dir) {
-    if (view === "day") cursor = addDays(cursor, dir);
-    else if (view === "week") cursor = addDays(cursor, dir * 7);
-    else if (view === "month") cursor = new Date(cursor.getFullYear(), cursor.getMonth() + dir, 1);
-    else cursor = addDays(cursor, dir * 21);
-    painted = "";
+    if (view === "day") cursor = L.addDays(cursor, dir);
+    else if (view === "week") cursor = L.addDays(cursor, dir * 7);
+    else if (view === "month") {
+      var y = Number(cursor.slice(0, 4));
+      var m = Number(cursor.slice(5, 7)) + dir;
+      var day = cursor.slice(8);
+      while (m < 1) { m += 12; y -= 1; }
+      while (m > 12) { m -= 12; y += 1; }
+      var mm = (m < 10 ? "0" : "") + m;
+      var first = y + "-" + mm + "-01";
+      var nextMonth = m === 12 ? (y + 1) + "-01-01" : y + "-" + ((m + 1) < 10 ? "0" : "") + (m + 1) + "-01";
+      var last = L.addDays(nextMonth, -1);
+      cursor = first.slice(0, 8) + day;
+      if (cursor > last) cursor = last;
+    } else cursor = L.addDays(cursor, dir * 21);
     render();
     refresh();
   }
-  function onDay(event, day) {
-    var start = parseWhen(event.start);
-    if (!start) return false;
+  function onDay(event, ymd) {
     if (event.allDay) {
-      var end = parseWhen(event.end) || addDays(start, 1);
-      var t = startOfDay(day).getTime();
-      return t >= startOfDay(start).getTime() && t < startOfDay(end).getTime();
+      var start = String(event.start || "").slice(0, 10);
+      var end = String(event.end || "").slice(0, 10) || L.addDays(start, 1);
+      return ymd >= start && ymd < end;
     }
-    return sameDay(start, day);
+    var start = parseWhen(event.start);
+    var end = parseWhen(event.end);
+    if (!start) return false;
+    return L.coversInstant(start.getTime(), end ? end.getTime() : NaN, ymd);
   }
-  function eventsOn(day) {
-    return events.filter(function (event) { return onDay(event, day); })
+  function eventsOn(ymd) {
+    return events.filter(function (event) { return onDay(event, ymd); })
       .sort(function (a, b) {
         if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
         return String(a.start).localeCompare(String(b.start));
@@ -184,81 +106,121 @@
     if (!start) return "";
     return clock(start) + (end ? " – " + clock(end) : "");
   }
-  function eventButton(event) {
+  function eventButton(event, cls) {
     var color = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(event.color || "") ? event.color : "#c4553a";
-    return '<button type="button" class="event chip" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" style="border-left-color:' + esc(color) + '">' +
+    return '<button type="button" class="event ' + cls + '" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" style="border-left-color:' + esc(color) + '">' +
       "<b>" + esc(event.title || "(no title)") + "</b>" +
       "<span>" + esc(whenText(event) + (event.calendarName ? " · " + event.calendarName : "")) + "</span></button>";
   }
-  function dayList(day, title) {
-    var items = eventsOn(day);
-    var body = items.length ? items.map(eventButton).join("") : '<p class="status">Nothing scheduled.</p>';
-    return '<section class="day-block"><h2>' + esc(title || dayLabel(day)) + "</h2>" + body + "</section>";
+  function dayList(ymd, title, openable) {
+    var items = eventsOn(ymd);
+    var body = items.length ? items.map(function (event) { return eventButton(event, "chip"); }).join("") : '<p class="status">Nothing scheduled.</p>';
+    var head = openable
+      ? '<button type="button" class="text-btn" data-open-day="' + esc(ymd) + '">Open day</button>'
+      : "";
+    return '<section class="day-block"><h2>' + esc(title || dayLabel(ymd)) + "</h2>" + head + body + "</section>";
   }
-  function paintBody() {
-    if (view === "month") return monthHtml();
-    if (view === "week") {
-      var start = weekStart(cursor);
-      var cols = "";
-      for (var i = 0; i < 7; i++) {
-        var day = addDays(start, i);
-        var name = day.toLocaleDateString(undefined, { weekday: "short", day: "numeric" });
-        cols += '<section class="week-day"><h2>' + esc(name) + "</h2>" + timeGrid(day) + "</section>";
-      }
-      return '<div class="week-scroll">' + cols + "</div>";
-    }
-    if (view === "agenda") {
-      var html = "";
-      var today = startOfDay(new Date());
-      for (var n = 0; n < 21; n++) html += dayList(addDays(today, n));
-      return '<div class="agenda">' + html + "</div>";
-    }
-    return dayHtml(cursor);
+  function computeBounds(days) {
+    var today = L.ymd(new Date());
+    var spans = [];
+    days.forEach(function (ymd) {
+      eventsOn(ymd).forEach(function (event) {
+        if (event.allDay) return;
+        var start = parseWhen(event.start);
+        var end = parseWhen(event.end);
+        if (!start) return;
+        spans.push(L.spanOnDay(start.getTime(), end ? end.getTime() : NaN, ymd));
+      });
+    });
+    bounds = L.hourWindow(spans, L.minutes(new Date()), days.indexOf(today) !== -1);
   }
-  function timeGrid(day) {
-    var all = eventsOn(day).filter(function (event) { return event.allDay; });
-    var timed = eventsOn(day).filter(function (event) { return !event.allDay; });
-    var gridStart = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 6, 0, 0, 0);
-    var span = 17 * 60 * 60 * 1000;
-    var placed = window.CalLayout.place(timed.map(function (event) {
+  function timeGrid(ymd, showAxis) {
+    var all = eventsOn(ymd).filter(function (event) { return event.allDay; });
+    var timed = eventsOn(ymd).filter(function (event) { return !event.allDay; });
+    var rows = bounds.endHour - bounds.startHour;
+    var spanMin = rows * 60;
+    var placed = L.place(timed.map(function (event) {
       var start = parseWhen(event.start);
-      var end = parseWhen(event.end) || new Date(start.getTime() + 60 * 60 * 1000);
-      return { event: event, start: start.getTime(), end: end.getTime() };
+      var end = parseWhen(event.end);
+      var span = L.spanOnDay(start.getTime(), end ? end.getTime() : NaN, ymd) || { startMin: bounds.startHour * 60, endMin: bounds.startHour * 60 + 30 };
+      return { event: event, start: span.startMin, end: span.endMin };
     }));
     var blocks = placed.map(function (item) {
       var event = item.event;
       var color = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(event.color || "") ? event.color : "#c4553a";
-      var top = Math.max(0, Math.min(100, (item.start - gridStart.getTime()) / span * 100));
-      var height = Math.max(3.2, Math.min(100 - top, (item.end - item.start) / span * 100));
+      var top = Math.max(0, Math.min(100, (item.start - bounds.startHour * 60) / spanMin * 100));
+      var height = Math.max(3.2, Math.min(100 - top, (item.end - item.start) / spanMin * 100));
       var width = 100 / item.cols;
       var left = item.col * width;
-      return '<button type="button" class="event block" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" style="top:' + top.toFixed(3) + "%;height:" + height.toFixed(3) + "%;left:" + left.toFixed(3) + "%;width:calc(" + width.toFixed(3) + "% - 0.3rem);border-left-color:" + esc(color) + '">' +
+      return '<button type="button" class="event block" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" style="top:' + top.toFixed(3) + "%;height:" + height.toFixed(3) + "%;left:" + left.toFixed(3) + "%;width:calc(" + width.toFixed(3) + "% - 0.35rem);border-left-color:" + esc(color) + '">' +
         "<b>" + esc(event.title || "(no title)") + "</b><span>" + esc(whenText(event)) + "</span></button>";
     }).join("");
     var ticks = "";
-    for (var h = 6; h < 23; h++) {
-      ticks += '<div class="tick"><time>' + esc(new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" })) + "</time></div>";
+    for (var h = bounds.startHour; h < bounds.endHour; h++) {
+      var label = L.instant("2026-01-06", h, 0).toLocaleTimeString("en-US", { timeZone: L.TZ, hour: "numeric" });
+      ticks += '<div class="tick"><time>' + esc(label) + "</time></div>";
     }
-    return (all.length ? '<div class="all-day">' + all.map(eventButton).join("") + "</div>" : "") +
-      '<div class="grid" data-day="' + ymd(day) + '"><div class="ticks">' + ticks + '</div><div class="canvas">' + blocks + "</div></div>";
+    return '<div class="day-main">' +
+      (all.length ? '<div class="all-day">' + all.map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>" : "") +
+      '<div class="grid ' + (showAxis ? "has-axis" : "no-axis") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
+      '</div><div class="canvas" style="--rows:' + rows + '" data-start="' + bounds.startHour + '" data-end="' + bounds.endHour + '">' + blocks + "</div></div></div>";
   }
-  function dayHtml(day) {
-    return timeGrid(day);
+  function paintBody() {
+    if (view === "month") return monthHtml();
+    if (view === "week") return weekHtml();
+    if (view === "agenda") return agendaHtml();
+    computeBounds([cursor]);
+    return '<div class="day-layout">' + timeGrid(cursor, true) + '<aside class="day-side">' + dayList(cursor, "This day") + "</aside></div>";
+  }
+  function weekHtml() {
+    var start = L.weekStart(cursor);
+    var days = [];
+    var strip = "";
+    var columns = "";
+    var today = L.ymd(new Date());
+    for (var i = 0; i < 7; i++) days.push(L.addDays(start, i));
+    computeBounds(days);
+    days.forEach(function (ymd, i) {
+      var name = L.label(ymd, { weekday: "short" });
+      var num = Number(ymd.slice(8));
+      var cls = (ymd === cursor ? " on" : "") + (ymd === today ? " today" : "");
+      strip += '<button type="button" class="day-chip' + cls + '" data-jump="' + ymd + '"><span>' + esc(name) + "</span><b>" + num + "</b></button>";
+      columns += '<section class="week-day"><h2>' + esc(name + " " + num) + "</h2>" + timeGrid(ymd, i === 0) + "</section>";
+    });
+    return '<div class="week-wrap"><div class="week-strip" role="tablist">' + strip + '</div><div class="week-one day-layout">' +
+      timeGrid(cursor, true) + '<aside class="day-side">' + dayList(cursor, dayLabel(cursor)) + "</aside></div>" +
+      '<div class="week-columns">' + columns + "</div></div>";
+  }
+  function agendaHtml() {
+    var html = "";
+    var today = L.ymd(new Date());
+    for (var n = 0; n < 21; n++) {
+      var ymd = L.addDays(today, n);
+      var items = eventsOn(ymd);
+      if (!items.length) {
+        html += '<p class="quiet-day">' + esc(dayLabel(ymd)) + " · Nothing scheduled</p>";
+      } else html += dayList(ymd);
+    }
+    return '<div class="agenda">' + html + "</div>";
   }
   function monthHtml() {
     var names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     var html = names.map(function (name) { return '<div class="dow">' + name + "</div>"; }).join("");
-    var start = weekStart(new Date(cursor.getFullYear(), cursor.getMonth(), 1));
-    for (var i = 0; i < 42; i++) {
-      var day = addDays(start, i);
-      var count = Math.min(eventsOn(day).length, 3);
+    var first = cursor.slice(0, 8) + "01";
+    var start = L.weekStart(first);
+    var today = L.ymd(new Date());
+    var days = [];
+    for (var i = 0; i < 42; i++) days.push(L.addDays(start, i));
+    days.forEach(function (ymd) {
+      var count = Math.min(eventsOn(ymd).length, 3);
       var dots = "";
       for (var d = 0; d < count; d++) dots += "<i></i>";
-      var cls = "day" + (day.getMonth() === cursor.getMonth() ? "" : " out") + (sameDay(day, cursor) ? " on" : "");
-      html += '<button type="button" class="' + cls + '" data-day="' + ymd(day) + '">' + day.getDate() +
+      var inMonth = ymd.slice(0, 7) === cursor.slice(0, 7);
+      var cls = "day" + (inMonth ? "" : " out") + (ymd === cursor ? " on" : "") + (ymd === today ? " today" : "");
+      html += '<button type="button" class="' + cls + '" data-day="' + ymd + '">' + Number(ymd.slice(8)) +
         '<span class="dots">' + dots + "</span></button>";
-    }
-    return '<div class="month">' + html + "</div>" + dayList(cursor, "Selected day");
+    });
+    return '<div class="month-layout"><div class="month">' + html + "</div>" + dayList(cursor, "Selected day", true) + "</div>";
   }
   function shell() {
     var segs = VIEWS.map(function (name) {
@@ -272,22 +234,26 @@
       '<div class="nav-days"><button type="button" class="icon-btn" id="prev" aria-label="Previous">‹</button>' +
       "<strong>" + esc(heading()) + '</strong>' +
       '<button type="button" class="icon-btn" id="next" aria-label="Next">›</button></div>' +
+      '<p class="zone-note">Times are Eastern.</p>' +
       '<p class="status' + (statusBad ? " bad" : "") + '" id="cal-status" role="status">' + esc(statusText) + "</p>" +
-      '<div class="push-row"><button type="button" class="text-btn" id="push">Event reminders</button></div>' +
+      '<div class="push-row"><button type="button" class="text-btn" id="push">Event reminders</button>' +
+      '<button type="button" class="text-btn" id="push-off">Turn reminders off</button></div>' +
       '<div id="cal-body">' + paintBody() + "</div>" +
       '<button type="button" class="fab" id="add" aria-label="Add event">+</button>' +
       "</div>" +
       '<dialog id="editor"><form class="sheet-card" id="editor-form"></form></dialog>' +
       '<dialog id="confirm"><form method="dialog" class="sheet-card" id="confirm-form"></form></dialog>';
   }
+  function scrollKey() { return view + "|" + cursor; }
   function render() {
     var mount = document.getElementById("app");
+    var keep = scrolledKey === scrollKey();
+    var y = keep ? window.scrollY : 0;
     mount.hidden = false;
     mount.innerHTML = shell();
     mount.querySelectorAll("[data-view]").forEach(function (node) {
       node.addEventListener("click", function () {
         view = node.dataset.view;
-        painted = "";
         render();
         refresh();
       });
@@ -296,7 +262,48 @@
     document.getElementById("next").addEventListener("click", function () { shift(1); });
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
     document.getElementById("add").addEventListener("click", function () { openEditor(blankDraft()); });
+    bindPush();
+    mount.querySelectorAll("button[data-day]").forEach(function (node) {
+      node.addEventListener("click", function () {
+        var ymd = node.dataset.day;
+        if (cursor === ymd) {
+          view = "day";
+          render();
+          return;
+        }
+        cursor = ymd;
+        render();
+      });
+    });
+    mount.querySelectorAll("[data-jump]").forEach(function (node) {
+      node.addEventListener("click", function () {
+        cursor = node.dataset.jump;
+        render();
+      });
+    });
+    mount.querySelectorAll("[data-open-day]").forEach(function (node) {
+      node.addEventListener("click", function () {
+        cursor = node.dataset.openDay;
+        view = "day";
+        render();
+      });
+    });
+    mount.querySelectorAll(".event").forEach(function (node) {
+      node.addEventListener("click", function (event) {
+        event.stopPropagation();
+        var found = events.filter(function (item) {
+          return item.id === node.dataset.id && item.calendarId === node.dataset.cal;
+        })[0];
+        if (found) openDetail(found);
+      });
+    });
+    if (keep) window.scrollTo(0, y);
+    painted = view + "|" + cursor + "|" + eventVersion;
+    placeNowBar(!keep);
+  }
+  function bindPush() {
     var push = document.getElementById("push");
+    var hold = document.getElementById("push-off");
     if (push) push.addEventListener("click", function () {
       var note = window.WdPush.readyNote();
       if (note) { statusText = note; statusBad = true; showStatus(); return; }
@@ -313,44 +320,17 @@
         showStatus();
       });
     });
-    if (push) {
-      var hold = document.createElement("button");
-      hold.type = "button";
-      hold.className = "text-btn";
-      hold.id = "push-off";
-      hold.textContent = "Turn reminders off";
-      push.after(hold);
-      hold.addEventListener("click", function () {
-        window.WdPush.disable("calendar").then(function () {
-          statusText = "Reminders are off on this device.";
-          statusBad = false;
-          showStatus();
-        });
-      });
-    }
-    mount.querySelectorAll("[data-day]").forEach(function (node) {
-      node.addEventListener("click", function () {
-        var parts = node.dataset.day.split("-");
-        cursor = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-        view = "day";
-        refresh();
+    if (hold) hold.addEventListener("click", function () {
+      window.WdPush.disable("calendar").then(function () {
+        statusText = "Reminders are off on this device.";
+        statusBad = false;
+        showStatus();
       });
     });
-    mount.querySelectorAll(".event").forEach(function (node) {
-      node.addEventListener("click", function () {
-        var found = events.filter(function (event) {
-          return event.id === node.dataset.id && event.calendarId === node.dataset.cal;
-        })[0];
-        if (found) openDetail(found);
-      });
-    });
-    placeNowBar(true);
   }
   function blankDraft() {
-    var start = new Date(cursor);
-    start.setHours(9, 0, 0, 0);
-    var end = new Date(start);
-    end.setHours(10, 0, 0, 0);
+    var start = L.instant(cursor, 9, 0);
+    var end = L.instant(cursor, 10, 0);
     return { title: "", location: "", description: "", allDay: false, start: start, end: end, calendarId: "primary" };
   }
   function fromEvent(event) {
@@ -366,17 +346,22 @@
       htmlLink: event.htmlLink || ""
     };
   }
-  function timeValue(date) { return pad(date.getHours()) + ":" + pad(date.getMinutes()); }
+  function timeValue(date) {
+    var part = L.parts(date);
+    return part.hour + ":" + part.minute;
+  }
+  function dateValue(date) { return L.ymd(date); }
   function openEditor(item) {
     draft = item;
     var form = document.getElementById("editor-form");
     form.innerHTML =
       "<h2>" + (item.id ? "Edit event" : "New event") + "</h2>" +
       '<label class="stack"><span>Title</span><input name="title" type="text" required value="' + esc(item.title) + '"></label>' +
-      '<label class="stack"><span>Date</span><input name="date" type="date" required value="' + ymd(item.start) + '"></label>' +
+      '<label class="stack"><span>Date</span><input name="date" type="date" required value="' + dateValue(item.start) + '"></label>' +
       '<label class="checks"><input name="allDay" type="checkbox"' + (item.allDay ? " checked" : "") + "> All day</label>" +
       '<label class="stack"><span>Starts</span><input name="start" type="time" value="' + timeValue(item.start) + '"></label>' +
       '<label class="stack"><span>Ends</span><input name="end" type="time" value="' + timeValue(item.end) + '"></label>' +
+      '<p class="zone-note">Times are Eastern.</p>' +
       '<label class="stack"><span>Place</span><input name="location" type="text" value="' + esc(item.location) + '"></label>' +
       '<label class="stack"><span>Notes</span><textarea name="description">' + esc(item.description) + "</textarea></label>" +
       '<div class="row" style="margin-top:14px"><button class="btn" type="submit">Review</button>' +
@@ -384,21 +369,14 @@
     form.onsubmit = function (e) {
       e.preventDefault();
       var data = new FormData(form);
-      var date = String(data.get("date") || "");
-      var parts = date.split("-");
+      var date = String(data.get("date") || cursor);
       var allDay = !!form.querySelector('[name="allDay"]').checked;
-      var start = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
-      var end = new Date(start);
-      if (!allDay) {
-        var s = String(data.get("start") || "09:00").split(":");
-        var en = String(data.get("end") || "10:00").split(":");
-        start.setHours(Number(s[0]), Number(s[1]), 0, 0);
-        end = new Date(start);
-        end.setHours(Number(en[0]), Number(en[1]), 0, 0);
-        if (end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
-      } else {
-        end = addDays(start, 1);
-      }
+      var s = String(data.get("start") || "09:00").split(":");
+      var en = String(data.get("end") || "10:00").split(":");
+      var start = L.instant(date, Number(s[0]) || 9, Number(s[1]) || 0);
+      var end = L.instant(date, Number(en[0]) || 10, Number(en[1]) || 0);
+      if (!allDay && end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
+      if (allDay) end = L.instant(L.addDays(date, 1), 0, 0);
       draft = {
         id: item.id,
         calendarId: item.calendarId || "primary",
@@ -445,35 +423,34 @@
     });
     document.getElementById("editor").showModal();
   }
+  function wallStamp(date) {
+    var part = L.parts(date);
+    return part.year + "-" + part.month + "-" + part.day + "T" + part.hour + ":" + part.minute + ":00";
+  }
   function payload(item) {
-    var zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     var body = {
       calendarId: item.calendarId || "primary",
       title: item.title,
       location: item.location || "",
       description: item.description || "",
       allDay: !!item.allDay,
-      timeZone: zone
+      timeZone: L.TZ
     };
     if (item.id) body.id = item.id;
     if (item.allDay) {
-      body.start = ymd(item.start);
-      body.end = ymd(item.end);
+      body.start = L.ymd(item.start);
+      body.end = L.ymd(item.end);
     } else {
-      body.start = localStamp(item.start);
-      body.end = localStamp(item.end);
+      body.start = wallStamp(item.start);
+      body.end = wallStamp(item.end);
     }
     return body;
-  }
-  function localStamp(date) {
-    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate()) +
-      "T" + pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":00";
   }
   function askConfirm(action, item) {
     pending = { action: action, item: item };
     var verb = action === "delete" ? "Remove this event from Google Calendar?" :
       action === "save" ? "Save this change to Google Calendar?" : "Add this event to Google Calendar?";
-    var when = item.allDay ? "All day " + dayLabel(item.start) : dayLabel(item.start) + ", " + clock(item.start) + " – " + clock(item.end);
+    var when = item.allDay ? "All day " + dayLabel(L.ymd(item.start)) : dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + clock(item.end);
     var form = document.getElementById("confirm-form");
     form.innerHTML = "<h2>Confirm</h2><p>" + esc(verb) + "</p><p><b>" + esc(item.title) + "</b><br>" + esc(when) + "</p>" +
       '<div class="row" style="margin-top:14px"><button class="btn" value="go" id="confirm-go">' +
@@ -518,10 +495,33 @@
     return true;
   }
   function paint() {
-    var sig = view + "|" + ymd(cursor) + "|" + JSON.stringify(events);
+    var sig = view + "|" + cursor + "|" + eventVersion;
     if (sig === painted && showStatus()) return;
     painted = sig;
     render();
+  }
+  function remember(windowRange) {
+    try {
+      sessionStorage.setItem(CACHE_KEY, JSON.stringify({
+        start: windowRange.start,
+        end: windowRange.end,
+        events: events,
+        status: statusText,
+        at: Date.now()
+      }));
+    } catch (e) { /* a full calendar can exceed the quota; the live copy still paints */ }
+  }
+  function recall(windowRange) {
+    var saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null"); } catch (e) { saved = null; }
+    if (!saved || !Array.isArray(saved.events)) return false;
+    if (saved.start !== windowRange.start || saved.end !== windowRange.end) return false;
+    events = saved.events;
+    eventVersion += 1;
+    statusText = saved.status || "Showing the last copy on this phone.";
+    statusBad = false;
+    paint();
+    return true;
   }
   function refresh() {
     if (preview()) return Promise.resolve();
@@ -529,27 +529,34 @@
     var confirmBox = document.getElementById("confirm");
     if ((editor && editor.open) || (confirmBox && confirmBox.open)) return Promise.resolve();
     var windowRange = range();
-    var params = "?start=" + encodeURIComponent(windowRange.start.toISOString()) +
-      "&end=" + encodeURIComponent(windowRange.end.toISOString());
-    statusText = "Syncing…";
-    statusBad = false;
-    if (!showStatus()) render();
+    var hadCache = events.length > 0;
+    if (!hadCache) recall(windowRange);
+    var params = "?start=" + encodeURIComponent(new Date(windowRange.startMs).toISOString()) +
+      "&end=" + encodeURIComponent(new Date(windowRange.endMs).toISOString());
+    if (!events.length) {
+      statusText = "Syncing…";
+      statusBad = false;
+      if (!showStatus()) render();
+    }
     return WdApi.request("calendar", "/api/events" + params).then(function (res) {
       if (!res.ok) {
-        events = [];
         statusText = (res.json && res.json.error) || "The calendar worker isn’t ready yet.";
         statusBad = true;
+        if (!events.length) eventVersion += 1;
         paint();
         return;
       }
       events = Array.isArray(res.json.events) ? res.json.events : [];
+      eventVersion += 1;
       var when = res.json.synced_at ? new Date(res.json.synced_at) : new Date();
-      statusText = "Live · synced " + when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+      statusText = "Live · synced " + when.toLocaleTimeString("en-US", { timeZone: L.TZ, hour: "numeric", minute: "2-digit" });
       statusBad = false;
+      remember(windowRange);
       paint();
     }, function () {
-      events = [];
-      statusText = "The calendar worker isn’t reachable yet. Deploy notes are in workers/README.md.";
+      statusText = events.length
+        ? "Can’t reach the calendar worker. Showing the last copy on this phone."
+        : "The calendar worker isn’t reachable yet. Deploy notes are in workers/README.md.";
       statusBad = true;
       paint();
     });
@@ -560,12 +567,16 @@
     return new URLSearchParams(location.search).get("preview") === "1";
   }
   function sample() {
-    var day = startOfDay(new Date());
-    var a = new Date(day); a.setHours(9, 30, 0, 0);
-    var b = new Date(day); b.setHours(10, 15, 0, 0);
-    var c = new Date(day); c.setHours(9, 45, 0, 0);
-    var d = new Date(day); d.setHours(10, 45, 0, 0);
+    var day = L.ymd(new Date());
+    var a = L.instant(day, 9, 30);
+    var b = L.instant(day, 10, 15);
+    var c = L.instant(day, 9, 45);
+    var d = L.instant(day, 10, 45);
     return [{
+      id: "preview-all", calendarId: "primary", calendarName: "Preview", color: "#1e3a5f",
+      title: "Campus fair", location: "", description: "All day.",
+      start: day, end: L.addDays(day, 1), allDay: true, htmlLink: ""
+    }, {
       id: "preview", calendarId: "primary", calendarName: "Preview", color: "#c4553a",
       title: "Office hours", location: "Room 118", description: "Sample only.",
       start: a.toISOString(), end: b.toISOString(), allDay: false, htmlLink: ""
@@ -575,9 +586,56 @@
       start: c.toISOString(), end: d.toISOString(), allDay: false, htmlLink: ""
     }];
   }
+  function syncNowBar() {
+    var body = document.getElementById("cal-body");
+    if (!body) return false;
+    Array.prototype.forEach.call(body.querySelectorAll(".now-bar"), function (node) { node.remove(); });
+    if (view !== "day" && view !== "week") return false;
+    var now = new Date();
+    var today = L.ymd(now);
+    var canvases = body.querySelectorAll('.grid[data-day="' + today + '"] .canvas');
+    if (!canvases.length) return false;
+    var shown = false;
+    Array.prototype.forEach.call(canvases, function (grid) {
+      var startHour = Number(grid.dataset.start);
+      var endHour = Number(grid.dataset.end);
+      var top = (L.minutes(now) - startHour * 60) / ((endHour - startHour) * 60) * 100;
+      if (top < 0 || top > 100) return;
+      var bar = document.createElement("div");
+      bar.className = "now-bar";
+      bar.setAttribute("aria-hidden", "true");
+      bar.style.top = top.toFixed(3) + "%";
+      bar.innerHTML = '<span class="now-dot"></span><span class="now-label">' + esc(clock(now)) + "</span>";
+      grid.appendChild(bar);
+      shown = true;
+    });
+    return shown;
+  }
+  function visibleBar() {
+    var bars = document.querySelectorAll("#cal-body .now-bar");
+    for (var i = 0; i < bars.length; i++) {
+      if (bars[i].offsetParent !== null) return bars[i];
+    }
+    return bars[0] || null;
+  }
+  function placeNowBar(allowScroll) {
+    var shown = syncNowBar();
+    if (!shown || !allowScroll) return;
+    var key = scrollKey();
+    if (scrolledKey === key) return;
+    scrolledKey = key;
+    requestAnimationFrame(function () {
+      var bar = visibleBar();
+      if (!bar) return;
+      var rect = bar.getBoundingClientRect();
+      var delta = rect.top - (window.innerHeight * 0.42);
+      window.scrollBy({ top: delta, left: 0, behavior: "smooth" });
+    });
+  }
   function boot() {
     if (preview()) {
       events = sample();
+      eventVersion = 1;
       statusText = "Preview on this computer. The real page still asks for the key.";
       render();
       startNowClock();
