@@ -115,6 +115,9 @@
     var known = CHAPTERS.filter(function (chapter) { return chapter.id === (recipe && recipe.chapter); })[0];
     if (known) return known.id;
     var text = recipeBlob(recipe);
+    // The dish's own name decides first, so "juice of a lemon" in a pasta's
+    // steps never files it under Drinks.
+    var named = [recipe && recipe.title, recipe && recipe.cuisine].join(" ").toLowerCase();
     var rules = [
       ["drinks", /cocktail|smoothie|lemonade|mocktail|\btea\b|coffee|latte|\bjuice\b|beverage|\bdrink/],
       ["breakfast", /breakfast|pancake|waffle|oatmeal|granola|french toast|\begg|omelet|omelette|yogurt|cereal/],
@@ -124,9 +127,10 @@
       ["pasta", /pasta|spaghetti|noodle|lasagna|penne|fettuccine|macaroni|ravioli|ramen|linguine/],
       ["seafood", /fish|shrimp|salmon|tuna|\bcrab\b|\bcod\b|scallop|mussel|seafood|prawn|lobster|tilapia/],
       ["chicken", /chicken|turkey|poultry/],
-      ["beef", /beef|pork|steak|lamb|\bham\b|sausage|bacon|burger|meatball|brisket/],
+      ["beef", /beef|pork|steak|lamb|\bham\b|sausage|bacon|burger|meatball|brisket|hot ?dog/],
       ["vegetarian", /vegetarian|vegan|tofu|tempeh|chickpea|lentil/]
     ];
+    for (var n = 0; n < rules.length; n++) if (rules[n][1].test(named)) return rules[n][0];
     for (var i = 0; i < rules.length; i++) if (rules[i][1].test(text)) return rules[i][0];
     if (inferHeat(recipe) === "microwave" || /microwave/.test(text)) return "microwave";
     if (/potato|\brice\b|bread|biscuit|roasted vegetable|\bside\b/.test(text)) return "sides";
@@ -603,6 +607,7 @@
     var mount = document.getElementById("app");
     if (!mount) return;
     mount.hidden = false;
+    var kept = keepScroll(mount);
     var spread = spreadMode();
     if (open && spread && page % 2) page -= 1;
     var bookClass = "book" + (open || aiOpen ? " is-open" : "") + (spread && (open || aiOpen) ? " is-spread" : "") + (aiOpen ? " ai-open" : "");
@@ -640,6 +645,51 @@
     wire();
     justOpened = false;
     hookImages(mount);
+    measureChrome();
+    restoreScroll(mount, kept);
+  }
+
+  // Re-rendering the book must not throw a long form back to its top.
+  function viewKey() {
+    return [open ? 1 : 0, aiOpen ? 1 : 0, aiIndex, page, spreadMode() ? 1 : 0, edit ? edit.id : ""].join("|");
+  }
+  function keepScroll(mount) {
+    var bodies = mount.querySelectorAll("#book .spread .page-body");
+    if (!bodies.length) return null;
+    return {
+      key: lastViewKey,
+      tops: Array.prototype.map.call(bodies, function (el) { return el.scrollTop; }),
+      panel: (mount.querySelector("#search-panel") || {}).scrollTop || 0
+    };
+  }
+  var lastViewKey = "";
+  function restoreScroll(mount, kept) {
+    var key = viewKey();
+    var same = kept && kept.key === key;
+    lastViewKey = key;
+    if (!same) return;
+    var bodies = mount.querySelectorAll("#book .spread .page-body");
+    Array.prototype.forEach.call(bodies, function (el, i) {
+      if (kept.tops[i]) el.scrollTop = kept.tops[i];
+    });
+    var panel = mount.querySelector("#search-panel");
+    if (panel && kept.panel) panel.scrollTop = kept.panel;
+  }
+  // The search bar floats over the pages; give every page exactly its height
+  // so nothing hides under it or scrolls beneath it.
+  function measureChrome() {
+    var book = document.getElementById("book");
+    var bar = document.getElementById("book-find");
+    if (!book || !bar) return;
+    var top = book.getBoundingClientRect().top;
+    var bottom = bar.getBoundingClientRect().bottom;
+    var tools = book.querySelectorAll(".view-toggle, .book-lock, .add-page");
+    Array.prototype.forEach.call(tools, function (el) {
+      var r = el.getBoundingClientRect();
+      if (r.height) bottom = Math.max(bottom, r.bottom);
+    });
+    var px = Math.max(0, Math.round(bottom - top));
+    if (px) book.style.setProperty("--chrome", px + "px");
   }
 
   function hookImages(root) {
@@ -1143,7 +1193,7 @@
     if (flipJob && (flipJob.playing || flipJob.settling)) return;
     if (event.button != null && event.button !== 0) return;
     if (event.target.closest("input, textarea, button, select, a, label, .photo-shots")) return;
-    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, lx: event.clientX, lt: Date.now(), active: false };
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, lx: event.clientX, lt: performance.now(), trail: [], active: false };
   }
   function onPointerMove(event) {
     if (!pointer || event.pointerId !== pointer.id) return;
@@ -1172,7 +1222,9 @@
       });
     }
     pointer.lx = event.clientX;
-    pointer.lt = Date.now();
+    pointer.lt = performance.now();
+    pointer.trail.push([pointer.lx, pointer.lt]);
+    if (pointer.trail.length > 8) pointer.trail.shift();
     event.preventDefault();
   }
   function onPointerUp(event) {
@@ -1181,6 +1233,7 @@
     var latest = pointer.latestX;
     var dir = pointer.dir;
     var origin = pointer.x;
+    var speed = flickSpeed(pointer, dir);
     if (pointer.frame) cancelAnimationFrame(pointer.frame);
     pointer = null;
     if (!active || !flipJob) return;
@@ -1188,7 +1241,29 @@
       var moved = dir > 0 ? origin - latest : latest - origin;
       setFlipProgress(progressFromTravel(moved, flipJob.width));
     }
-    finishFlip(flipJob.p >= 0.5);
+    if (event.type === "pointercancel") { finishFlip(flipJob.p >= 0.5); return; }
+    // A quick flick turns the page; a flick back cancels it. A slow drag
+    // turns once the page is lifted past about two fifths of the way.
+    var commit = flipJob.p >= 0.4;
+    if (speed > 0.3 && flipJob.p > 0.04) commit = true;
+    if (speed < -0.25) commit = false;
+    finishFlip(commit);
+  }
+  function flickSpeed(ptr, dir) {
+    var trail = ptr && ptr.trail;
+    if (!trail || trail.length < 2) return 0;
+    var last = trail[trail.length - 1];
+    var now = performance.now();
+    if (now - last[1] > 120) return 0;
+    var first = trail[0];
+    for (var i = trail.length - 2; i >= 0; i--) {
+      first = trail[i];
+      if (last[1] - trail[i][1] >= 80) break;
+    }
+    var dt = last[1] - first[1];
+    if (dt <= 0) return 0;
+    var vx = (last[0] - first[0]) / dt;
+    return dir > 0 ? -vx : vx;
   }
   function beginDrag(dir) {
     readForm();
@@ -1884,8 +1959,14 @@
     if (!Ctx || !Off) return Promise.resolve(null);
     return file.arrayBuffer().then(function (bytes) {
       var ctx = new Ctx();
-      return new Promise(function (resolve, reject) { ctx.decodeAudioData(bytes, resolve, reject); }).then(function (decoded) {
-        try { ctx.close(); } catch (e) {}
+      var shut = function () { try { if (ctx.state !== "closed") ctx.close(); } catch (e) {} };
+      return new Promise(function (resolve, reject) {
+        // Newer browsers also return a promise; catch it so a track the browser
+        // can't read never surfaces as an unhandled error.
+        var pending = ctx.decodeAudioData(bytes, resolve, reject);
+        if (pending && typeof pending.catch === "function") pending.catch(reject);
+      }).then(function (decoded) {
+        shut();
         var length = Math.max(1, Math.ceil(decoded.duration * 16000));
         var off = new Off(1, length, 16000);
         var src = off.createBufferSource();
@@ -1894,7 +1975,7 @@
         src.start(0);
         var rendered = off.startRendering();
         return Promise.resolve(rendered).then(function (out) { return out.getChannelData(0); });
-      });
+      }, function (err) { shut(); throw err; });
     }).catch(function () { return null; });
   }
   function rms(samples) {
@@ -3233,6 +3314,7 @@
     var wrap = document.querySelector(".book-wrap");
     var was = wrap && wrap.getAttribute("data-layout") === "spread";
     if (now !== was) { page = clamp(page); render(); }
+    else measureChrome();
   }
   window.addEventListener("resize", onResize);
   if (window.visualViewport) {
