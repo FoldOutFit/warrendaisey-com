@@ -9,8 +9,10 @@
     recap: ["Flight recap", "Every route from home, drawn across the globe."],
     itinerary: ["Itinerary", "Flights, stays, and the plan for each day."]
   };
-  var view = "titles";
-  var titleFocus = "places";
+  var view = "places";
+  var keySecret = "";
+  var PARSE_URL = "https://wd-travel.wtdaisey.workers.dev/api/parse";
+  var importDraft = null;
   var selectedTripId = "";
   var fitNext = false;
   var state = null;
@@ -150,41 +152,30 @@
     return null;
   }
 
+  function tabIcon(name) {
+    var paths = {
+      places: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.8 3.8 5.8 3.8 9s-1.3 6.2-3.8 9c-2.5-2.8-3.8-5.8-3.8-9s1.3-6.2 3.8-9z"/>',
+      contacts: '<path d="M12 22s7-7.2 7-12a7 7 0 1 0-14 0c0 4.8 7 12 7 12z"/><circle cx="12" cy="10" r="2.2"/>',
+      recap: '<path d="M8 5v14l11-7z"/>',
+      itinerary: '<path d="M6 19c4-1 4-5 8-6s4-5 4-8"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/>'
+    };
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">' + paths[name] + '</svg>';
+  }
   function shell() {
     return '' +
-      '<div class="shell" id="shell" data-open="titles">' +
-        '<div class="deck-wrap">' +
-          '<div class="deck" id="deck" tabindex="0">' +
-            slide("places", "01", orbitArt()) +
-            slide("contacts", "02", '<span class="pin-float pin-a"></span><span class="pin-float pin-b"></span><span class="pin-float pin-c"></span>') +
-            slide("recap", "03", '<svg class="arc-svg" viewBox="0 0 320 140" aria-hidden="true"><path class="arc-path" d="M20 110 C 90 20, 200 20, 300 90"/></svg>') +
-            slide("itinerary", "04", '<div class="rail" aria-hidden="true"><i class="tick"></i><i class="tick"></i><i class="tick"></i></div>') +
-          '</div>' +
-          '<div class="deck-ui">' +
-            '<div class="deck-tools"><button type="button" class="tbtn icon" data-action="settings" aria-label="Settings">⚙</button><button type="button" class="tbtn" data-action="lock">Lock</button></div>' +
-            '<p class="banner deck-banner" hidden></p>' +
-            '<button type="button" class="arrow prev tbtn" data-action="title-step" data-dir="-1" aria-label="Previous section">‹</button>' +
-            '<button type="button" class="arrow next tbtn" data-action="title-step" data-dir="1" aria-label="Next section">›</button>' +
-            '<div class="dots" id="dots">' + SECTIONS.map(function (id) {
-              return '<button type="button" class="dot" data-action="title" data-section="' + id + '" aria-label="' + esc(TITLES[id][0]) + '"></button>';
-            }).join("") + '</div>' +
-          '</div>' +
-        '</div>' +
+      '<div class="shell" id="shell" data-open="places">' +
         '<div class="page" id="page">' +
           '<header class="topbar">' +
             '<div class="top-row">' +
-              '<button type="button" class="tbtn" data-action="back">Back</button>' +
               '<h1 id="page-title">Places</h1>' +
               '<div class="top-actions">' +
                 '<button type="button" class="tbtn only-contacts" data-action="import">Import</button>' +
+                '<button type="button" class="tbtn only-itinerary" data-action="import-trip">Import</button>' +
                 '<button type="button" class="tbtn only-itinerary" data-action="edit-trip">Plan</button>' +
                 '<button type="button" class="tbtn icon" data-action="settings" aria-label="Settings">⚙</button>' +
                 '<button type="button" class="tbtn" data-action="lock">Lock</button>' +
               '</div>' +
             '</div>' +
-            '<div class="switcher" id="switcher">' + SECTIONS.map(function (id) {
-              return '<button type="button" class="chip" data-action="open" data-section="' + id + '">' + esc(TITLES[id][0]) + '</button>';
-            }).join("") + '</div>' +
             '<p class="banner" hidden></p>' +
           '</header>' +
           '<div class="body">' +
@@ -205,18 +196,14 @@
                 '</div></div>' +
             '</div></div>' +
           '</div>' +
+          '<nav class="tabbar" aria-label="Travel sections">' + SECTIONS.map(function (id) {
+            return '<button type="button" data-action="open" data-section="' + id + '">' + tabIcon(id) + '<span>' + esc(TITLES[id][0] === "Flight recap" ? "Recap" : TITLES[id][0]) + '</span></button>';
+          }).join("") + '</nav>' +
         '</div>' +
         '<input id="file" type="file" accept=".vcf,.vcard,.csv,text/vcard,text/csv,text/x-vcard" hidden>' +
+        '<input id="pdf-file" type="file" accept="application/pdf,.pdf" hidden>' +
         '<dialog class="sheet" id="sheet"></dialog>' +
       '</div>';
-  }
-  function slide(id, num, art) {
-    return '<section class="slide slide-' + id + '" data-section="' + id + '">' + art +
-      '<div class="slide-copy"><p class="eyebrow">' + num + '</p><h1>' + esc(TITLES[id][0]) + '</h1><p>' + esc(TITLES[id][1]) + '</p>' +
-      '<button type="button" class="tbtn enter" data-action="enter" data-section="' + id + '">Enter</button></div></section>';
-  }
-  function orbitArt() {
-    return '<div class="orbit" aria-hidden="true"></div>';
   }
   function icon(name) {
     var paths = {
@@ -273,10 +260,11 @@
     panel.innerHTML = html;
     var title = document.getElementById("page-title");
     if (title && TITLES[view]) title.textContent = TITLES[view][0];
-    document.querySelectorAll("#switcher button").forEach(function (btn) {
-      btn.setAttribute("aria-pressed", btn.dataset.section === view ? "true" : "false");
+    document.querySelectorAll(".tabbar button").forEach(function (btn) {
+      var on = btn.dataset.section === view;
+      btn.setAttribute("aria-pressed", on ? "true" : "false");
+      btn.setAttribute("aria-current", on ? "page" : "false");
     });
-    updateDots();
   }
   function peopleRows(limit) {
     var list = state.contacts.slice(0, limit || state.contacts.length);
@@ -408,55 +396,34 @@
     persist();
   }
 
-  function parseHash() {
+  function sectionFromHash() {
     var raw = (location.hash || "").replace(/^#/, "");
-    if (SECTIONS.indexOf(raw) >= 0) return { open: raw };
     var title = /^title\/(places|contacts|recap|itinerary)$/.exec(raw);
-    if (title) return { open: "titles", focus: title[1] };
-    return { open: "titles", focus: titleFocus || "places" };
+    if (title) return title[1];
+    return SECTIONS.indexOf(raw) >= 0 ? raw : "places";
   }
-  function hashFor(open, focus) {
-    return open === "titles" ? "#title/" + (focus || titleFocus) : "#" + open;
-  }
-  function updateDots() {
-    document.querySelectorAll("#dots .dot").forEach(function (dot) {
-      dot.setAttribute("aria-pressed", dot.dataset.section === titleFocus ? "true" : "false");
-    });
-  }
-  function focusTitle(id, smooth) {
-    titleFocus = id || "places";
-    var slideNode = document.querySelector('.slide[data-section="' + titleFocus + '"]');
-    if (slideNode && slideNode.scrollIntoView) slideNode.scrollIntoView({ behavior: smooth ? "smooth" : "auto", inline: "start", block: "nearest" });
-    updateDots();
-  }
-  function applyOpen(next, focus, fromPop) {
+  function applyOpen(next, fromPop) {
+    if (SECTIONS.indexOf(next) < 0) next = "places";
     var leavingRecap = view === "recap" && next !== "recap";
     if (map && view !== "recap" && next === "recap") {
       var center = map.getCenter();
       savedView = { center: [center.lng, center.lat], zoom: map.getZoom(), pitch: map.getPitch(), bearing: map.getBearing() };
     }
-    if (next === "titles") {
-      view = "titles";
-      if (focus) titleFocus = focus;
-    } else if (SECTIONS.indexOf(next) >= 0) {
-      view = next;
-      titleFocus = next;
-      if (next === "itinerary") fitNext = true;
-    }
+    view = next;
+    if (next === "itinerary") fitNext = true;
     var shellNode = document.getElementById("shell");
-    if (shellNode) shellNode.dataset.open = view === "titles" ? "titles" : view;
+    if (shellNode) shellNode.dataset.open = view;
     var hud = document.getElementById("hud");
     if (hud) hud.hidden = view !== "recap";
     if (view !== "recap" && recap) recap.pause();
+    if (window.travelSpace && window.travelSpace.active && window.travelSpace.active()) window.travelSpace.close();
     syncLayers();
     renderPanel();
     syncHome();
     refreshBadges();
     refreshClusterLabels();
-    if (view === "titles") focusTitle(titleFocus, false);
     if (view === "recap" && recap) recap.build(state.home, TravelStats.legs(state));
-    var hash = hashFor(view === "titles" ? "titles" : view, titleFocus);
-    if (!fromPop && location.hash !== hash) history.pushState({ t: view, focus: titleFocus }, "", hash);
+    if (!fromPop && location.hash !== "#" + view) history.replaceState({ t: view }, "", "#" + view);
     requestAnimationFrame(function () {
       if (!map) return;
       map.resize();
@@ -465,8 +432,7 @@
     });
   }
   function readHash(fromPop) {
-    var parsed = parseHash();
-    applyOpen(parsed.open, parsed.focus, fromPop);
+    applyOpen(sectionFromHash(), fromPop);
   }
 
   function openSheet(html) {
@@ -584,11 +550,13 @@
     var btn = event.target.closest("[data-action]");
     if (!btn) return;
     var action = btn.dataset.action;
-    if (action === "enter" || action === "open") applyOpen(btn.dataset.section, btn.dataset.section, false);
-    else if (action === "back") applyOpen("titles", view === "titles" ? titleFocus : view, false);
-    else if (action === "title") focusTitle(btn.dataset.section, true);
-    else if (action === "title-step") stepTitle(Number(btn.dataset.dir));
+    if (action === "open") applyOpen(btn.dataset.section, false);
     else if (action === "period") { state.period = btn.dataset.period; refresh(); }
+    else if (action === "import-trip") openImport();
+    else if (action === "analyze-text") analyzeText();
+    else if (action === "analyze-pdf") document.getElementById("pdf-file").click();
+    else if (action === "retry-parse") analyzeText();
+    else if (action === "save-import") saveImport(btn.dataset.mode);
     else if (action === "people") openPeople();
     else if (action === "import") document.getElementById("file").click();
     else if (action === "settings") openSettings();
@@ -761,22 +729,210 @@
   }
   function fly(place, zoom) {
     if (!map || !place || place.lat == null) return;
-    if (view === "titles") applyOpen("places", "places", false);
     map.flyTo({ center: [place.lon, place.lat], zoom: zoom || 4, essential: true });
   }
   function beginPin(id) {
     placingId = id;
     closeSheet();
-    if (view !== "contacts") applyOpen("contacts", "contacts", false);
+    if (view !== "contacts") applyOpen("contacts", false);
     status("Tap the map to place this contact.");
     if (map) map.getCanvas().style.cursor = "crosshair";
   }
-  function stepTitle(dir) {
-    var index = SECTIONS.indexOf(titleFocus);
-    if (index < 0) index = 0;
-    var next = SECTIONS[(index + dir + SECTIONS.length) % SECTIONS.length];
-    focusTitle(next, true);
-    if (view === "titles") history.replaceState({ t: "titles", focus: next }, "", "#title/" + next);
+  function sha256hex(value) {
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then(function (buf) {
+      var bytes = new Uint8Array(buf);
+      var hex = "";
+      for (var i = 0; i < bytes.length; i++) {
+        var part = bytes[i].toString(16);
+        hex += part.length === 1 ? "0" + part : part;
+      }
+      return hex;
+    });
+  }
+  function parseMessage(message) {
+    importDraft = importDraft || { text: "" };
+    importDraft.text = message;
+    if (!keySecret && !previewMode) return Promise.reject(new Error("Unlock with the key file before sending a trip to the parser."));
+    return (keySecret ? sha256hex(keySecret) : Promise.resolve("preview")).then(function (bearer) {
+      return fetch(PARSE_URL, {
+        method: "POST",
+        mode: "cors",
+        headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + bearer },
+        body: JSON.stringify({ text: message })
+      });
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (!res.ok) {
+          var deployed = res.status === 0 || res.status === 404 || res.status === 503;
+          var err = new Error(deployed && !json.error
+            ? "The travel parser isn’t deployed yet. Deploy workers/wd-travel, then try again."
+            : (json.error || "The parser answered " + res.status + "."));
+          if (res.status === 503 || /not bound|no assistant key/i.test(err.message)) {
+            err.message = "The travel parser isn’t ready yet. " + err.message;
+          }
+          throw err;
+        }
+        if (!json.trip) throw new Error("The parser returned nothing to review.");
+        return json;
+      });
+    }, function () {
+      throw new Error("The travel parser isn’t deployed yet. Deploy workers/wd-travel, then try again.");
+    });
+  }
+  function loadPdfJs() {
+    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "vendor/pdf.min.js";
+      script.onload = function () {
+        if (!window.pdfjsLib) { reject(new Error("PDF reading didn’t start.")); return; }
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+        resolve(window.pdfjsLib);
+      };
+      script.onerror = function () { reject(new Error("PDF reading didn’t load.")); };
+      document.head.appendChild(script);
+    });
+  }
+  function textFromPdf(file) {
+    return file.arrayBuffer().then(function (buf) {
+      return loadPdfJs().then(function (pdfjs) {
+        return pdfjs.getDocument({ data: buf }).promise;
+      });
+    }).then(function (doc) {
+      var chain = Promise.resolve("");
+      for (var pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+        (function (n) {
+          chain = chain.then(function (text) {
+            return doc.getPage(n).then(function (page) {
+              return page.getTextContent().then(function (content) {
+                return text + "\n" + content.items.map(function (item) { return item.str; }).join(" ");
+              });
+            });
+          });
+        })(pageNo);
+      }
+      return chain;
+    });
+  }
+  function openImport() {
+    importDraft = { text: "" };
+    openSheet(
+      '<h2>Import a trip</h2>' +
+      '<p class="muted">Upload a confirmation PDF, or paste a booking message. You’ll review every item before it’s saved.</p>' +
+      '<div class="actions"><button type="button" class="ghost" data-action="analyze-pdf">Upload PDF</button></div>' +
+      '<form class="stack" id="import-form" data-form="ignore">' +
+        '<label>Message<textarea name="message" id="import-text" rows="8" placeholder="Paste a flight, hotel, or full itinerary"></textarea></label>' +
+        '<p class="muted" id="import-status" role="status"></p>' +
+        '<button type="button" class="primary" data-action="analyze-text">Read message</button>' +
+      '</form>'
+    );
+  }
+  function setImportStatus(text, bad) {
+    var node = document.getElementById("import-status");
+    if (!node) { status(text); return; }
+    node.textContent = text || "";
+    node.dataset.state = bad ? "error" : "";
+  }
+  function analyzeText() {
+    var box = document.getElementById("import-text");
+    var message = importDraft && importDraft.text && !(box && box.value.trim()) ? importDraft.text : (box ? box.value.trim() : "");
+    if (message.length < 20) { setImportStatus("Paste a longer confirmation, or upload a PDF.", true); return; }
+    setImportStatus("Reading…");
+    parseMessage(message).then(function (json) {
+      importDraft = { text: message, trip: json.trip, source: json.source };
+      openReview();
+    }, function (err) {
+      setImportStatus(err.message, true);
+      var form = document.getElementById("import-form");
+      if (form && !form.querySelector("[data-action=retry-parse]")) {
+        var retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "ghost";
+        retry.dataset.action = "retry-parse";
+        retry.textContent = "Try again";
+        form.appendChild(retry);
+      }
+    });
+  }
+  function openReview() {
+    var trip = importDraft.trip;
+    var stops = (trip.stops || []).map(function (stop, index) {
+      return '<label class="check"><input type="checkbox" data-stop="' + index + '" checked> ' + esc(stop.city) + (stop.country ? ", " + esc(stop.country) : "") + '</label>';
+    }).join("");
+    var items = (trip.items || []).map(function (item, index) {
+      return '<label class="check"><input type="checkbox" data-item="' + index + '" checked> <span class="kind">' + esc(kindLabel(item.kind)) + '</span> ' +
+        esc(item.title) + '<br><small>' + esc([item.date, item.time, item.flightNo, item.confirmation, item.address].filter(Boolean).join(" · ")) + '</small></label>';
+    }).join("");
+    var current = chosenTrip();
+    openSheet(
+      '<h2>Review</h2>' +
+      '<p class="muted">' + esc(trip.title || "Trip") + (trip.start ? " · " + esc(trip.start) + (trip.end ? " – " + esc(trip.end) : "") : "") +
+      (importDraft.source === "fallback" ? " Read straight from the text. Check every line." : " From the parser. Check every line.") + '</p>' +
+      '<div class="stack">' + (stops || '<p class="muted">No cities.</p>') + items + '</div>' +
+      '<div class="actions"><button type="button" class="primary" data-action="save-import" data-mode="new">New trip</button>' +
+      (current ? '<button type="button" class="ghost" data-action="save-import" data-mode="merge">Add to ' + esc(current.title || "this trip") + '</button>' : '') +
+      '</div>'
+    );
+  }
+  function saveImport(mode) {
+    var trip = importDraft && importDraft.trip;
+    if (!trip) return;
+    var sheet = document.getElementById("sheet");
+    var stops = (trip.stops || []).filter(function (stop, index) {
+      var box = sheet.querySelector('[data-stop="' + index + '"]');
+      return box && box.checked;
+    }).map(function (stop) {
+      var country = TravelGeo.matchCountry(stop.country);
+      return { id: uid(), city: stop.city, country: country ? country.iso : "", admin: "", lat: null, lon: null, arrive: stop.arrive || "", depart: stop.depart || "" };
+    });
+    var items = (trip.items || []).filter(function (item, index) {
+      var box = sheet.querySelector('[data-item="' + index + '"]');
+      return box && box.checked;
+    }).map(function (item) {
+      item.id = uid();
+      return item;
+    });
+    if (mode === "merge") {
+      var current = chosenTrip();
+      if (!current) mode = "new";
+      else {
+        current.stops = (current.stops || []).concat(stops);
+        current.items = (current.items || []).concat(items);
+        if (trip.start && (!current.start || trip.start < current.start)) current.start = trip.start;
+        if (trip.end && (!current.end || trip.end > current.end)) current.end = trip.end;
+        selectedTripId = current.id;
+      }
+    }
+    if (mode !== "merge") {
+      var created = { id: uid(), title: trip.title || "Imported trip", start: trip.start || "", end: trip.end || trip.start || "", stops: stops, items: items };
+      state.trips.push(created);
+      selectedTripId = created.id;
+    }
+    fitNext = true;
+    closeSheet();
+    applyOpen("itinerary", false);
+    refresh();
+    status("Imported. Places and the recap use this trip too.");
+    locateImportedStops();
+  }
+  function locateImportedStops() {
+    var trip = chosenTrip();
+    if (!trip) return;
+    (trip.stops || []).forEach(function (stop) {
+      if (stop.lat != null || !stop.city) return;
+      var country = TravelGeo.country(stop.country);
+      var query = [stop.city, country && country.name].filter(Boolean).join(", ");
+      var key = TravelGeo.norm(query);
+      if (state.geoCache[key]) { stop.lat = state.geoCache[key].lat; stop.lon = state.geoCache[key].lon; return; }
+      TravelGeo.search(query).then(function (hit) {
+        if (!hit) return;
+        state.geoCache[key] = { lat: hit.lat, lon: hit.lon, country: hit.country };
+        stop.lat = hit.lat;
+        stop.lon = hit.lon;
+        if (!stop.country && hit.country) stop.country = hit.country;
+        refresh();
+      });
+    });
   }
   function openItem(tripId, itemId) {
     var trip = findTrip(tripId);
@@ -1094,6 +1250,7 @@
       },
       center: [state.home.lon, state.home.lat],
       zoom: 1.7,
+      minZoom: 0,
       pitch: 0,
       projection: "globe",
       attributionControl: false,
@@ -1192,6 +1349,8 @@
       refresh();
       status("Pin saved for " + contact.name + ".");
     });
+    if (window.TravelSpace) window.travelSpace = TravelSpace.attach(map);
+    if (previewMode) window.__travelMap = map;
     map.on("error", function (event) {
       var message = event && event.error && event.error.message || "";
       if (/tile|sprite|glyph|image/i.test(message)) return;
@@ -1264,21 +1423,27 @@
       if (event.code === "Space" && view === "recap") {
         event.preventDefault();
         document.getElementById("recap-play").click();
-      } else if (view === "titles" && (event.code === "ArrowRight" || event.code === "ArrowLeft")) {
-        event.preventDefault();
-        stepTitle(event.code === "ArrowRight" ? 1 : -1);
       }
     });
-    document.getElementById("deck").addEventListener("scroll", function () {
-      if (view !== "titles") return;
-      var deck = document.getElementById("deck");
-      var index = Math.round(deck.scrollLeft / Math.max(1, deck.clientWidth));
-      var slideNode = deck.querySelectorAll(".slide")[index];
-      var id = slideNode && slideNode.dataset.section;
-      if (!id || id === titleFocus) return;
-      titleFocus = id;
-      updateDots();
-      if (view === "titles" && location.hash !== "#title/" + id) history.replaceState({ t: "titles", focus: id }, "", "#title/" + id);
+    document.getElementById("pdf-file").addEventListener("change", function () {
+      var input = this;
+      var file = input.files && input.files[0];
+      input.value = "";
+      if (!file) return;
+      setImportStatus("Reading the PDF…");
+      textFromPdf(file).then(function (text) {
+        var clean = String(text || "").replace(/\s+/g, " ").trim();
+        if (clean.length < 20) throw new Error("That PDF has no selectable text. Paste the message instead.");
+        var box = document.getElementById("import-text");
+        if (box) box.value = clean;
+        if (importDraft) importDraft.text = clean;
+        return parseMessage(clean);
+      }).then(function (json) {
+        importDraft = { text: importDraft.text, trip: json.trip, source: json.source };
+        openReview();
+      }, function (err) {
+        setImportStatus(err.message, true);
+      });
     });
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
@@ -1305,7 +1470,7 @@
     bootMap();
     ready = true;
     readHash(true);
-    if (!location.hash) history.replaceState({ t: "titles", focus: titleFocus }, "", "#title/" + titleFocus);
+    if (!location.hash) history.replaceState({ t: view }, "", "#" + view);
   }
 
   function boot() {
@@ -1324,6 +1489,7 @@
       kicker: "private",
       onReady: function (ctx) {
         var secret = ctx && ctx.secret || "";
+        keySecret = secret;
         if (!secret) {
           state = blank();
           start();

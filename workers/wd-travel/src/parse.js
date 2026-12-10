@@ -1,0 +1,130 @@
+const KINDS = ["flight", "stay", "activity", "reservation", "transport", "note"];
+
+export const SYSTEM = [
+  "You turn travel confirmations and messages into one JSON object. No markdown.",
+  "Return {title, start, end, stops, items}.",
+  "start and end are YYYY-MM-DD or empty.",
+  "stops is an array of {city, country, arrive, depart}. arrive and depart are YYYY-MM-DD or empty. country is a common English name.",
+  "items is an array of {kind, title, date, time, endDate, endTime, airline, flightNo, confirmation, address, link, note}.",
+  "kind is flight, stay, activity, reservation, transport, or note.",
+  "time and endTime are HH:MM in 24-hour form, or empty.",
+  "Put each flight, hotel, activity, reservation, train, and note in items. Put cities in stops.",
+  "Copy confirmation numbers, addresses, and links exactly when they appear. Do not invent them."
+].join(" ");
+
+function clip(value, max) {
+  return String(value || "").replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function day(value) {
+  const text = clip(value, 32);
+  const iso = text.match(/(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return iso[1] + "-" + iso[2] + "-" + iso[3];
+  return "";
+}
+
+function clock(value) {
+  const text = clip(value, 16);
+  const match = text.match(/(\d{1,2}):(\d{2})/);
+  if (!match) return "";
+  const hour = Math.min(23, Number(match[1]));
+  const minute = Math.min(59, Number(match[2]));
+  return String(hour).padStart(2, "0") + ":" + String(minute).padStart(2, "0");
+}
+
+export function normalizeTrip(raw) {
+  const source = raw && typeof raw === "object" ? raw : {};
+  const stops = (Array.isArray(source.stops) ? source.stops : []).slice(0, 12).map((stop) => ({
+    city: clip(stop.city || stop.name, 80),
+    country: clip(stop.country, 80),
+    arrive: day(stop.arrive || stop.start),
+    depart: day(stop.depart || stop.end)
+  })).filter((stop) => stop.city);
+  const items = (Array.isArray(source.items) ? source.items : []).slice(0, 40).map((item) => {
+    const kind = KINDS.includes(item.kind) ? item.kind : "note";
+    return {
+      kind,
+      title: clip(item.title || item.name, 140),
+      date: day(item.date),
+      time: clock(item.time),
+      endDate: day(item.endDate || item.end),
+      endTime: clock(item.endTime),
+      airline: clip(item.airline, 40),
+      flightNo: clip(item.flightNo || item.flight || item.number, 16),
+      confirmation: clip(item.confirmation || item.conf, 40),
+      address: clip(item.address, 180),
+      link: /^https?:\/\//i.test(String(item.link || "")) ? clip(item.link, 300) : "",
+      note: clip(item.note, 240)
+    };
+  }).filter((item) => item.title);
+  const dates = [day(source.start), day(source.end)].concat(stops.flatMap((stop) => [stop.arrive, stop.depart]), items.flatMap((item) => [item.date, item.endDate])).filter(Boolean).sort();
+  return {
+    title: clip(source.title, 80) || (stops[0] && stops[0].city) || "Trip",
+    start: dates[0] || "",
+    end: dates[dates.length - 1] || "",
+    stops,
+    items
+  };
+}
+
+const MONTHS = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
+
+function findDay(text) {
+  const iso = text.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (iso) return iso[1] + "-" + iso[2] + "-" + iso[3];
+  const named = text.match(/\b(\d{1,2})\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(20\d{2})\b/i);
+  if (named) return named[3] + "-" + MONTHS[named[2].slice(0, 3).toLowerCase()] + "-" + String(named[1]).padStart(2, "0");
+  const us = text.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(20\d{2})\b/i);
+  if (us) return us[3] + "-" + MONTHS[us[1].slice(0, 3).toLowerCase()] + "-" + String(us[2]).padStart(2, "0");
+  return "";
+}
+
+function findClock(text) {
+  const match = text.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i) || text.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (!match) return "";
+  if (match[3]) {
+    let hour = Number(match[1]) % 12;
+    if (/pm/i.test(match[3])) hour += 12;
+    return String(hour).padStart(2, "0") + ":" + String(match[2] || "00").padStart(2, "0");
+  }
+  return String(match[1]).padStart(2, "0") + ":" + match[2];
+}
+
+function confirmOf(line) {
+  return (line.match(/\b(?:conf(?:irmation)?|record locator|pnr)[:\s#-]*([A-Z0-9]{5,8})\b/i) || [])[1] || "";
+}
+
+export function fallbackParse(text) {
+  const lines = String(text || "").split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  const items = [];
+  const stops = [];
+  let last = null;
+  lines.forEach((line) => {
+    const flight = line.match(/\b([A-Z]{2})\s?(\d{2,4})\b/);
+    const confirm = confirmOf(line);
+    let made = null;
+    if (flight && /flight|air|depart|airline/i.test(line)) {
+      made = { kind: "flight", title: line.slice(0, 140), date: findDay(line), time: findClock(line), flightNo: flight[1] + flight[2], confirmation: confirm };
+    } else if (/hotel|check-?in|check-?out/i.test(line)) {
+      made = { kind: "stay", title: line.slice(0, 140), date: findDay(line), time: findClock(line), address: /hotel|rua|street|ave|road/i.test(line) ? line.slice(0, 180) : "", confirmation: confirm };
+    } else if (/train|tram|bus|ferry|transfer/i.test(line)) {
+      made = { kind: "transport", title: line.slice(0, 140), date: findDay(line), time: findClock(line), confirmation: confirm };
+    } else if (/reserv|dinner|table|tour|museum|walk/i.test(line)) {
+      made = { kind: /reserv|dinner|table/i.test(line) ? "reservation" : "activity", title: line.slice(0, 140), date: findDay(line), time: findClock(line), confirmation: confirm };
+    }
+    if (made) {
+      items.push(made);
+      last = made;
+    } else if (last) {
+      if (!last.date && findDay(line)) last.date = findDay(line);
+      else if (last.date && !last.endDate && findDay(line) && findDay(line) !== last.date) last.endDate = findDay(line);
+      if (!last.time && findClock(line)) last.time = findClock(line);
+      else if (last.time && !last.endTime && findClock(line) && findClock(line) !== last.time) last.endTime = findClock(line);
+      if (!last.confirmation && confirm) last.confirmation = confirm;
+    }
+    const to = line.match(/\bto\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)/);
+    if (to) stops.push({ city: to[1], arrive: findDay(line) || (last && last.date) || "" });
+  });
+  if (!items.length && !stops.length) return null;
+  return normalizeTrip({ title: (stops[0] && stops[0].city) || "Imported trip", stops, items });
+}
