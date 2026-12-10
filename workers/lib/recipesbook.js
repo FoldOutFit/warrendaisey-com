@@ -125,7 +125,7 @@ export function sanitizeRecipe(item, index) {
     amount: clip(entry && (entry.amount || entry.qty), 80)
   })).filter((entry) => entry.name);
   const steps = (Array.isArray(item.steps) ? item.steps : []).slice(0, 24).map(sanitizeStep).filter(Boolean);
-  if (!ingredients.length || !steps.length) return null;
+  if (!ingredients.length && !steps.length) return null;
   const minutes = Number(item.minutes);
   const servings = Number(item.servings);
   const createdAt = Number(item.createdAt);
@@ -136,6 +136,11 @@ export function sanitizeRecipe(item, index) {
     cuisine: clip(item.cuisine, 80),
     minutes: Number.isFinite(minutes) && minutes > 0 ? Math.min(600, Math.round(minutes)) : null,
     servings: Number.isFinite(servings) && servings > 0 ? Math.min(24, Math.round(servings)) : null,
+    minutesEstimated: item.minutesEstimated === true,
+    servingsEstimated: item.servingsEstimated === true,
+    partsNote: clip(item.partsNote, 240),
+    partsError: clip(item.partsError, 240),
+    partsFilled: item.partsFilled === "ingredients" || item.partsFilled === "steps" || item.partsFilled === "both" ? item.partsFilled : "",
     notes: clip(item.notes, 600),
     taste: clip(item.taste, 240),
     contents: clip(item.contents, 400),

@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { buildSlots, stillOpen } from "../wd-calendar/src/slots.js";
 import { eventBody } from "../wd-calendar/src/index.js";
 import { assignChapter, packBook, photoRecipe, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
-import { collectPhotoImages, combineReadings, modelNeedsAgreement, parseRecipeText, withAgreement } from "../wd-recipes/src/index.js";
+import { collectPhotoImages, combineReadings, finishRecipe, modelNeedsAgreement, parseRecipeText, withAgreement } from "../wd-recipes/src/index.js";
+import { completeLocally } from "../lib/recipeparts.js";
 import { assignFrames, parseVideoUrl, readJsonString, youtubeDescription } from "../wd-recipes/src/video.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
@@ -131,10 +132,13 @@ test("sanitizeBook stores a cookbook page and drops a bad photo", () => {
       { title: "No steps", ingredients: [{ name: "rice", amount: "1" }], steps: [] }
     ]
   });
-  assert.equal(book.recipes.length, 2);
+  assert.equal(book.recipes.length, 3);
   assert.equal(book.recipes[0].notes, "Tomorrow.");
   assert.equal(book.recipes[0].image.url, "https://example.com/soup.jpg");
   assert.equal(book.recipes[1].image, null);
+  assert.equal(book.recipes[2].title, "No steps");
+  assert.equal(book.recipes[2].steps.length, 0);
+  assert.equal(book.recipes[2].ingredients[0].name, "rice");
 });
 
 test("assignChapter files the food before the appliance", () => {
@@ -400,6 +404,66 @@ test("the vision model agreement is accepted once, then the photo is retried", a
   const result = await withAgreement(run, "@cf/meta/llama-3.2-11b-vision-instruct", { prompt: "Read this photo" });
   assert.deepEqual(calls, ["Read this photo", "agree", "Read this photo"]);
   assert.match(result.response, /Pancakes/);
+});
+
+test("a method with no ingredient list still grows one", () => {
+  const recipe = completeLocally({
+    title: "Lemon garlic linguine",
+    steps: ["Boil the linguine.", "Toss with lemon, garlic, and olive oil."]
+  });
+  const names = recipe.ingredients.map((item) => item.name.toLowerCase());
+  assert.ok(names.includes("linguine"));
+  assert.ok(names.includes("lemon"));
+  assert.ok(names.includes("garlic"));
+  assert.ok(names.includes("olive oil"));
+  assert.equal(recipe.ingredients.find((item) => item.name.toLowerCase() === "water").amount, "");
+  assert.match(recipe.ingredients.find((item) => item.name.toLowerCase() === "olive oil").amount, /estimated/);
+  assert.equal(recipe.steps.length, 2);
+  assert.equal(recipe.servingsEstimated, true);
+});
+
+test("ingredients with no method still grow steps", () => {
+  const recipe = completeLocally({
+    title: "Weeknight rice",
+    heat: "stovetop",
+    ingredients: [{ name: "rice", amount: "200 g" }, { name: "salt", amount: "" }],
+    steps: []
+  });
+  assert.ok(recipe.steps.length >= 3);
+  assert.equal(recipe.ingredients[0].amount, "200 g");
+  assert.match(recipe.ingredients[1].amount, /1 tsp \(estimated\)/);
+  assert.equal(recipe.partsFilled, "steps");
+});
+
+test("a complete recipe does not ask the model to rewrite it", async () => {
+  let calls = 0;
+  const env = { AI: { run: async () => { calls += 1; return { response: "{}" }; } } };
+  const recipe = await finishRecipe(env, {
+    title: "Soup",
+    ingredients: [{ name: "rice", amount: "150 g" }],
+    steps: ["Simmer."]
+  });
+  assert.equal(calls, 0);
+  assert.equal(recipe.ingredients[0].amount, "150 g");
+  assert.equal(recipe.steps[0], "Simmer.");
+});
+
+test("a missing ingredient list asks the model once and keeps the steps", async () => {
+  let calls = 0;
+  const env = {
+    AI: {
+      run: async () => {
+        calls += 1;
+        return { response: JSON.stringify({ ingredients: [{ name: "garlic", amount: "2 cloves", estimated: true }], steps: ["Ignore this."] }) };
+      }
+    }
+  };
+  const recipe = await finishRecipe(env, { title: "Garlic pasta", steps: ["Boil the pasta.", "Toss with garlic."] });
+  assert.equal(calls, 1);
+  assert.ok(recipe.ingredients.some((item) => /garlic/i.test(item.name)));
+  assert.match(recipe.ingredients.find((item) => /garlic/i.test(item.name)).amount, /estimated/);
+  assert.equal(recipe.steps[0], "Boil the pasta.");
+  assert.equal(recipe.partsError, "");
 });
 
 test("authorize accepts only the assistant key hash", () => {

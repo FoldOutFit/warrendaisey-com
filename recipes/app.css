@@ -190,7 +190,7 @@ html.standalone body { overscroll-behavior: none; }
   width: 100%;
   aspect-ratio: 16 / 9;
   object-fit: cover;
-  max-height: 32vh;
+  max-height: 32dvh;
   border-radius: 0.35rem;
   background: #efe4d4;
   box-shadow: inset 0 0 0 1px rgba(80, 50, 20, 0.12);
@@ -215,7 +215,7 @@ html.standalone body { overscroll-behavior: none; }
 .ings { list-style: none; margin: 0; padding: 0; }
 .ings li {
   display: grid;
-  grid-template-columns: 5.4rem minmax(0, 1fr);
+  grid-template-columns: minmax(4.8rem, 7.6rem) minmax(0, 1fr);
   gap: 0.55rem;
   padding: 0.32rem 0;
   border-bottom: 1px dotted rgba(90, 60, 30, 0.28);
@@ -224,6 +224,14 @@ html.standalone body { overscroll-behavior: none; }
   font-variant-numeric: tabular-nums;
   color: #7a5430;
   font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.section-gap { color: #8a6a45; font-family: var(--serif); font-style: italic; }
+.parts-note {
+  margin: 0.45rem 0 0;
+  color: #5c3d22;
+  font-family: var(--serif);
+  font-style: italic;
 }
 .method { margin: 0.2rem 0 0; padding-left: 1.35rem; }
 .method li { margin: 0.38rem 0; padding-left: 0.15rem; }
@@ -449,7 +457,7 @@ html.standalone body { overscroll-behavior: none; }
 }
 
 @media (max-height: 720px) {
-  .page img, .photo-ph { max-height: 26vh; }
+  .page img, .photo-ph { max-height: 26dvh; }
   .cover h1 { font-size: clamp(1.7rem, 6vw, 2.4rem); }
   .page textarea { min-height: 3.4rem; }
 }
@@ -573,7 +581,8 @@ html.standalone body { overscroll-behavior: none; }
 .search-modes { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
 .search-modes button { min-height: 2.2rem; padding: 0.15rem 0.7rem; border-radius: 999px; background: rgba(255, 250, 242, 0.94); color: #241c16; border: 1px solid rgba(90, 60, 30, 0.16); }
 .search-modes button[aria-pressed="true"] { background: #2a2118; color: #f6efe2; }
-.search-tools { display: flex; justify-content: flex-end; margin-top: 0.25rem; }
+.search-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.35rem 0.9rem; margin-top: 0.25rem; }
+.search-modes button:focus-visible { outline: 2px solid #c4a15a; outline-offset: 2px; }
 .search-panel {
   position: absolute;
   z-index: 7;
@@ -593,5 +602,32 @@ mark { background: rgba(231, 201, 138, 0.85); color: inherit; padding: 0 0.08em;
 .taste-line { margin: 0.35rem 0; color: #5c3d22; font-family: var(--serif); font-style: italic; }
 .tag-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.35rem 0 0.6rem; }
 .tag-row i { font-style: normal; font-size: 0.78rem; letter-spacing: 0.04em; border: 1px solid rgba(90, 60, 30, 0.2); border-radius: 999px; padding: 0.15rem 0.5rem; color: #7a5430; }
-.book.is-open .page-links { padding-top: 8.8rem; }
-.book.is-open .page:not(.has-links) .page-body { padding-top: 8.6rem; }
+.book.is-open {
+  display: flex;
+  flex-direction: column;
+}
+.book.is-open .spread {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+}
+.book.is-open .book-find {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  margin: 3.35rem 0.45rem 0.35rem;
+  flex: none;
+}
+.book.is-open .search-panel {
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
+  bottom: auto;
+  max-height: 11.5rem;
+  flex: none;
+  margin: 0 0.45rem 0.35rem;
+}
+.book.is-open .page-links { padding-top: 0.85rem; }
+.book.is-open .page:not(.has-links) .page-body { padding-top: 0.85rem; }

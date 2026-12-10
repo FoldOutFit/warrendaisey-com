@@ -1,6 +1,7 @@
 import { guard, json } from "../../lib/http.js";
-import { asRecipes, extractJson } from "../../lib/jsontext.js";
+import { asRecipeDrafts, extractJson } from "../../lib/jsontext.js";
 import { packBook, photoRecipe, unpackBook } from "../../lib/recipesbook.js";
+import { applyModelFill, completeLocally, normalizeDraft, sectionGaps } from "../../lib/recipeparts.js";
 import { assignFrames, fetchVideo } from "./video.js";
 import { complete as completeTrip } from "./travel.js";
 
@@ -11,6 +12,7 @@ const hits = [];
 const photoHits = [];
 const videoHits = [];
 const summarizeHits = [];
+const completeHits = [];
 const travelHits = [];
 const scanHits = [];
 
@@ -37,6 +39,7 @@ function systemPrompt(mode, heat) {
     "Each recipe has title, summary, cuisine, minutes, servings, tastes (array of short words), image_query, ingredients, steps, notes, heat.",
     "ingredients is an array of {name, amount, from_list}. amount is an exact quantity such as \"200 g\" or \"2 tbsp\", never \"to taste\" or \"some\" for a listed ingredient.",
     "steps is an array of short imperative sentences.",
+    "Every recipe must include both ingredients and steps. If the note is only a method, infer the ingredients. If it is only ingredients, write the steps. When you estimate an amount, servings, or time, say that it is estimated.",
     "notes is one short cook's note, or an empty string.",
     "Cook every recipe with a " + appliance + ". Every step must use that appliance. Do not switch to a different one.",
     "Set heat to \"" + appliance + "\" on each recipe."
@@ -64,7 +67,12 @@ async function complete(env, mode, text, heat) {
         temperature: 0.4
       });
       const reply = result.response || result.result || result.text || "";
-      const recipes = asRecipes(extractJson(reply));
+      const drafts = asRecipeDrafts(extractJson(reply));
+      const recipes = [];
+      for (const draft of drafts) {
+        const finished = await finishRecipe(env, draft);
+        if (!sectionGaps(finished).ingredients && !sectionGaps(finished).steps) recipes.push(finished);
+      }
       if (recipes.length) return recipes;
       last = "The model returned no usable recipes.";
     } catch (err) {
@@ -353,6 +361,86 @@ export function parseRecipeText(text) {
   return { title, ingredients, steps };
 }
 
+const FILL_PROMPT = [
+  "You complete a home recipe that is missing ingredients or steps. JSON only, no markdown.",
+  "Return {servings, minutes, ingredients:[{name, amount, estimated}], steps:[]}.",
+  "Keep every ingredient and step that is already present. Do not drop or rewrite those.",
+  "If ingredients are missing, list every ingredient the steps mention or imply. Use an empty amount when you cannot estimate a quantity. Set estimated true only on amounts you estimated.",
+  "If steps are missing, write short imperative steps that use every ingredient.",
+  "If servings or minutes are missing, give a reasonable home-cooking estimate."
+].join(" ");
+
+function readFill(value) {
+  const parsed = extractJson(typeof value === "string" ? value : aiText(value));
+  const item = parsed && parsed.recipe && typeof parsed.recipe === "object" ? parsed.recipe : parsed;
+  return item && typeof item === "object" ? item : {};
+}
+
+async function askMissing(env, recipe) {
+  let last = "The missing section didn’t come back.";
+  const body = JSON.stringify({
+    title: recipe.title,
+    notes: recipe.notes,
+    heat: recipe.heat,
+    servings: recipe.servings,
+    minutes: recipe.minutes,
+    ingredients: recipe.ingredients,
+    steps: recipe.steps
+  });
+  for (const model of TEXT_MODELS) {
+    try {
+      const result = await env.AI.run(model, {
+        messages: [
+          { role: "system", content: FILL_PROMPT },
+          { role: "user", content: body }
+        ],
+        max_tokens: 900,
+        temperature: 0.2
+      });
+      return readFill(result);
+    } catch (err) {
+      last = err.message || last;
+    }
+  }
+  throw new Error(last);
+}
+
+/* After a model reply: if either list is empty, ask once more, then fall back
+   to pulling ingredient words out of the steps or writing steps from the list. */
+export async function finishRecipe(env, recipe, options) {
+  const original = normalizeDraft(recipe);
+  const rewrite = options && (options.rewrite === "ingredients" || options.rewrite === "steps" || options.rewrite === "both")
+    ? options.rewrite
+    : "";
+  const draft = normalizeDraft(original);
+  if (rewrite === "ingredients" || rewrite === "both") draft.ingredients = [];
+  if (rewrite === "steps" || rewrite === "both") draft.steps = [];
+  const gaps = sectionGaps(draft);
+  if (!gaps.ingredients && !gaps.steps) return completeLocally(draft);
+  if (env && env.AI && (draft.title || !gaps.ingredients || !gaps.steps)) {
+    try {
+      const fill = await askMissing(env, draft);
+      const merged = applyModelFill(draft, fill);
+      if (!sectionGaps(merged).ingredients && !sectionGaps(merged).steps) {
+        merged.partsError = "";
+        return merged;
+      }
+    } catch (err) {
+      const local = completeLocally(original);
+      if (!sectionGaps(local).ingredients && !sectionGaps(local).steps) {
+        local.partsNote = "";
+        local.partsError = "The recipe reader didn’t finish that section. A basic version is filled in. Try again.";
+        return local;
+      }
+    }
+  }
+  const local = completeLocally(original);
+  if (sectionGaps(local).ingredients || sectionGaps(local).steps) {
+    local.partsError = local.partsError || "There wasn’t enough written down to fill in the missing section.";
+  }
+  return local;
+}
+
 async function structureRecipe(env, kind, text, merge) {
   let last = "The photo model returned no usable recipe.";
   for (const model of STRUCT_MODELS) {
@@ -366,14 +454,16 @@ async function structureRecipe(env, kind, text, merge) {
         temperature: 0.2,
         response_format: { type: "json_schema", json_schema: RECIPE_SCHEMA }
       });
-      const parsed = photoRecipe({ ...extractJson(aiText(result)), kind });
+      const finished = await finishRecipe(env, { ...extractJson(aiText(result)), kind });
+      const parsed = photoRecipe({ ...finished, kind });
       if (parsed) return parsed;
     } catch (err) {
       last = err.message || last;
     }
   }
   const plain = parseRecipeText(text);
-  const parsed = photoRecipe({ ...plain, kind });
+  const finished = await finishRecipe(env, { ...plain, kind });
+  const parsed = photoRecipe({ ...finished, kind });
   if (parsed) return parsed;
   throw new Error(last);
 }
@@ -599,15 +689,19 @@ export default {
         }
         if (!recipe) {
           const plain = parseRecipeText(clip.text);
-          const fallback = photoRecipe({
-            kind: "card",
-            title: plain.title || clip.title,
-            ingredients: plain.ingredients,
-            steps: plain.steps,
-            notes: ""
-          });
-          recipe = fallback && fallback.recipe;
-          if (recipe) clip.limits.push("The steps were read straight from the caption. Check every line before you save.");
+          const hasList = (plain.ingredients && plain.ingredients.length) || (plain.steps && plain.steps.length);
+          if (hasList) {
+            const finished = await finishRecipe(env, {
+              kind: "card",
+              title: plain.title || clip.title,
+              ingredients: plain.ingredients,
+              steps: plain.steps,
+              notes: ""
+            });
+            const fallback = photoRecipe({ ...finished, kind: "card" });
+            recipe = fallback && fallback.recipe;
+            if (recipe) clip.limits.push("The steps were read straight from the caption. Check every line before you save.");
+          }
         }
         if (!recipe) {
           return json({
@@ -656,6 +750,36 @@ export default {
         return json({ ok: true, summaries }, 200, origin);
       } catch (err) {
         return json({ error: err.message || "Couldn’t write the taste notes." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/complete" && request.method === "POST") {
+      const input = await request.json().catch(() => null);
+      const items = input && Array.isArray(input.recipes) ? input.recipes.slice(0, 6) : [];
+      if (!items.length) return json({ error: "Send at least one recipe to fill in." }, 400, origin);
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      if (limited(completeHits, 30)) return json({ error: "Fill-in limit for this hour. Try again later." }, 429, origin);
+      try {
+        const recipes = [];
+        for (const item of items) {
+          const rewrite = item && (item.partsFilled === "ingredients" || item.partsFilled === "steps" || item.partsFilled === "both")
+            ? item.partsFilled
+            : "";
+          const finished = await finishRecipe(env, item, rewrite ? { rewrite } : {});
+          const gaps = sectionGaps(finished);
+          if (gaps.ingredients || gaps.steps) {
+            recipes.push({
+              id: finished.id,
+              partsError: finished.partsError || "There wasn’t enough written down to fill in the missing section."
+            });
+          } else {
+            recipes.push(finished);
+          }
+        }
+        const ready = recipes.filter((item) => !item.partsError || item.ingredients);
+        if (!ready.length) return json({ error: recipes[0] && recipes[0].partsError || "Couldn’t fill in the missing section." }, 502, origin);
+        return json({ ok: true, recipes }, 200, origin);
+      } catch (err) {
+        return json({ error: err.message || "Couldn’t fill in the missing section." }, 502, origin);
       }
     }
     if (url.pathname === "/api/travel/health" && request.method === "GET") {
