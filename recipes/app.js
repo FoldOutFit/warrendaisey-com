@@ -64,6 +64,9 @@
   var swallowClick = false;
   var toastTimer = 0;
   var edit = null;
+  var VID_MAX_BYTES = 150 * 1024 * 1024;
+  var VID_MAX_SECONDS = 240;
+  var vid = { busy: false, label: "", pct: 0, msg: "", bad: false, run: 0 };
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -442,6 +445,9 @@
       '<div class="video-row"><input id="video-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off"' + (videoBusy ? " disabled" : "") + ">" +
       '<button type="button" class="btn" id="video-go"' + (videoBusy ? " disabled" : "") + ">Read link</button></div>" +
       videoStatusHtml() + "</div>" +
+      '<div class="stack"><span>From a video file</span><p class="photo-hint">Up to 4 minutes and 150 MB. It listens, writes the recipe, and keeps a screen grab for each step. The video itself is not saved.</p>' +
+      '<div class="photo-read"><label class="ink-link file-label' + (vid.busy ? " is-off" : "") + '">Choose a video<input type="file" id="vid-file" accept="video/*"' + (vid.busy ? " disabled" : "") + "></label></div>" +
+      vidStatusHtml() + "</div>" +
       preview +
       '<label class="stack"><span>Ingredients</span>' + ingredients +
       '<button type="button" class="ink-link" id="add-ing">Add an ingredient</button></label>' +
@@ -451,6 +457,14 @@
       '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit" id="save-page">' + (photoDraft ? "Add page" : "Save this page") + "</button></div>" +
       '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
       '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
+  }
+  function vidStatusHtml() {
+    if (!vid.busy && !vid.msg) return '<div class="photo-status" id="vid-status" role="status" aria-live="polite" hidden></div>';
+    return '<div class="photo-status vid-status' + (vid.bad ? " bad" : "") + (vid.busy ? " busy" : "") + '" id="vid-status" role="status" aria-live="polite">' +
+      (vid.busy ? '<span class="spinner" aria-hidden="true"></span>' : "") +
+      '<span id="vid-status-text">' + esc(vid.busy ? vid.label : vid.msg) + "</span>" +
+      (vid.busy ? '<span class="vid-bar" aria-hidden="true"><i id="vid-bar-fill" style="width:' + Math.round(vid.pct) + '%"></i></span><span class="photo-actions"><button type="button" class="ink-link" id="vid-cancel">Cancel</button></span>' : "") +
+      "</div>";
   }
   function videoStatusHtml() {
     if (!videoBusy && !videoMsg) return '<div class="photo-status" id="video-status" role="status" aria-live="polite" hidden></div>';
@@ -746,6 +760,16 @@
       if (readGo) readGo.addEventListener("click", function () { readShots(); });
       var videoGo = document.getElementById("video-go");
       if (videoGo) videoGo.addEventListener("click", function () { readVideo(); });
+      var vidFile = document.getElementById("vid-file");
+      if (vidFile) vidFile.addEventListener("change", function () {
+        var picked = vidFile.files && vidFile.files[0];
+        vidFile.value = "";
+        if (picked) readVideoFile(picked);
+      });
+      var vidCancel = document.getElementById("vid-cancel");
+      if (vidCancel) vidCancel.addEventListener("click", function () {
+        vid.run++; vid.busy = false; vid.bad = false; vid.msg = "Stopped. Nothing was saved."; render();
+      });
     }
     var findForm = document.getElementById("book-find");
     if (findForm) findForm.addEventListener("submit", function (event) { event.preventDefault(); });
@@ -1713,6 +1737,350 @@
       };
       img.onerror = function () { resolve(url); };
       img.src = url;
+    });
+  }
+
+  /* ---- Video file: audio -> transcript -> recipe, plus a screen grab for each step ---- */
+  function paintVid() {
+    var box = document.getElementById("vid-status");
+    if (!box) return;
+    var text = document.getElementById("vid-status-text");
+    var fill = document.getElementById("vid-bar-fill");
+    if (text) text.textContent = vid.busy ? vid.label : vid.msg;
+    if (fill) fill.style.width = Math.round(vid.pct) + "%";
+  }
+  function vidStage(run, label, pct) {
+    if (run !== vid.run) throw new Error("stopped");
+    vid.label = label;
+    vid.pct = pct;
+    paintVid();
+  }
+  function vidFail(run, message) {
+    if (run !== vid.run) return;
+    vid.busy = false;
+    vid.bad = true;
+    vid.msg = message;
+    render();
+    var box = document.getElementById("vid-status");
+    if (box && box.scrollIntoView) { try { box.scrollIntoView({ block: "nearest" }); } catch (e) {} }
+  }
+  function loadVideoEl(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var el = document.createElement("video");
+      el.muted = true;
+      el.defaultMuted = true;
+      el.playsInline = true;
+      el.setAttribute("playsinline", "");
+      el.preload = "auto";
+      var timer = setTimeout(function () { URL.revokeObjectURL(url); reject(new Error("decode")); }, 30000);
+      el.onloadedmetadata = function () {
+        clearTimeout(timer);
+        if (!isFinite(el.duration) || !el.videoWidth) { URL.revokeObjectURL(url); reject(new Error("decode")); return; }
+        resolve({ el: el, url: url });
+      };
+      el.onerror = function () { clearTimeout(timer); URL.revokeObjectURL(url); reject(new Error("decode")); };
+      el.src = url;
+      el.load();
+    });
+  }
+  function seekTo(el, t) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var finish = function (ok) {
+        if (done) return;
+        done = true;
+        el.removeEventListener("seeked", onSeeked);
+        clearTimeout(timer);
+        resolve(ok);
+      };
+      var onSeeked = function () { finish(true); };
+      var timer = setTimeout(function () { finish(false); }, 8000);
+      el.addEventListener("seeked", onSeeked);
+      try { el.currentTime = Math.max(0, Math.min(el.duration - 0.05, t)); } catch (e) { finish(false); }
+    });
+  }
+  /* Sharpness (variance of a Laplacian) and exposure on a small grey copy of the frame. */
+  function frameScore(canvasEl) {
+    var w = 192;
+    var h = Math.max(1, Math.round(canvasEl.height * w / canvasEl.width));
+    var small = document.createElement("canvas");
+    small.width = w; small.height = h;
+    var c = small.getContext("2d");
+    c.drawImage(canvasEl, 0, 0, w, h);
+    var data = c.getImageData(0, 0, w, h).data;
+    var grey = new Float32Array(w * h);
+    var sum = 0;
+    for (var i = 0; i < w * h; i++) {
+      grey[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+      sum += grey[i];
+    }
+    var mean = sum / (w * h);
+    var acc = 0, accSq = 0, n = 0;
+    for (var y = 1; y < h - 1; y++) {
+      for (var x = 1; x < w - 1; x++) {
+        var k = y * w + x;
+        var lap = 4 * grey[k] - grey[k - 1] - grey[k + 1] - grey[k - w] - grey[k + w];
+        acc += lap; accSq += lap * lap; n++;
+      }
+    }
+    var variance = n ? accSq / n - (acc / n) * (acc / n) : 0;
+    var exposure = mean < 35 || mean > 225 ? 0.25 : (mean < 60 || mean > 205 ? 0.7 : 1);
+    return variance * exposure;
+  }
+  function grabFrame(el, t, width, quality) {
+    return seekTo(el, t).then(function () {
+      if (!el.videoWidth || el.readyState < 2) return null;
+      var scale = Math.min(1, width / el.videoWidth);
+      var canvasEl = document.createElement("canvas");
+      canvasEl.width = Math.max(2, Math.round(el.videoWidth * scale));
+      canvasEl.height = Math.max(2, Math.round(el.videoHeight * scale));
+      var ctx = canvasEl.getContext("2d");
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
+      try { ctx.drawImage(el, 0, 0, canvasEl.width, canvasEl.height); } catch (e) { return null; }
+      var score = frameScore(canvasEl);
+      var url = canvasEl.toDataURL("image/jpeg", quality || 0.7);
+      for (var q = (quality || 0.7) - 0.1; url.length > 120000 && q > 0.3; q -= 0.1) url = canvasEl.toDataURL("image/jpeg", q);
+      return { url: url, score: score, t: t };
+    });
+  }
+  function bestFrame(el, times, width, quality) {
+    var best = null;
+    var chain = Promise.resolve();
+    times.forEach(function (t) {
+      chain = chain.then(function () {
+        return grabFrame(el, t, width, quality).then(function (got) { if (got && (!best || got.score > best.score)) best = got; });
+      });
+    });
+    return chain.then(function () { return best; });
+  }
+  function wavBlob(samples) {
+    var buffer = new ArrayBuffer(44 + samples.length * 2);
+    var view = new DataView(buffer);
+    var text = function (at, str) { for (var i = 0; i < str.length; i++) view.setUint8(at + i, str.charCodeAt(i)); };
+    text(0, "RIFF"); view.setUint32(4, 36 + samples.length * 2, true); text(8, "WAVE"); text(12, "fmt ");
+    view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+    view.setUint32(24, 16000, true); view.setUint32(28, 32000, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+    text(36, "data"); view.setUint32(40, samples.length * 2, true);
+    for (var i = 0; i < samples.length; i++) {
+      var v = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(44 + i * 2, v < 0 ? v * 32768 : v * 32767, true);
+    }
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+  function blobDataUrl(blob) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function () { resolve(String(reader.result)); };
+      reader.onerror = function () { reject(new Error("read")); };
+      reader.readAsDataURL(blob);
+    });
+  }
+  /* 16 kHz mono samples from the video's own audio track, or null if it has none this browser can read. */
+  function extractAudio(file) {
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    var Off = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Ctx || !Off) return Promise.resolve(null);
+    return file.arrayBuffer().then(function (bytes) {
+      var ctx = new Ctx();
+      return new Promise(function (resolve, reject) { ctx.decodeAudioData(bytes, resolve, reject); }).then(function (decoded) {
+        try { ctx.close(); } catch (e) {}
+        var length = Math.max(1, Math.ceil(decoded.duration * 16000));
+        var off = new Off(1, length, 16000);
+        var src = off.createBufferSource();
+        src.buffer = decoded;
+        src.connect(off.destination);
+        src.start(0);
+        var rendered = off.startRendering();
+        return Promise.resolve(rendered).then(function (out) { return out.getChannelData(0); });
+      });
+    }).catch(function () { return null; });
+  }
+  function rms(samples) {
+    if (!samples || !samples.length) return 0;
+    var step = Math.max(1, Math.floor(samples.length / 40000));
+    var acc = 0, n = 0;
+    for (var i = 0; i < samples.length; i += step) { acc += samples[i] * samples[i]; n++; }
+    return Math.sqrt(acc / Math.max(1, n));
+  }
+  var STOCK_SPEECH = /^(?:thank you\.?|thanks for watching\.?|you|bye\.?|\.+)$/i;
+  function transcribeSamples(run, samples) {
+    var chunk = 16000 * 60;
+    var total = Math.ceil(samples.length / chunk);
+    var all = [];
+    var chain = Promise.resolve();
+    for (var c = 0; c < total; c++) {
+      (function (index) {
+        chain = chain.then(function () {
+          vidStage(run, total > 1 ? "Transcribing the audio (" + (index + 1) + " of " + total + ")…" : "Transcribing the audio…", 30 + 30 * index / total);
+          var piece = samples.subarray(index * chunk, Math.min(samples.length, (index + 1) * chunk));
+          if (rms(piece) < 0.002) return null;
+          return blobDataUrl(wavBlob(piece)).then(function (dataUrl) {
+            return withTimeout(WdApi.request("recipes", "/api/transcribe", { method: "POST", body: { audio: dataUrl } }), 120000);
+          }).then(function (res) {
+            if (run !== vid.run) throw new Error("stopped");
+            if (!res.ok || !res.json) {
+              var err = new Error((res.json && res.json.error) || "transcribe");
+              err.missing = res.status === 404 || res.status === 503;
+              throw err;
+            }
+            (res.json.segments || []).forEach(function (seg) {
+              var text = String(seg.text || "").trim();
+              if (!text || STOCK_SPEECH.test(text)) return;
+              all.push({ start: index * 60 + (Number(seg.start) || 0), end: index * 60 + (Number(seg.end) || 0), text: text });
+            });
+          });
+        });
+      })(c);
+    }
+    return chain.then(function () { return all; });
+  }
+  var STOPWORDS = " the a an and or of to in on with for is are be it this that then until your you we i they them as at by from into over up out its it's more some any add put take just will can about so but if when have has had do does not no their there here our all each one two very".split(" ");
+  function stepWords(text) {
+    return String(text || "").toLowerCase().replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(function (w) { return w.length > 2 && STOPWORDS.indexOf(w) === -1; });
+  }
+  /* Pick a moment for each step: the spoken line that shares the most words with it, never earlier than the last one. */
+  function stepTimes(steps, segments, duration) {
+    var n = steps.length;
+    var segWords = segments.map(function (seg) { return stepWords(seg.text); });
+    var times = [];
+    var floor = 0;
+    steps.forEach(function (text, i) {
+      var words = stepWords(text);
+      var best = -1, bestScore = 0;
+      for (var k = floor; k < segments.length; k++) {
+        var score = 0;
+        words.forEach(function (w) { if (segWords[k].indexOf(w) !== -1) score++; });
+        if (score > bestScore) { bestScore = score; best = k; }
+      }
+      var t;
+      if (best >= 0) { floor = best; t = (segments[best].start + segments[best].end) / 2; }
+      else t = duration * (i + 0.5) / n;
+      var prev = times.length ? times[times.length - 1] : -1;
+      if (t <= prev + 0.8) t = prev + 1.2;
+      times.push(Math.min(duration - 0.4, Math.max(0.3, t)));
+    });
+    return times;
+  }
+  function spreadTimes(count, duration) {
+    var out = [];
+    for (var i = 0; i < count; i++) out.push(Math.min(duration - 0.4, Math.max(0.3, duration * (i + 0.5) / count)));
+    return out;
+  }
+  function readVideoFile(file) {
+    if (vid.busy) return;
+    var isVideo = /^video\//i.test(file.type || "") || /\.(mp4|mov|m4v|webm|3gp|mkv)$/i.test(file.name || "");
+    if (!isVideo) { vid.busy = false; vid.bad = true; vid.msg = "That isn’t a video file."; render(); return; }
+    if (file.size > VID_MAX_BYTES) {
+      vid.busy = false; vid.bad = true;
+      vid.msg = "That video is " + Math.round(file.size / 1048576) + " MB. The limit is 150 MB. Trim it, or record it at a lower quality, and try again.";
+      render();
+      return;
+    }
+    readForm();
+    var run = ++vid.run;
+    vid.busy = true; vid.bad = false; vid.msg = ""; vid.label = "Reading the video…"; vid.pct = 3;
+    render();
+    var cleanup = function () {};
+    var segments = [];
+    var noSpeech = false;
+    var info = null;
+    loadVideoEl(file).then(function (loaded) {
+      info = loaded;
+      cleanup = function () { URL.revokeObjectURL(loaded.url); };
+      var duration = loaded.el.duration;
+      if (duration > VID_MAX_SECONDS) {
+        var err = new Error("long");
+        err.minutes = (duration / 60).toFixed(1);
+        throw err;
+      }
+      vidStage(run, "Pulling out the audio…", 12);
+      return extractAudio(file);
+    }).then(function (samples) {
+      if (preview()) return [{ start: 4, end: 9, text: "Peel the fruit." }, { start: 40, end: 46, text: "Tie it with twine." }, { start: 90, end: 96, text: "Hang it to dry." }];
+      if (!samples || rms(samples) < 0.004) { noSpeech = true; return null; }
+      return transcribeSamples(run, samples);
+    }).then(function (found) {
+      if (found) segments = found;
+      var words = segments.map(function (seg) { return seg.text; }).join(" ").split(/\s+/).filter(Boolean).length;
+      if (words < 25 && !preview()) noSpeech = true;
+      if (preview()) return { recipe: { title: "Preview video recipe", heat: "stovetop", ingredients: [{ name: "persimmon", amount: "" }], steps: ["Peel the fruit.", "Tie it with twine.", "Hang it to dry."] }, guess: false };
+      if (noSpeech) return visionRecipe(run, info.el, info.el.duration);
+      vidStage(run, "Writing the recipe…", 62);
+      var text = segments.map(function (seg) { return seg.text; }).join(" ");
+      return withTimeout(WdApi.request("recipes", "/api/spoken-recipe", { method: "POST", body: { text: text } }), 90000).then(function (res) {
+        if (run !== vid.run) throw new Error("stopped");
+        if (res.ok && res.json && res.json.recipe) return { recipe: res.json.recipe, guess: false };
+        noSpeech = true;
+        return visionRecipe(run, info.el, info.el.duration);
+      }, function () { throw new Error("worker"); });
+    }).then(function (made) {
+      var recipe = made.recipe;
+      var duration = info.el.duration;
+      var stepTexts = (recipe.steps || []).map(stepPlain).filter(Boolean);
+      var times = (noSpeech || !segments.length) ? spreadTimes(stepTexts.length, duration) : stepTimes(stepTexts, segments, duration);
+      var frames = [];
+      var chain = Promise.resolve();
+      times.forEach(function (t, i) {
+        chain = chain.then(function () {
+          vidStage(run, "Grabbing a frame for step " + (i + 1) + " of " + times.length + "…", 70 + 20 * i / Math.max(1, times.length));
+          return bestFrame(info.el, [t, t + 0.7], 640, 0.7).then(function (got) { frames.push(got); });
+        });
+      });
+      return chain.then(function () {
+        vidStage(run, "Choosing the cover photo…", 92);
+        var coverTimes = [];
+        for (var i = 0; i < 8; i++) coverTimes.push(duration * (0.55 + 0.42 * i / 7));
+        return bestFrame(info.el, coverTimes, 1280, 0.8);
+      }).then(function (cover) {
+        return { recipe: recipe, frames: frames, stepTexts: stepTexts, cover: cover, guess: made.guess || noSpeech, noSpeech: noSpeech };
+      });
+    }).then(function (done) {
+      cleanup();
+      if (run !== vid.run) return;
+      var recipe = Object.assign({}, done.recipe);
+      recipe.steps = done.stepTexts.map(function (text, i) {
+        var frame = done.frames[i];
+        return frame ? { text: text, image: { source: "video", url: frame.url, credit: "", license: "", page: "" } } : text;
+      });
+      recipe.image = done.cover ? { source: "video", url: done.cover.url, credit: "", license: "", page: "" } : null;
+      vid.busy = false; vid.bad = false; vid.pct = 100;
+      vid.msg = done.noSpeech ? "No speech to read, so this recipe is a guess from what the camera shows. Check every line." : "";
+      var limits = done.noSpeech ? [vid.msg] : [];
+      vid.msg = "";
+      applyVideoDraft({ platform: "file", limits: limits, source: { author: "", url: "", thumbnail: "" }, recipe: recipe });
+    }).catch(function (err) {
+      cleanup();
+      if (run !== vid.run) return;
+      if (err && err.message === "stopped") return;
+      if (err && err.message === "long") return vidFail(run, "That video is " + err.minutes + " minutes long. The limit is 4 minutes. Trim it and try again.");
+      if (err && err.message === "decode") return vidFail(run, "This browser can’t play that video. On an iPhone, pick it from Photos. Otherwise try an MP4 or WebM.");
+      if (err && err.missing) return vidFail(run, "Video files need the recipe worker update. Deploy wd-recipes, then try again.");
+      if (err && err.message === "timeout") return vidFail(run, "That took too long. Try a shorter video.");
+      vidFail(run, (err && err.message && err.message !== "worker" ? err.message + " " : "") + "Couldn’t read that video. Check your connection and try again.");
+    });
+  }
+  /* No usable speech: look at a few frames and let the photo reader guess the dish. */
+  function visionRecipe(run, el, duration) {
+    var count = Math.min(6, Math.max(2, Math.round(duration / 8)));
+    var times = spreadTimes(count, duration);
+    var urls = [];
+    var chain = Promise.resolve();
+    times.forEach(function (t, i) {
+      chain = chain.then(function () {
+        vidStage(run, "Looking at the video (" + (i + 1) + " of " + count + ")…", 30 + 25 * i / count);
+        return grabFrame(el, t, 640, 0.65).then(function (got) { if (got) urls.push(got.url); });
+      });
+    });
+    return chain.then(function () {
+      if (!urls.length) throw new Error("decode");
+      vidStage(run, "Writing the recipe…", 60);
+      return askPhoto(run, urls.length === 1 ? { image: urls[0] } : { images: urls }, 150000);
+    }).then(function (res) {
+      if (run !== vid.run) throw new Error("stopped");
+      if (res.ok && res.json && res.json.recipe) return { recipe: res.json.recipe, guess: true };
+      throw new Error((res.json && res.json.error) || "worker");
     });
   }
 

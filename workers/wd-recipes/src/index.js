@@ -16,6 +16,8 @@ const completeHits = [];
 const travelHits = [];
 const scanHits = [];
 const recipePhotoHits = [];
+const transcribeHits = [];
+const spokenHits = [];
 
 function limited(list, max) {
   const log = list || hits;
@@ -314,6 +316,11 @@ function structurePrompt(kind, merge) {
   if (merge) {
     return "These notes are consecutive pages of one recipe, in page order. A written page is the recipe itself. A dish photo only helps name the dish. " +
       "Combine them into one recipe. Keep ingredients and steps in the order they first appear. Do not repeat an ingredient or a step that is already included. " + shape;
+  }
+  if (kind === "spoken") {
+    return "This is the speech transcript of a cooking video. Turn it into one home recipe as JSON. List every ingredient the cook names or uses, with the amount only if it is said (otherwise an empty amount). " +
+      "Write the steps in the order the cook does them, as short sentences without numbers, and keep the cook's own wording where you can. Do not invent ingredients or steps that are not said or clearly shown. " +
+      "Leave summary and notes as empty strings unless the cook gives a tip. " + shape;
   }
   if (kind === "card") {
     return "You copy a written recipe into JSON. Keep the title, the ingredients and amounts, and the steps exactly as written. " +
@@ -824,6 +831,38 @@ export default {
         return json({ ok: true, source: parsed.source, trip: parsed.trip, text: joined.slice(0, 4000) }, 200, origin);
       } catch (err) {
         return json({ error: err.message || "Couldn’t read those images." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/transcribe" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const input = await request.json().catch(() => null);
+      const audio = input && typeof input.audio === "string" ? input.audio.replace(/^data:[^,]*,/, "").trim() : "";
+      if (!audio || audio.length < 400) return json({ error: "Send a short audio clip." }, 400, origin);
+      if (audio.length > 4500000) return json({ error: "That audio clip is too long. Send up to 90 seconds at a time." }, 413, origin);
+      if (limited(transcribeHits, 90)) return json({ error: "Transcription limit for this hour. Try again later." }, 429, origin);
+      try {
+        const result = await env.AI.run("@cf/openai/whisper-large-v3-turbo", { audio, task: "transcribe" });
+        const segments = (Array.isArray(result && result.segments) ? result.segments : []).map((seg) => ({
+          start: Math.max(0, Number(seg && seg.start) || 0),
+          end: Math.max(0, Number(seg && seg.end) || 0),
+          text: clipField(seg && seg.text, 400)
+        })).filter((seg) => seg.text).slice(0, 400);
+        return json({ text: clipField(result && result.text, 6000), segments, language: clipField(result && result.transcription_info && result.transcription_info.language, 12) }, 200, origin);
+      } catch (err) {
+        return json({ error: err.message || "Couldn’t transcribe that audio." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/spoken-recipe" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const input = await request.json().catch(() => null);
+      const text = input && typeof input.text === "string" ? input.text.replace(/\s+/g, " ").trim() : "";
+      if (text.length < 40) return json({ error: "There wasn’t enough speech to write a recipe from." }, 422, origin);
+      if (limited(spokenHits, 20)) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
+      try {
+        const parsed = await structureRecipe(env, "spoken", text.slice(0, 11000), false);
+        return json({ ok: true, recipe: parsed.recipe }, 200, origin);
+      } catch (err) {
+        return json({ error: err.message || "Couldn’t write a recipe from that speech." }, 502, origin);
       }
     }
     if (url.pathname === "/api/recipe-photo" && request.method === "POST") {
