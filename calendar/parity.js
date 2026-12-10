@@ -198,8 +198,12 @@
     });
     card.querySelectorAll("[data-copy]").forEach(function (node) {
       node.addEventListener("click", function () {
-        if (navigator.clipboard) navigator.clipboard.writeText(node.dataset.copy).catch(function () {});
-        ctx.note("Link copied.");
+        var text = node.dataset.copy || "";
+        if (!text) { ctx.note("This link doesn’t have an address yet."); return; }
+        var write = navigator.clipboard && navigator.clipboard.writeText
+          ? navigator.clipboard.writeText(text)
+          : Promise.reject(new Error("copy"));
+        write.then(function () { ctx.note("Link copied."); }, function () { ctx.note("Couldn’t copy that link. Select it and copy it yourself."); });
       });
     });
     card.querySelectorAll("[data-off]").forEach(function (node) {

@@ -355,8 +355,20 @@
     var mount = document.getElementById("app");
     var keep = scrolledKey === scrollKey();
     var y = keep ? window.scrollY : 0;
+    var searchBox = document.getElementById("cal-search");
+    var searchFocus = !!(searchBox && document.activeElement === searchBox);
+    var searchValue = searchFocus ? searchBox.value : null;
+    var searchPos = searchFocus ? searchBox.selectionStart : null;
     mount.hidden = false;
     mount.innerHTML = shell();
+    if (searchFocus) {
+      var again = document.getElementById("cal-search");
+      if (again) {
+        again.value = searchValue;
+        again.focus();
+        try { again.setSelectionRange(searchPos, searchPos); } catch (e) {}
+      }
+    }
     mount.querySelectorAll("[data-view]").forEach(function (node) {
       node.addEventListener("click", function () {
         view = node.dataset.view;
@@ -470,6 +482,10 @@
       window.WdPush.disable("calendar").then(function () {
         statusText = "Reminders are off on this device.";
         statusBad = false;
+        showStatus();
+      }, function (err) {
+        statusText = (err && err.message) || "Couldn’t turn reminders off.";
+        statusBad = true;
         showStatus();
       });
     });
@@ -817,6 +833,12 @@
     var action = pending.action;
     var item = pending.item;
     pending = null;
+    if (preview()) {
+      statusText = "Preview doesn’t write to Google Calendar.";
+      statusBad = false;
+      render();
+      return;
+    }
     var method = action === "delete" ? "DELETE" : action === "save" ? "PATCH" : "POST";
     statusText = "Saving…";
     statusBad = false;

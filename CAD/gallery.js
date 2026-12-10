@@ -644,7 +644,8 @@ function init(models) {
     renderGallery(Array.isArray(models) ? models : (models && models.models) || []);
   } catch (err) {
     console.error(err);
-    root.innerHTML = '<p class="error">The model list couldn’t be loaded.</p>';
+    root.innerHTML = '<p class="error">The model list couldn’t be loaded.</p><button type="button" class="download" id="gallery-retry">Retry</button>';
+    document.getElementById("gallery-retry")?.addEventListener("click", () => location.reload());
   }
 }
 

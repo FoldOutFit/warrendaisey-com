@@ -76,7 +76,7 @@ html.standalone body { overscroll-behavior: none; }
   width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 0; z-index: 4;
   background: var(--accent); color: var(--accent-ink); font-size: 1.7rem; box-shadow: var(--shadow);
 }
-.push-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.15rem 0 0.35rem; }
+.push-row { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.15rem 0 0.35rem; padding-right: 4.2rem; }
 .when-grid { display: grid; grid-template-columns: 1fr; gap: 0.15rem 0.75rem; }
 .when-err { color: var(--danger); margin: 0.45rem 0 0; font-size: 0.92rem; }
 .time-field input:disabled { opacity: 0.45; }
@@ -102,13 +102,13 @@ html.standalone body { overscroll-behavior: none; }
   margin: 0.35rem 0 0.5rem;
   padding: 0.75rem 0.85rem;
   border-radius: 0.8rem;
-  background: #fdecea;
-  color: #8e322c;
-  border: 1px solid #e3aaa4;
+  background: color-mix(in srgb, var(--danger) 14%, var(--card));
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--line));
 }
 .reconnect-banner[hidden] { display: none; }
-.reconnect-banner p { margin: 0; font-weight: 700; color: #8e322c; }
-.reconnect-banner .btn { background: #8e322c; color: #fff; }
+.reconnect-banner p { margin: 0; font-weight: 700; color: inherit; }
+.reconnect-banner .btn { background: var(--danger); color: #fffdf8; }
 #editor button:disabled { opacity: 0.45; }
 .cal-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.35rem 0; }
 .cal-toggle {
@@ -153,9 +153,12 @@ html.standalone body { overscroll-behavior: none; }
 /* Cover and other narrow phones: one day across, a little less hour height. */
 @media (max-width: 36rem) {
   .month button.day { min-height: 2.55rem; font-size: 0.74rem; }
+  .top { flex-wrap: wrap; }
   .top h1 { font-size: 1.45rem; }
+  .top .row { width: 100%; }
   .quick-add { flex-wrap: wrap; }
   .quick-add .btn { flex: 1 0 100%; }
+  .seg { max-width: 100%; }
 }
 @media (max-height: 720px) {
   :root { --hour: 2.45rem; }

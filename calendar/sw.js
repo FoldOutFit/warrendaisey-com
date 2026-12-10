@@ -1,8 +1,31 @@
-var CACHE = "wd-calendar-v7";
+var CACHE = "wd-calendar-v8";
+var SHELL = [
+  "./",
+  "./index.html",
+  "./app.css",
+  "./app.js",
+  "./layout.js",
+  "./parity.js",
+  "./quick.js",
+  "./manifest.webmanifest",
+  "./favicon.svg",
+  "./apple-touch-icon.png",
+  "./icon-192.png",
+  "./icon-512.png",
+  "/private/theme.css",
+  "/private/gate.css",
+  "/private/app.css",
+  "/private/gate.js",
+  "/private/api.js",
+  "/private/pwa.js",
+  "/private/push.js"
+];
 var STATIC = /\.(?:css|js|png|svg|webmanifest)$/;
 
 self.addEventListener("install", function (event) {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(caches.open(CACHE).then(function (cache) {
+    return cache.addAll(SHELL);
+  }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener("activate", function (event) {
   event.waitUntil(caches.keys().then(function (keys) {
@@ -18,12 +41,33 @@ self.addEventListener("fetch", function (event) {
   if (url.origin !== self.location.origin) return;
   if (url.pathname.indexOf("/assistant/") === 0) return;
   if (/\/sw\.js$/.test(url.pathname)) return;
-  if (!STATIC.test(url.pathname)) return;
+  var shell = url.pathname.indexOf("/calendar/") === 0 || SHELL.some(function (path) {
+    return path.charAt(0) === "/" && url.pathname === path;
+  });
+  if (!shell && !STATIC.test(url.pathname)) return;
   event.respondWith(caches.open(CACHE).then(function (cache) {
+    function fallback() {
+      return cache.match(req, { ignoreSearch: true }).then(function (hit) {
+        if (hit) return hit;
+        if (req.mode === "navigate") {
+          return cache.match("./index.html").then(function (page) {
+            if (page) return page;
+            return new Response("<!doctype html><meta charset=utf-8><title>Calendar</title><p>Calendar is offline. Reconnect, then open it again.</p>", {
+              status: 200,
+              headers: { "Content-Type": "text/html; charset=utf-8" }
+            });
+          });
+        }
+        return new Response("Offline.", { status: 503, headers: { "Content-Type": "text/plain" } });
+      });
+    }
     return fetch(req).then(function (res) {
-      if (res && res.ok) cache.put(req, res.clone());
-      return res;
-    }).catch(function () { return cache.match(req); });
+      if (res && res.ok) {
+        cache.put(req, res.clone());
+        return res;
+      }
+      return fallback().then(function (hit) { return hit || res; });
+    }).catch(fallback);
   }));
 });
 self.addEventListener("push", function (event) {

@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>CAD | Warren Daisey</title>
   <meta name="description" content="A gallery of 3D-printable models by Warren Daisey, with free downloads for the Catan Box Organizer, Fold-Out-Fit, and 6-inch Heel.">
-  <meta name="theme-color" content="#0f1c30">
+  <meta name="theme-color" content="#f5f1ea" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#10141c" media="(prefers-color-scheme: dark)">
   <link rel="canonical" href="https://warrendaisey.com/CAD/">
   <link rel="icon" href="/assets/warren-avatar.jpg" type="image/jpeg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -13,7 +14,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Josefin+Sans:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/private/gate.css">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=2">
   <script type="importmap">
   {
     "imports": {
@@ -25,7 +26,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="CAD">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/cad-180.png">
   <link rel="manifest" href="/CAD/manifest.webmanifest">
 </head>
@@ -83,8 +84,11 @@
     </div>
   </footer>
   <script src="/assistant/crypto.js?v=2"></script>
-  <script src="/private/gate.js?v=1"></script>
-  <script type="module" src="gate.js"></script>
+  <script src="/private/gate.js?v=2"></script>
+  <script type="module" src="gate.js?v=2"></script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=1").catch(function () {});
+  </script>
   <noscript>
     <p class="wrap" style="padding:1rem 0 2rem">JavaScript is needed to unlock this gallery and view the 3D previews.</p>
   </noscript>

@@ -6,14 +6,19 @@
 const MODELS_SRC = "models.enc.json";
 
 async function loadModels(secret) {
-  const res = await fetch(`${MODELS_SRC}?v=${Date.now()}`, { cache: "no-store" });
-  if (!res.ok) throw new Error("The model list couldn’t be downloaded.");
+  let res;
+  try {
+    res = await fetch(`${MODELS_SRC}?v=${Date.now()}`, { cache: "no-store" });
+  } catch (err) {
+    throw new Error("Couldn’t download the model list. Check your connection and try again.");
+  }
+  if (!res.ok) throw new Error("The model list couldn’t be downloaded. Try again.");
   const file = await res.json();
   try {
     const { data } = await window.AssistantCrypto.unlock(file, secret);
     return data.models || [];
   } catch (err) {
-    throw new Error("This key didn’t open the model list.");
+    throw new Error((err && err.message) || "This key didn’t open the model list.");
   }
 }
 
