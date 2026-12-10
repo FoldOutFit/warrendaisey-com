@@ -81,27 +81,6 @@ html.standalone body { overscroll-behavior: none; }
   .when-grid { grid-template-columns: 1fr 1fr; }
 }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); border: 0; }
-.quick-add { display: flex; gap: 0.4rem; align-items: center; margin: 0.35rem 0 0.15rem; }
-.quick-add input { flex: 1; min-width: 0; }
-.quick-add .btn { min-width: 4.5rem; }
-.empty-day { margin: 0.2rem 0 0.6rem; color: var(--muted); }
-.empty-day span { display: block; font-size: 0.88rem; }
-.skeleton { display: grid; gap: 0.45rem; }
-.skeleton span {
-  display: block; height: 3.1rem; border-radius: 0.8rem;
-  background: linear-gradient(90deg, var(--line), var(--card), var(--line));
-  background-size: 200% 100%;
-  animation: shimmer 1.2s ease-in-out infinite;
-}
-.skeleton span.short { width: 70%; }
-@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-fieldset.later {
-  margin: 0.8rem 0 0; padding: 0.15rem 0.7rem 0.7rem; border: 1px dashed var(--line); border-radius: 0.9rem;
-}
-fieldset.later legend { padding: 0 0.35rem; color: var(--muted); font-size: 0.82rem; }
-fieldset.later:disabled { opacity: 0.72; }
-#cal-body { animation: rise 0.18s ease; }
-@keyframes rise { from { opacity: 0.45; } to { opacity: 1; } }
 .search-row { display: block; margin: 0.4rem 0; }
 .search-row input { width: 100%; }
 .next-up {
@@ -152,10 +131,6 @@ fieldset.later:disabled { opacity: 0.72; }
 }
 
 /* Cover and other narrow phones: one day across, a little less hour height. */
-@media (max-width: 30rem) {
-  .quick-add { flex-wrap: wrap; }
-  .quick-add .btn { flex: 1 0 100%; }
-}
 @media (max-width: 36rem) {
   .month button.day { min-height: 2.55rem; font-size: 0.74rem; }
   .top h1 { font-size: 1.45rem; }
