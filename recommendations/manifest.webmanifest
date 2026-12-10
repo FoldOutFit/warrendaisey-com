@@ -1,6 +1,6 @@
 {
-  "name": "Letters of Recommendation",
-  "short_name": "Letters",
+  "name": "Kind Words",
+  "short_name": "Kind Words",
   "description": "Letters of Recommendation",
   "start_url": "/recommendations/",
   "scope": "/recommendations/",

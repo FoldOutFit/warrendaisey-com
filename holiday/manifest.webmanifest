@@ -1,6 +1,6 @@
 {
-  "name": "Happy Holidays from Warren",
-  "short_name": "Holidays",
+  "name": "Holiday",
+  "short_name": "Holiday",
   "description": "Happy Holidays from Warren",
   "start_url": "/holiday/",
   "scope": "/holiday/",

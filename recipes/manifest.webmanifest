@@ -1,6 +1,6 @@
 {
-  "name": "Warren's recipes",
-  "short_name": "Recipes",
+  "name": "Warren's Cookbook",
+  "short_name": "Cookbook",
   "description": "Warren's private cookbook",
   "start_url": "/recipes/",
   "scope": "/recipes/",

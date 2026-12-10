@@ -113,7 +113,7 @@
     var meta = tabMeta();
     var body = tab === "features" ? features() : tab === "chat" ? chatView() : stories();
     mount.innerHTML =
-      '<div class="app"><header class="top"><div><p class="kicker">Private</p><h1>AI news</h1>' +
+      '<div class="app"><header class="top"><div><p class="kicker">Private</p><h1>AI News</h1>' +
       '<p class="status' + (bad ? " bad" : "") + '" id="note">' + esc(message) + "</p></div>" +
       '<button type="button" class="text-btn" id="lock">Lock</button></header>' +
       '<input class="search" id="find" type="search" placeholder="Search tools, prices, names" value="' + esc(query) + '" aria-label="Search">' +
@@ -301,7 +301,7 @@
       return;
     }
     WdGate.open({
-      title: "AI news",
+      title: "AI News",
       kicker: "private",
       onReady: function (ctx) { WdApi.setSecret(ctx.secret); return load(); }
     });
