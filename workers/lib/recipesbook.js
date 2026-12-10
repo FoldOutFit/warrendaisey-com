@@ -1,0 +1,104 @@
+const MAX_RECIPES = 60;
+const MAX_DATA_URL = 400000;
+
+function clip(value, max) {
+  return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function cleanId(value, fallback) {
+  const id = clip(value, 40).replace(/[^a-zA-Z0-9_-]/g, "");
+  return id || fallback;
+}
+
+export function sanitizeImage(image) {
+  if (!image || typeof image !== "object") return null;
+  const url = typeof image.url === "string" ? image.url.trim() : "";
+  if (!url) return null;
+  const dataOk = /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\s]+$/i.test(url) && url.length <= MAX_DATA_URL;
+  const httpsOk = /^https:\/\/\S+$/.test(url) && url.length <= 2000 && !/^https:\/\/\S+\s/.test(url);
+  if (!dataOk && !httpsOk) return null;
+  const page = typeof image.page === "string" && /^https:\/\/\S+$/.test(image.page.trim()) ? clip(image.page, 400) : "";
+  return {
+    source: clip(image.source, 40) || (dataOk ? "upload" : "url"),
+    url,
+    credit: clip(image.credit, 120),
+    license: clip(image.license, 80),
+    page
+  };
+}
+
+export function sanitizeRecipe(item, index) {
+  if (!item || typeof item !== "object") return null;
+  const title = clip(item.title, 120);
+  if (!title) return null;
+  const ingredients = (Array.isArray(item.ingredients) ? item.ingredients : []).slice(0, 40).map((entry) => ({
+    name: clip(entry && (entry.name || entry.item), 80),
+    amount: clip(entry && (entry.amount || entry.qty), 80)
+  })).filter((entry) => entry.name);
+  const steps = (Array.isArray(item.steps) ? item.steps : []).slice(0, 24).map((step) => clip(step, 500)).filter(Boolean);
+  if (!ingredients.length || !steps.length) return null;
+  const minutes = Number(item.minutes);
+  const servings = Number(item.servings);
+  const createdAt = Number(item.createdAt);
+  return {
+    id: cleanId(item.id, "r" + (index + 1)),
+    title,
+    summary: clip(item.summary, 400),
+    cuisine: clip(item.cuisine, 80),
+    minutes: Number.isFinite(minutes) && minutes > 0 ? Math.min(600, Math.round(minutes)) : null,
+    servings: Number.isFinite(servings) && servings > 0 ? Math.min(24, Math.round(servings)) : null,
+    notes: clip(item.notes, 600),
+    ingredients,
+    steps,
+    image: sanitizeImage(item.image),
+    source: item.source === "ai" ? "ai" : "user",
+    createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now()
+  };
+}
+
+export function sanitizeBook(input) {
+  const now = Date.now();
+  const source = input && typeof input === "object" ? input : {};
+  let updatedAt = Number(source.updatedAt);
+  if (!Number.isFinite(updatedAt) || updatedAt < 0) updatedAt = now;
+  if (updatedAt > now + 5 * 60 * 1000) updatedAt = now;
+  const list = Array.isArray(source.recipes) ? source.recipes : [];
+  const recipes = [];
+  const seen = new Set();
+  for (let i = 0; i < list.length && recipes.length < MAX_RECIPES; i++) {
+    const recipe = sanitizeRecipe(list[i], i);
+    if (!recipe || seen.has(recipe.id)) continue;
+    seen.add(recipe.id);
+    recipes.push(recipe);
+  }
+  return { updatedAt, recipes };
+}
+
+/* Data-URL photos are stored beside the index so one recipe image cannot
+   blow the KV value limit. https URLs stay on the recipe. */
+export function packBook(input) {
+  const clean = sanitizeBook(input);
+  const images = {};
+  const recipes = clean.recipes.map((recipe) => {
+    if (!recipe.image || !recipe.image.url.startsWith("data:")) return recipe;
+    images[recipe.id] = recipe.image.url;
+    return { ...recipe, image: { ...recipe.image, url: "", ref: recipe.id } };
+  });
+  return {
+    index: { updatedAt: clean.updatedAt, recipes, imgRefs: Object.keys(images) },
+    images
+  };
+}
+
+export function unpackBook(index, imageMap) {
+  const stored = index && typeof index === "object" ? index : {};
+  const map = imageMap || {};
+  const recipes = (Array.isArray(stored.recipes) ? stored.recipes : []).map((recipe) => {
+    if (!recipe || !recipe.image || !recipe.image.ref) return recipe;
+    const url = map[recipe.image.ref] || "";
+    const image = { ...recipe.image, url };
+    delete image.ref;
+    return { ...recipe, image };
+  });
+  return sanitizeBook({ updatedAt: stored.updatedAt, recipes });
+}

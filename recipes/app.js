@@ -1,23 +1,49 @@
 (function () {
-  var mode = "ingredients";
+  var KEY = "wd-recipes-book-v1";
+  var PREF = "wd-recipes-single";
+  var mode = "describe";
   var busy = false;
   var message = "";
   var bad = false;
+  var syncNote = "";
   var results = [];
   var asked = "";
+  var aiOpen = false;
+  var aiIndex = 0;
+  var added = {};
+  var recipes = [];
+  var updatedAt = 0;
   var open = false;
   var page = 0;
-  var touchX = 0;
-  var touchY = 0;
-  var STORE = "wd-recipes-last";
+  var singlePref = false;
+  var armRemove = "";
+  var draft = emptyDraft();
+  var justOpened = false;
+  var flipJob = null;
+  var pointer = null;
+  var swallowClick = false;
+  var toastTimer = 0;
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
     });
   }
+  function uid() {
+    return "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+  function emptyDraft() {
+    return {
+      title: "",
+      photoUrl: "",
+      photoData: "",
+      ingredients: [{ amount: "", name: "" }, { amount: "", name: "" }, { amount: "", name: "" }],
+      steps: ["", "", ""],
+      notes: ""
+    };
+  }
   function listed(text) {
-    return text.split(/,|\n|\band\b/i).map(function (part) { return part.trim(); })
+    return String(text || "").split(/,|\n|\band\b/i).map(function (part) { return part.trim(); })
       .filter(function (part) { return part.length > 1 && part.length < 48; });
   }
   function matchAmount(recipe, name) {
@@ -30,184 +56,773 @@
   }
   function safeImage(image) {
     if (!image || typeof image.url !== "string") return null;
-    if (image.source === "workers-ai" && image.url.indexOf("data:image/") === 0) return image;
+    if (/^data:image\/(?:jpeg|png|webp|svg\+xml)[;,]/i.test(image.url)) return image;
     if (/^https:\/\//.test(image.url)) return image;
     return null;
   }
-  function wide() {
-    return !!(window.matchMedia && window.matchMedia("(min-width: 52rem)").matches);
+  function wideScreen() {
+    return !!(window.matchMedia && window.matchMedia("(min-width: 900px)").matches);
   }
-  function pageCount() { return 1 + results.length; }
-  function step() { return wide() && open ? 2 : 1; }
-  function atEnd() {
-    return page >= pageCount() - step();
+  function spreadMode() { return wideScreen() && !singlePref; }
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
-  function turn(dir) {
-    var next = page + dir * step();
-    if (wide()) next = next - (next % 2);
-    next = Math.max(0, Math.min(pageCount() - 1, next));
-    if (next === page) return;
-    page = next;
-    render();
+  function pageCount() { return 1 + recipes.length; }
+  function step() { return spreadMode() ? 2 : 1; }
+  function clamp(n) {
+    var max = Math.max(0, pageCount() - 1);
+    n = Math.max(0, Math.min(max, n));
+    if (spreadMode() && n % 2) n -= 1;
+    return n;
   }
-  function photoHtml(recipe, lazy) {
+  function atEnd() { return page + step() >= pageCount(); }
+  function preview() {
+    var host = location.hostname;
+    return (host === "localhost" || host === "127.0.0.1") && new URLSearchParams(location.search).get("preview") === "1";
+  }
+  function toast(text) {
+    var el = document.getElementById("app-toast");
+    if (!el) return;
+    el.hidden = false;
+    el.textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 2600);
+  }
+  function paintNote() {
+    var el = document.getElementById("sync-note");
+    if (el) el.textContent = syncNote;
+  }
+
+  function plateSvg(kind) {
+    var food = kind === "rice"
+      ? '<ellipse cx="400" cy="250" rx="150" ry="58" fill="#f4e2b4"/><ellipse cx="340" cy="242" rx="34" ry="18" fill="#7dbe78"/><ellipse cx="455" cy="238" rx="26" ry="16" fill="#e15a4a"/>'
+      : '<ellipse cx="360" cy="248" rx="96" ry="46" fill="#e3a45e"/><ellipse cx="470" cy="240" rx="42" ry="42" fill="#d7e07a"/><path d="M470 204c10-20 26-18 28-2" fill="#3f8f5c"/>';
+    var svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500"><rect width="800" height="500" fill="#f3e6d2"/><ellipse cx="400" cy="270" rx="250" ry="120" fill="#fffaf3" stroke="#e4d3bc" stroke-width="8"/><ellipse cx="400" cy="270" rx="190" ry="86" fill="#f7f1e6"/>' + food + "</svg>";
+    return "data:image/svg+xml," + encodeURIComponent(svg);
+  }
+  function emptyPlate() {
+    return '<div class="photo-ph"><svg viewBox="0 0 80 48" aria-hidden="true"><ellipse cx="40" cy="28" rx="28" ry="12" fill="none" stroke="#c4a574" stroke-width="2"/><ellipse cx="40" cy="26" rx="16" ry="6" fill="none" stroke="#e7c98a" stroke-width="2"/></svg><span>Room for a photo</span></div>';
+  }
+  function photoHtml(recipe) {
     var image = safeImage(recipe.image);
-    if (!image) return '<div class="ph">No plate photo this time</div>';
-    return '<img src="' + esc(image.url) + '" alt="" width="800" height="500" decoding="async" fetchpriority="' + (lazy ? "low" : "high") + '" loading="' + (lazy ? "lazy" : "eager") + '">';
+    if (!image) return emptyPlate();
+    return '<figure><img src="' + esc(image.url) + '" alt="' + esc(recipe.title || "Recipe") + '" width="800" height="450" decoding="async"></figure>';
   }
-  function recipeInner(recipe, index, lazy) {
-    var image = safeImage(recipe.image);
+  function recipeBody(recipe, folio, opts) {
+    opts = opts || {};
+    var aiSlot = opts.ai;
+    var isAi = aiSlot != null && aiSlot !== false;
     var bits = [recipe.cuisine, recipe.minutes ? recipe.minutes + " min" : "", recipe.servings ? "Serves " + recipe.servings : ""].filter(Boolean);
-    var amounts = "";
-    if (mode === "ingredients" && asked) {
-      amounts = '<div class="amounts"><h3>From your list</h3><ul>' + listed(asked).map(function (name) {
+    var ingredients = (recipe.ingredients || []).map(function (item) {
+      return '<li><span class="amt">' + esc(item.amount || "—") + '</span><span>' + esc(item.name) + "</span></li>";
+    }).join("");
+    var steps = (recipe.steps || []).map(function (line) { return "<li>" + esc(line) + "</li>"; }).join("");
+    var image = safeImage(recipe.image);
+    var fromList = "";
+    if (isAi && mode === "ingredients" && asked) {
+      fromList = '<div class="amounts"><h3>From what you have</h3><ul>' + listed(asked).map(function (name) {
         var amount = matchAmount(recipe, name);
         return "<li><b>" + esc(name) + "</b> — " + (amount ? esc(amount) : '<span class="missing">No amount came back</span>') + "</li>";
       }).join("") + "</ul></div>";
     }
-    var rest = (recipe.ingredients || []).filter(function (item) { return mode !== "ingredients" || !item.from_list; });
-    var also = rest.length ? '<div class="also"><h3>' + (mode === "ingredients" ? "Also" : "Ingredients") + "</h3><ul>" +
-      rest.map(function (item) { return "<li>" + esc(item.amount ? item.amount + " " + item.name : item.name) + "</li>"; }).join("") + "</ul></div>" : "";
-    var steps = '<div class="steps"><h3>Method</h3><ol>' + (recipe.steps || []).map(function (stepText) { return "<li>" + esc(stepText) + "</li>"; }).join("") + "</ol></div>";
-    var credit = image ? '<p class="credit">Photo: ' + esc(image.credit || image.source) + (image.license ? " · " + esc(image.license) : "") + "</p>" : "";
-    return '<p class="folio">Page ' + (index + 2) + '</p><h2>' + esc(recipe.title) + '</h2><p class="meta">' + esc(bits.join(" · ")) + "</p>" +
-      photoHtml(recipe, lazy) + (recipe.summary ? "<p>" + esc(recipe.summary) + "</p>" : "") + amounts + also + steps + credit;
+    var credit = image && image.credit
+      ? '<p class="credit">Photo: ' + esc(image.credit) + (image.license ? " · " + esc(image.license) : "") + "</p>"
+      : "";
+    var remove = opts.saved
+      ? '<p><button type="button" class="ink-link remove-page" data-id="' + esc(recipe.id) + '">' +
+        (armRemove === recipe.id ? "Remove for good?" : "Remove this page") + "</button></p>"
+      : "";
+    var add = isAi
+      ? '<button type="button" class="text-btn add-page" data-ai="' + aiSlot + '"' + (added[aiSlot] ? " disabled" : "") + ">" +
+        (added[aiSlot] ? "Added" : "Add page") + "</button>"
+      : "";
+    return add + '<p class="folio">' + esc(folio) + "</p><h2>" + esc(recipe.title) + "</h2>" +
+      (bits.length ? '<p class="meta">' + esc(bits.join(" · ")) + "</p>" : "") +
+      photoHtml(recipe) +
+      (recipe.summary ? '<p class="summary">' + esc(recipe.summary) + "</p>" : "") +
+      fromList +
+      '<h3>Ingredients</h3><ul class="ings">' + ingredients + "</ul>" +
+      '<h3>Method</h3><ol class="method">' + steps + "</ol>" +
+      (recipe.notes ? "<h3>Notes</h3><p class=\"note\">" + esc(recipe.notes) + "</p>" : "") +
+      credit + remove;
   }
-  function pageShell(body, extra) {
-    return '<article class="page turned' + (extra || "") + '"><div class="page-body">' + body + "</div>" + nav() + "</article>";
+  function nav(which) {
+    var prevOn = open || aiOpen;
+    var prevDisabled = aiOpen ? (aiIndex <= 0) : (!open || (page === 0 && !aiOpen));
+    if (!aiOpen && page === 0) prevDisabled = false;
+    if (!open && !aiOpen) prevDisabled = true;
+    var nextDisabled = aiOpen ? (aiIndex >= results.length - 1 || !results.length) : atEnd();
+    var prev = '<button type="button" class="text-btn prev-page"' + (prevDisabled || !prevOn ? " disabled" : "") + ">Previous</button>";
+    var next = '<button type="button" class="text-btn next-page"' + (nextDisabled ? " disabled" : "") + ">Next</button>";
+    if (which === "left") return '<div class="nav-pages">' + prev + '<span class="spacer"></span></div>';
+    if (which === "right") return '<div class="nav-pages"><span class="spacer"></span>' + next + "</div>";
+    return '<div class="nav-pages">' + prev + next + "</div>";
   }
-  function recipePage(recipe, index, lazy) {
-    return pageShell(recipeInner(recipe, index, lazy));
+  function article(inner, extra, which) {
+    return '<article class="page' + (extra || "") + '"><div class="page-body">' + inner + "</div>" + nav(which || "only") + "</article>";
   }
-  function askInner() {
-    return '<p class="folio">Contents</p><h2>What shall we cook?</h2>' +
+  function fieldRows() {
+    var ingredients = draft.ingredients.map(function (row, i) {
+      return '<div class="line-row"><input type="text" data-amt="' + i + '" placeholder="200 g" aria-label="Amount" value="' + esc(row.amount) + '">' +
+        '<input type="text" data-ing="' + i + '" placeholder="chicken thighs" aria-label="Ingredient" value="' + esc(row.name) + '">' +
+        '<button type="button" class="icon-x" data-drop-ing="' + i + '" aria-label="Remove ingredient">×</button></div>';
+    }).join("");
+    var steps = draft.steps.map(function (line, i) {
+      return '<div class="line-row step-row"><span class="n">' + (i + 1) + '</span>' +
+        '<input type="text" data-step="' + i + '" placeholder="What happens next" aria-label="Step ' + (i + 1) + '" value="' + esc(line) + '">' +
+        '<button type="button" class="icon-x" data-drop-step="' + i + '" aria-label="Remove step">×</button></div>';
+    }).join("");
+    var previewSrc = draft.photoData || (/^https:\/\//.test(draft.photoUrl) ? draft.photoUrl : "");
+    var preview = previewSrc
+      ? '<figure><img id="photo-preview" src="' + esc(previewSrc) + '" alt="Recipe photo preview"></figure>'
+      : '<figure><img id="photo-preview" alt="" hidden></figure>';
+    return '<form id="compose">' +
+      '<label class="stack"><span>Title</span><input type="text" name="title" maxlength="120" value="' + esc(draft.title) + '" placeholder="Sunday gravy"></label>' +
+      '<label class="stack"><span>Photograph</span><div class="photo-row"><label class="ink-link file-label">Choose a photo<input type="file" id="photo-file" accept="image/*"></label>' +
+      '<span>or</span></div><input type="url" name="photoUrl" placeholder="https://…" value="' + esc(draft.photoUrl) + '"></label>' +
+      preview +
+      '<label class="stack"><span>Ingredients</span>' + ingredients +
+      '<button type="button" class="ink-link" id="add-ing">Add an ingredient</button></label>' +
+      '<label class="stack"><span>Steps</span>' + steps +
+      '<button type="button" class="ink-link" id="add-step">Add a step</button></label>' +
+      '<label class="stack"><span>Notes</span><textarea name="notes" maxlength="600" placeholder="Rest it. It tastes better tomorrow.">' + esc(draft.notes) + "</textarea></label>" +
+      '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit">Save this page</button></div>' +
+      '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
+      '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
+  }
+  function formArticle(which) {
+    return '<article class="page has-links compose"><div class="page-links">' +
+      '<button type="button" class="ink-link" id="add-new">Add new recipe</button>' +
+      '<button type="button" class="ink-link" id="open-ai">Generate with AI</button></div>' +
+      '<div class="page-body"><p class="folio">Page 1</p><h2>Write it in</h2>' + fieldRows() + "</div>" +
+      nav(which || "only") + "</article>";
+  }
+  function savedArticle(index, which) {
+    var recipe = recipes[index];
+    return article(recipeBody(recipe, "Page " + (index + 2), { saved: true }), "", which);
+  }
+  function endArticle(which) {
+    return article('<p class="folio"> </p><h2>This page is waiting.</h2><p class="summary">Save a recipe, or add one the assistant writes, and it will be printed here.</p>', " endpaper", which);
+  }
+  function leafHtml(index, which) {
+    if (index < 0 || index >= pageCount()) return endArticle(which);
+    if (index === 0) return formArticle(which);
+    return savedArticle(index - 1, which);
+  }
+  function designArticle(index) {
+    var recipe = results[index];
+    if (!recipe) {
+      return article('<p class="folio">Assistant</p><h2>The page is blank.</h2><p class="summary">Describe a dish, or list what is in the kitchen.</p>', " ai-design", "only");
+    }
+    return article(recipeBody(recipe, "New page", { ai: index }), " ai-design", spreadMode() ? "right" : "only");
+  }
+  function promptArticle() {
+    return '<article class="page ai-prompt"><div class="page-body"><button type="button" class="ink-link" id="back-book">Back to the book</button><p class="folio">Assistant</p><h2>Write with the assistant</h2>' +
       '<div class="seg" role="tablist">' +
-      '<button type="button" data-mode="ingredients" aria-pressed="' + (mode === "ingredients" ? "true" : "false") + '">Ingredients</button>' +
-      '<button type="button" data-mode="describe" aria-pressed="' + (mode === "describe" ? "true" : "false") + '">Taste and texture</button></div>' +
-      '<label class="stack"><span>' + (mode === "ingredients" ? "What do you have?" : "How should it taste and feel?") + '</span>' +
+      '<button type="button" data-mode="describe" aria-pressed="' + (mode === "describe" ? "true" : "false") + '">Describe a dish</button>' +
+      '<button type="button" data-mode="ingredients" aria-pressed="' + (mode === "ingredients" ? "true" : "false") + '">From what I have</button></div>' +
+      '<label class="stack"><span>' + (mode === "ingredients" ? "What do you have?" : "What should it be?") + "</span>" +
       '<textarea id="have" maxlength="1500">' + esc(asked) + "</textarea></label>" +
-      '<div class="row" style="margin-top:0.8rem"><button class="btn" type="submit"' + (busy ? " disabled" : "") + ">" + (busy ? "Writing…" : "Write the recipes") + "</button></div>" +
-      '<p class="status' + (bad ? " bad" : "") + '">' + esc(message) + "</p>";
+      '<div class="row" style="margin-top:0.8rem"><button class="btn" type="button" id="write"' + (busy ? " disabled" : "") + ">" +
+      (busy ? "Writing…" : "Write the recipes") + "</button></div>" +
+      '<p class="status' + (bad ? " bad" : "") + '">' + esc(message) + "</p>" +
+      (results.length ? '<p class="meta">Page ' + (aiIndex + 1) + " of " + results.length + "</p>" : "") +
+      "</div>" + (spreadMode() ? nav("left") : "") + "</article>";
   }
-  function askPage() {
-    return '<form class="page ask turned" id="ask"><div class="page-body">' + askInner() + "</div>" + nav() + "</form>";
+  function coverHtml() {
+    var count = recipes.length ? '<p class="count">' + recipes.length + (recipes.length === 1 ? " recipe" : " recipes") + "</p>" : "";
+    return '<button type="button" class="cover" id="open-book"><span class="cover-plate"><img src="cover.svg" alt=""></span>' +
+      '<span class="cover-copy"><span class="rule"></span><p class="kicker">From the kitchen</p><h1>Warren\'s Cookbook</h1>' +
+      '<p class="by">Warren Daisey</p>' + count + "</span></button>";
   }
-  function blankPage(text) {
-    return pageShell('<p class="folio"> </p><h2>' + esc(text) + "</h2>", " endpaper");
+  function verso() {
+    return '<div class="verso">Warren\'s Cookbook</div>';
   }
-  function leafAt(index, lazy) {
-    if (index < 0 || index >= pageCount()) return blankPage(results.length ? "That’s the end of this batch." : "Recipes will open on this page.");
-    if (index === 0) return askPage();
-    return recipePage(results[index - 1], index - 1, lazy);
+  function stripIds(html) {
+    return String(html || "").replace(/\sid="[^"]*"/gi, "");
   }
-  function nav() {
-    var prevDisabled = !open && page === 0 ? " disabled" : "";
-    var nextDisabled = atEnd() ? " disabled" : "";
-    return '<div class="nav-pages"><button type="button" class="text-btn prev-page"' + prevDisabled + '>Previous</button><button type="button" class="text-btn next-page"' + nextDisabled + ">Next</button></div>";
+
+  function readForm() {
+    var form = document.getElementById("compose");
+    if (!form) return;
+    draft.title = (form.querySelector("[name=title]") || {}).value || "";
+    draft.photoUrl = (form.querySelector("[name=photoUrl]") || {}).value || "";
+    draft.notes = (form.querySelector("[name=notes]") || {}).value || "";
+    var ingredients = [];
+    var amounts = form.querySelectorAll("[data-amt]");
+    Array.prototype.forEach.call(amounts, function (input) {
+      var i = Number(input.getAttribute("data-amt"));
+      var name = form.querySelector('[data-ing="' + i + '"]');
+      ingredients.push({ amount: input.value, name: name ? name.value : "" });
+    });
+    if (ingredients.length) draft.ingredients = ingredients;
+    var steps = [];
+    Array.prototype.forEach.call(form.querySelectorAll("[data-step]"), function (input) { steps.push(input.value); });
+    if (steps.length) draft.steps = steps;
+    var have = document.getElementById("have");
+    if (have) asked = have.value;
   }
-  function cover() {
-    return '<button type="button" class="cover" id="open-book"><span class="rule"></span><p>A private cookbook</p><h1>The Kitchen Book</h1><p class="by">Warren Daisey</p></button>';
+  function rememberAsk() {
+    var have = document.getElementById("have");
+    if (have) asked = have.value;
   }
+
+  function render() {
+    if (flipJob) return;
+    var mount = document.getElementById("app");
+    if (!mount) return;
+    mount.hidden = false;
+    var spread = spreadMode();
+    if (open && spread && page % 2) page -= 1;
+    var bookClass = "book" + (open || aiOpen ? " is-open" : "") + (spread && (open || aiOpen) ? " is-spread" : "") + (aiOpen ? " ai-open" : "");
+    var inner;
+    if (aiOpen) {
+      if (spread) {
+        inner = '<div class="leaf leaf-left">' + promptArticle() + '</div><div class="gutter" aria-hidden="true"></div><div class="leaf leaf-right ai-leaf">' + designArticle(aiIndex) + "</div>";
+      } else {
+        var prompt = promptArticle();
+        var mark = '<div class="page-body">';
+        var body = prompt.slice(prompt.indexOf(mark) + mark.length, prompt.lastIndexOf("</div>"));
+        inner = '<div class="leaf ai-leaf"><article class="page ai-design"><div class="page-body">' + body +
+          '<hr style="border:0;border-top:1px solid rgba(196,161,90,.75);margin:1rem 0">' +
+          (results[aiIndex] ? recipeBody(results[aiIndex], "New page", { ai: aiIndex }) : "<h2>The page is blank.</h2><p class=\"summary\">Describe a dish, or list what is in the kitchen.</p>") +
+          "</div>" + nav("only") + "</article></div>";
+      }
+    } else if (!open) {
+      inner = coverHtml();
+    } else if (spread) {
+      inner = '<div class="leaf leaf-left">' + leafHtml(page, "left") + '</div><div class="gutter" aria-hidden="true"></div><div class="leaf leaf-right">' + leafHtml(page + 1, "right") + "</div>";
+    } else {
+      inner = '<div class="leaf">' + leafHtml(page, "only") + "</div>";
+    }
+    var pressed = singlePref ? "true" : "false";
+    mount.innerHTML = '<div class="book-wrap" data-layout="' + (spread && (open || aiOpen) ? "spread" : "single") + '"><div class="' + bookClass + '" id="book">' +
+      '<button type="button" class="text-btn view-toggle" id="view-toggle" aria-pressed="' + pressed + '">Single page</button>' +
+      (aiOpen ? "" : '<button type="button" class="text-btn book-lock" id="lock">Lock</button>') +
+      '<div class="spread' + (spread && (open || aiOpen) ? " open" : "") + (justOpened ? " opening" : "") + '">' + inner + "</div>" +
+      '<p class="sr" id="page-announcer" aria-live="polite"></p></div></div>';
+    var announce = document.getElementById("page-announcer");
+    if (announce) {
+      announce.textContent = !open && !aiOpen ? "Cover. Warren's Cookbook." : (aiOpen ? "Assistant page." : "Page " + (page + 1) + ".");
+    }
+    wire();
+    justOpened = false;
+    hookImages(mount);
+  }
+
   function hookImages(root) {
     Array.prototype.forEach.call(root.querySelectorAll("img"), function (img) {
       img.addEventListener("error", function () {
         var ph = document.createElement("div");
-        ph.className = "ph";
+        ph.className = "photo-ph";
         ph.textContent = "Photo didn’t load";
         img.replaceWith(ph);
       });
     });
   }
-  function render() {
-    var mount = document.getElementById("app");
-    mount.hidden = false;
-    var spread = wide() && open;
-    if (spread && page % 2) page -= 1;
-    var inner = open
-      ? (spread
-        ? '<div class="leaf">' + leafAt(page, false) + '</div><div class="leaf">' + leafAt(page + 1, true) + "</div>"
-        : leafAt(page, false))
-      : cover();
-    mount.innerHTML = '<div class="book-wrap"><div class="book' + (spread ? " is-open" : "") + '" id="book"><div class="spread' + (spread ? " open" : "") + '">' +
-      inner + '</div><button type="button" class="text-btn book-lock" id="lock">Lock</button></div></div>';
-    document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
+
+  function wire() {
     var book = document.getElementById("book");
-    book.addEventListener("touchstart", function (event) {
-      touchX = event.changedTouches[0].clientX;
-      touchY = event.changedTouches[0].clientY;
-    }, { passive: true });
-    book.addEventListener("touchend", function (event) {
-      var dx = event.changedTouches[0].clientX - touchX;
-      var dy = event.changedTouches[0].clientY - touchY;
-      if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.2) return;
-      if (!open && dx < 0) { open = true; page = 0; save(); render(); return; }
-      if (!open) return;
-      turn(dx < 0 ? 1 : -1);
+    var lock = document.getElementById("lock");
+    if (lock) lock.addEventListener("click", function () { if (window.WdGate) WdGate.lock(); });
+    var toggle = document.getElementById("view-toggle");
+    if (toggle) toggle.addEventListener("click", function () {
+      readForm();
+      rememberAsk();
+      singlePref = !singlePref;
+      try { localStorage.setItem(PREF, singlePref ? "1" : "0"); } catch (e) {}
+      if (!wideScreen() && !singlePref) toast("Two pages open when the screen is wide enough.");
+      if (singlePref) toast("Single page stays on, even on a wide screen.");
+      page = clamp(page);
+      saveLocal();
+      render();
     });
     var opener = document.getElementById("open-book");
-    if (opener) opener.addEventListener("click", function () { open = true; page = 0; save(); render(); });
-    var prevs = mount.querySelectorAll(".prev-page");
-    var nexts = mount.querySelectorAll(".next-page");
-    Array.prototype.forEach.call(prevs, function (prev) {
-      prev.addEventListener("click", function () {
-        if (page === 0) { open = false; save(); render(); }
-        else turn(-1);
-      });
+    if (opener) opener.addEventListener("click", function () { openBook(); });
+    book.addEventListener("click", function (event) {
+      if (!swallowClick) return;
+      swallowClick = false;
+      event.preventDefault();
+      event.stopPropagation();
+    }, true);
+    book.addEventListener("pointerdown", onPointerDown);
+    book.addEventListener("pointermove", onPointerMove);
+    book.addEventListener("pointerup", onPointerUp);
+    book.addEventListener("pointercancel", onPointerUp);
+    Array.prototype.forEach.call(book.querySelectorAll(".prev-page"), function (btn) {
+      btn.addEventListener("click", function () { if (aiOpen) turnAi(-1); else go(-1); });
     });
-    Array.prototype.forEach.call(nexts, function (next) {
-      next.addEventListener("click", function () { turn(1); });
+    Array.prototype.forEach.call(book.querySelectorAll(".next-page"), function (btn) {
+      btn.addEventListener("click", function () { if (aiOpen) turnAi(1); else go(1); });
     });
-    mount.querySelectorAll("[data-mode]").forEach(function (node) {
+    var addNew = document.getElementById("add-new");
+    if (addNew) addNew.addEventListener("click", function () {
+      draft = emptyDraft();
+      message = "";
+      bad = false;
+      render();
+      var title = document.querySelector("[name=title]");
+      if (title) title.focus();
+    });
+    var openAiBtn = document.getElementById("open-ai");
+    if (openAiBtn) openAiBtn.addEventListener("click", function () {
+      readForm();
+      aiOpen = true;
+      aiIndex = 0;
+      message = "";
+      bad = false;
+      render();
+      var have = document.getElementById("have");
+      if (have) have.focus();
+    });
+    var closeAi = document.getElementById("close-ai");
+    if (closeAi) closeAi.addEventListener("click", function () { rememberAsk(); aiOpen = false; render(); });
+    book.querySelectorAll("[data-mode]").forEach(function (node) {
       node.addEventListener("click", function () {
-        mode = node.dataset.mode;
-        var field = document.getElementById("have");
-        if (field) asked = field.value;
-        save();
+        rememberAsk();
+        mode = node.getAttribute("data-mode") === "ingredients" ? "ingredients" : "describe";
         render();
       });
     });
-    var form = document.getElementById("ask");
-    if (form) form.addEventListener("submit", function (event) { event.preventDefault(); suggest(); });
-    hookImages(mount);
-    save();
+    var write = document.getElementById("write");
+    if (write) write.addEventListener("click", suggest);
+    var form = document.getElementById("compose");
+    if (form) {
+      form.addEventListener("submit", function (event) { event.preventDefault(); saveDraft(); });
+      form.addEventListener("input", function () { readForm(); });
+      var file = document.getElementById("photo-file");
+      if (file) file.addEventListener("change", function () {
+        var picked = file.files && file.files[0];
+        if (!picked) return;
+        compressFile(picked).then(function (url) {
+          draft.photoData = url;
+          draft.photoUrl = "";
+          var field = form.querySelector("[name=photoUrl]");
+          if (field) field.value = "";
+          var img = document.getElementById("photo-preview");
+          if (img) { img.hidden = false; img.src = url; img.alt = "Recipe photo preview"; }
+        }, function () { toast("That photo didn’t load. Try a JPEG or PNG."); });
+      });
+    }
+    var addIng = document.getElementById("add-ing");
+    if (addIng) addIng.addEventListener("click", function () {
+      readForm();
+      draft.ingredients.push({ amount: "", name: "" });
+      render();
+    });
+    var addStep = document.getElementById("add-step");
+    if (addStep) addStep.addEventListener("click", function () {
+      readForm();
+      draft.steps.push("");
+      render();
+    });
+    book.querySelectorAll("[data-drop-ing]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        readForm();
+        if (draft.ingredients.length < 2) return;
+        draft.ingredients.splice(Number(btn.getAttribute("data-drop-ing")), 1);
+        render();
+      });
+    });
+    book.querySelectorAll("[data-drop-step]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        readForm();
+        if (draft.steps.length < 2) return;
+        draft.steps.splice(Number(btn.getAttribute("data-drop-step")), 1);
+        render();
+      });
+    });
+    book.querySelectorAll(".remove-page").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-id");
+        if (armRemove !== id) { armRemove = id; render(); return; }
+        recipes = recipes.filter(function (recipe) { return recipe.id !== id; });
+        armRemove = "";
+        updatedAt = Date.now();
+        if (page >= pageCount()) page = clamp(pageCount() - 1);
+        saveLocal();
+        pushBook();
+        toast("Removed that page.");
+        render();
+      });
+    });
+    book.querySelectorAll(".add-page").forEach(function (btn) {
+      btn.addEventListener("click", function () { addAi(Number(btn.getAttribute("data-ai"))); });
+    });
+    var back = document.getElementById("back-book");
+    if (back) back.addEventListener("click", function () { rememberAsk(); aiOpen = false; render(); });
   }
-  function packRecipe(recipe) {
-    var copy = {};
-    Object.keys(recipe || {}).forEach(function (key) { copy[key] = recipe[key]; });
-    if (copy.image && copy.image.url && String(copy.image.url).indexOf("data:") === 0) copy.image = null;
-    return copy;
+
+  function openBook() {
+    if (open) return;
+    open = true;
+    page = 0;
+    justOpened = true;
+    saveLocal();
+    render();
   }
-  function save() {
-    try {
-      sessionStorage.setItem(STORE, JSON.stringify({
-        mode: mode, asked: asked, open: open, page: page,
-        results: results.map(packRecipe)
-      }));
-    } catch (e) { /* quota; the page still holds this batch in memory */ }
+  function closeBook() {
+    readForm();
+    open = false;
+    page = 0;
+    saveLocal();
+    render();
   }
-  function restore() {
-    try {
-      var saved = JSON.parse(sessionStorage.getItem(STORE) || "null");
-      if (!saved || !Array.isArray(saved.results)) return;
-      mode = saved.mode === "describe" ? "describe" : "ingredients";
-      asked = typeof saved.asked === "string" ? saved.asked : "";
-      results = saved.results;
-      open = !!saved.open;
-      page = Math.max(0, Math.min(pageCount() - 1, Number(saved.page) || 0));
-    } catch (e) { /* ignore a broken cache */ }
+  function canTurn(dir) {
+    if (flipJob) return false;
+    if (aiOpen) {
+      if (dir < 0) return true;
+      return aiIndex < results.length - 1;
+    }
+    if (!open) return dir > 0;
+    if (dir < 0) return true;
+    return !atEnd();
+  }
+  function go(dir) {
+    if (flipJob) return;
+    readForm();
+    if (!open) { if (dir > 0) openBook(); return; }
+    if (dir < 0 && page === 0) { closeBook(); return; }
+    if (dir > 0 && atEnd()) return;
+    var next = clamp(page + dir * step());
+    if (next === page) return;
+    flipBook(dir, next);
+    if (flipJob) finishFlip(true);
+  }
+  function turnAi(dir) {
+    if (flipJob) return;
+    rememberAsk();
+    if (dir < 0 && aiIndex <= 0) { aiOpen = false; render(); return; }
+    var next = aiIndex + dir;
+    if (next < 0 || next >= results.length) return;
+    var leaf = document.querySelector(".ai-leaf");
+    var pageEl = leaf && leaf.querySelector(".ai-design");
+    if (!leaf || !pageEl || reducedMotion()) { aiIndex = next; render(); return; }
+    runFlip({
+      hinge: dir > 0 ? "left" : "right",
+      coverEl: pageEl,
+      underEl: leaf,
+      frontHTML: pageEl.outerHTML,
+      underHTML: designArticle(next),
+      backHTML: verso(),
+      clip: !spreadMode(),
+      onCommit: function () { aiIndex = next; render(); }
+    });
+    if (flipJob && !pointer) finishFlip(true);
+  }
+  function flipBook(dir, next) {
+    if (reducedMotion()) { page = next; saveLocal(); render(); return; }
+    var spread = spreadMode();
+    var leaf = document.querySelector(dir > 0 ? ".leaf-right, .leaf" : ".leaf-left, .leaf");
+    if (spread) leaf = document.querySelector(dir > 0 ? ".leaf-right" : ".leaf-left");
+    var pageEl = leaf && leaf.querySelector(".page");
+    if (!leaf || !pageEl) { page = next; saveLocal(); render(); return; }
+    var frontIndex = spread ? (dir > 0 ? page + 1 : page) : page;
+    var underIndex = spread ? (dir > 0 ? next + 1 : next) : next;
+    var backIndex = spread ? (dir > 0 ? next : next + 1) : -1;
+    runFlip({
+      hinge: dir > 0 ? "left" : "right",
+      coverEl: pageEl,
+      underEl: leaf,
+      frontHTML: leafHtml(frontIndex, spread ? (dir > 0 ? "right" : "left") : "only"),
+      underHTML: leafHtml(underIndex, spread ? (dir > 0 ? "right" : "left") : "only"),
+      backHTML: backIndex < 0 ? verso() : leafHtml(backIndex, dir > 0 ? "left" : "right"),
+      clip: !spread,
+      onCommit: function () { page = next; saveLocal(); render(); }
+    });
+  }
+  function runFlip(opts) {
+    var book = document.getElementById("book");
+    var rect = opts.coverEl.getBoundingClientRect();
+    var host = book.getBoundingClientRect();
+    var original = opts.underEl.innerHTML;
+    opts.underEl.innerHTML = opts.underHTML;
+    var node = document.createElement("div");
+    node.className = "flip hinge-" + opts.hinge;
+    node.inert = true;
+    node.style.left = (rect.left - host.left) + "px";
+    node.style.top = (rect.top - host.top) + "px";
+    node.style.width = rect.width + "px";
+    node.style.height = rect.height + "px";
+    node.style.transformOrigin = opts.hinge === "left" ? "left center" : "right center";
+    node.innerHTML = '<div class="sheet front">' + stripIds(opts.frontHTML) + '<div class="shade"></div></div>' +
+      '<div class="sheet back">' + stripIds(opts.backHTML) + "</div>";
+    book.appendChild(node);
+    if (opts.clip) book.classList.add("clip-flip");
+    flipJob = { node: node, book: book, underEl: opts.underEl, original: original, onCommit: opts.onCommit, hinge: opts.hinge, width: rect.width, p: 0 };
+    setFlipProgress(0);
+    return flipJob;
+  }
+  function setFlipProgress(p) {
+    if (!flipJob) return;
+    flipJob.p = Math.max(0, Math.min(1, p));
+    var deg = (flipJob.hinge === "left" ? -180 : 180) * flipJob.p;
+    flipJob.node.style.transform = "rotateY(" + deg + "deg)";
+    var shade = flipJob.node.querySelector(".shade");
+    if (shade) shade.style.opacity = String(Math.sin(flipJob.p * Math.PI));
+  }
+  function finishFlip(commit) {
+    var job = flipJob;
+    if (!job) return;
+    var from = job.p;
+    var target = commit ? 1 : 0;
+    var start = performance.now();
+    var ms = 280 + 460 * Math.abs(target - from);
+    function frame(now) {
+      if (flipJob !== job) return;
+      var t = Math.min(1, (now - start) / ms);
+      var e = 1 - Math.pow(1 - t, 3);
+      setFlipProgress(from + (target - from) * e);
+      if (t < 1) requestAnimationFrame(frame);
+      else settleFlip(job, commit);
+    }
+    if (Math.abs(target - from) < 0.01) settleFlip(job, commit);
+    else requestAnimationFrame(frame);
+  }
+  function settleFlip(job, commit) {
+    if (flipJob !== job) return;
+    job.node.remove();
+    job.book.classList.remove("clip-flip");
+    flipJob = null;
+    if (commit) job.onCommit();
+    else render();
+  }
+  function onPointerDown(event) {
+    if (flipJob && flipJob.playing) return;
+    if (event.button != null && event.button !== 0) return;
+    if (event.target.closest("input, textarea, button, select, a, label")) return;
+    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, lx: event.clientX, lt: Date.now(), active: false };
+  }
+  function onPointerMove(event) {
+    if (!pointer || event.pointerId !== pointer.id) return;
+    var dx = event.clientX - pointer.x;
+    var dy = event.clientY - pointer.y;
+    if (!pointer.active) {
+      if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return;
+      if (Math.abs(dy) > Math.abs(dx)) { pointer = null; return; }
+      var dir = dx < 0 ? 1 : -1;
+      if (!canTurn(dir)) { pointer = null; return; }
+      pointer.dir = dir;
+      pointer.active = true;
+      swallowClick = true;
+      beginDrag(dir);
+      if (!flipJob) { pointer = null; return; }
+      try { event.currentTarget.setPointerCapture(event.pointerId); } catch (err) {}
+    }
+    if (!flipJob) return;
+    var delta = pointer.dir > 0 ? -dx : dx;
+    setFlipProgress(delta / (flipJob.width || 280));
+    pointer.lx = event.clientX;
+    pointer.lt = Date.now();
+    event.preventDefault();
+  }
+  function onPointerUp(event) {
+    if (!pointer || (event.pointerId != null && event.pointerId !== pointer.id)) return;
+    var active = pointer.active;
+    var dir = pointer.dir;
+    var flick = dir && ((dir > 0 && pointer.x - event.clientX > 70) || (dir < 0 && event.clientX - pointer.x > 70));
+    pointer = null;
+    if (!active || !flipJob) return;
+    finishFlip(flipJob.p > 0.27 || (flick && flipJob.p > 0.08));
+  }
+  function beginDrag(dir) {
+    readForm();
+    rememberAsk();
+    if (aiOpen) {
+      if (dir < 0 && aiIndex <= 0) { aiOpen = false; render(); return; }
+      var next = aiIndex + dir;
+      var leaf = document.querySelector(".ai-leaf");
+      var pageEl = leaf && leaf.querySelector(".ai-design");
+      if (!leaf || !pageEl) return;
+      runFlip({
+        hinge: dir > 0 ? "left" : "right",
+        coverEl: pageEl,
+        underEl: leaf,
+        frontHTML: pageEl.outerHTML,
+        underHTML: designArticle(next),
+        backHTML: verso(),
+        clip: !spreadMode(),
+        onCommit: function () { aiIndex = next; render(); }
+      });
+      return;
+    }
+    if (!open) { openBook(); return; }
+    if (dir < 0 && page === 0) { closeBook(); return; }
+    var next = clamp(page + dir * step());
+    flipBook(dir, next);
+    if (flipJob) flipJob.playing = false;
+  }
+
+  function compressFile(file) {
+    return new Promise(function (resolve, reject) {
+      var objectUrl = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var max = 1000;
+        var scale = Math.min(1, max / Math.max(img.width, img.height));
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(objectUrl);
+        var url = canvas.toDataURL("image/jpeg", 0.72);
+        if (url.length > 380000) url = canvas.toDataURL("image/jpeg", 0.52);
+        if (url.length > 380000) url = canvas.toDataURL("image/jpeg", 0.38);
+        if (url.length > 400000) reject(new Error("large"));
+        else resolve(url);
+      };
+      img.onerror = function () { URL.revokeObjectURL(objectUrl); reject(new Error("decode")); };
+      img.src = objectUrl;
+    });
+  }
+  function shrinkDataUrl(url) {
+    if (!url || url.indexOf("data:") !== 0 || url.length < 300000) return Promise.resolve(url);
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () {
+        var max = 1000;
+        var scale = Math.min(1, max / Math.max(img.width, img.height));
+        var canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+        var next = canvas.toDataURL("image/jpeg", 0.7);
+        resolve(next.length < url.length ? next : url);
+      };
+      img.onerror = function () { resolve(url); };
+      img.src = url;
+    });
+  }
+
+  function saveDraft() {
+    readForm();
+    var title = draft.title.trim();
+    var ingredients = draft.ingredients.map(function (row) {
+      return { name: row.name.trim(), amount: row.amount.trim() };
+    }).filter(function (row) { return row.name; });
+    var steps = draft.steps.map(function (line) { return line.trim(); }).filter(Boolean);
+    if (!title || !ingredients.length || !steps.length) {
+      message = "Add a title, one ingredient, and one step.";
+      bad = true;
+      var status = document.getElementById("form-status");
+      if (status) { status.textContent = message; status.classList.add("bad"); }
+      else render();
+      return;
+    }
+    var image = null;
+    if (draft.photoData && draft.photoData.indexOf("data:image/") === 0) {
+      image = { source: "upload", url: draft.photoData, credit: "", license: "", page: "" };
+    } else if (/^https:\/\//.test(draft.photoUrl.trim())) {
+      image = { source: "url", url: draft.photoUrl.trim(), credit: "", license: "", page: "" };
+    }
+    recipes.push({
+      id: uid(),
+      title: title,
+      summary: "",
+      cuisine: "",
+      minutes: null,
+      servings: null,
+      notes: draft.notes.trim(),
+      ingredients: ingredients,
+      steps: steps,
+      image: image,
+      source: "user",
+      createdAt: Date.now()
+    });
+    draft = emptyDraft();
+    message = "";
+    bad = false;
+    updatedAt = Date.now();
+    open = true;
+    var index = recipes.length - 1;
+    page = clamp(index + 1);
+    if (spreadMode() && (index + 1) % 2) page = index;
+    saveLocal();
+    pushBook();
+    toast("Saved in the cookbook.");
+    render();
+  }
+
+  function addAi(index) {
+    var recipe = results[index];
+    if (!recipe || added[index]) return;
+    var image = safeImage(recipe.image);
+    var finish = function (url) {
+      if (image && url) image = { source: image.source || "url", url: url, credit: image.credit || "", license: image.license || "", page: image.page || "" };
+      recipes.push({
+        id: uid(),
+        title: recipe.title,
+        summary: recipe.summary || "",
+        cuisine: recipe.cuisine || "",
+        minutes: recipe.minutes || null,
+        servings: recipe.servings || null,
+        notes: recipe.notes || "",
+        ingredients: (recipe.ingredients || []).map(function (item) { return { name: item.name, amount: item.amount || "" }; }),
+        steps: (recipe.steps || []).slice(),
+        image: image,
+        source: "ai",
+        createdAt: Date.now()
+      });
+      added[index] = true;
+      updatedAt = Date.now();
+      saveLocal();
+      pushBook();
+      toast("Added a page to the cookbook.");
+      render();
+    };
+    if (image && image.url && image.url.indexOf("data:") === 0) shrinkDataUrl(image.url).then(finish);
+    else finish(image ? image.url : "");
+  }
+
+  function sampleAi() {
+    return [{
+      title: "Skillet lime chicken",
+      summary: "Crisp edges, bright lime, done on a weeknight.",
+      cuisine: "Weeknight", minutes: 35, servings: 2, notes: "The skin stays crisp if the pan is hot before the chicken goes in.",
+      ingredients: [
+        { name: "chicken thighs", amount: "400 g", from_list: true },
+        { name: "rice", amount: "150 g", from_list: true },
+        { name: "lime", amount: "1", from_list: true },
+        { name: "oil", amount: "1 tbsp", from_list: false }
+      ],
+      steps: ["Heat the oil until it shimmers.", "Cook the chicken until the skin is crisp.", "Serve over the rice with the lime."],
+      image: { source: "preview", url: plateSvg("chicken"), credit: "", license: "", page: "" }
+    }, {
+      title: "Lime rice with crisp chicken",
+      summary: "The rice takes the lime, the chicken stays in the pan.",
+      cuisine: "Weeknight", minutes: 30, servings: 2, notes: "A pinch of salt in the rice water is enough.",
+      ingredients: [
+        { name: "rice", amount: "180 g", from_list: true },
+        { name: "chicken thighs", amount: "2", from_list: true },
+        { name: "lime", amount: "1", from_list: true }
+      ],
+      steps: ["Simmer the rice.", "Brown the chicken.", "Finish with lime."],
+      image: { source: "preview", url: plateSvg("rice"), credit: "", license: "", page: "" }
+    }];
   }
   function suggest() {
-    var text = document.getElementById("have").value.trim();
-    asked = text;
+    rememberAsk();
+    var text = asked.trim();
     if (text.length < 3) { message = "Add a little more detail first."; bad = true; render(); return; }
+    if (preview()) {
+      busy = false;
+      bad = false;
+      message = "";
+      added = {};
+      results = sampleAi();
+      aiIndex = 0;
+      render();
+      return;
+    }
     busy = true; bad = false; message = "The book is being written…"; render();
     WdApi.request("recipes", "/api/recipes", { method: "POST", body: { mode: mode, text: text } }).then(function (res) {
       busy = false;
       if (!res.ok) { message = (res.json && res.json.error) || "The recipe worker isn’t ready yet."; bad = true; render(); return; }
       results = Array.isArray(res.json.recipes) ? res.json.recipes : [];
+      added = {};
+      aiIndex = 0;
       message = results.length ? "" : "Nothing usable came back.";
       bad = !results.length;
-      page = results.length ? (wide() ? 0 : 1) : 0;
       render();
     }, function () {
       busy = false;
@@ -216,43 +831,183 @@
       render();
     });
   }
-  function preview() {
-    var host = location.hostname;
-    return (host === "localhost" || host === "127.0.0.1") && new URLSearchParams(location.search).get("preview") === "1";
+
+  function packRecipes() {
+    return recipes.map(function (recipe) {
+      var copy = {};
+      Object.keys(recipe).forEach(function (key) { copy[key] = recipe[key]; });
+      return copy;
+    });
   }
+  function saveLocal() {
+    var payload = {
+      updatedAt: updatedAt,
+      recipes: packRecipes(),
+      open: open,
+      page: page,
+      single: singlePref,
+      draft: draft,
+      asked: asked,
+      mode: mode
+    };
+    try { localStorage.setItem(KEY, JSON.stringify(payload)); }
+    catch (e) {
+      try {
+        payload.recipes.forEach(function (recipe) {
+          if (recipe.image && recipe.image.url && String(recipe.image.url).indexOf("data:") === 0) recipe.image = null;
+        });
+        payload.draft = emptyDraft();
+        localStorage.setItem(KEY, JSON.stringify(payload));
+        toast("Saved the words. A photo was too big for this browser.");
+      } catch (err) { /* the book is still in memory */ }
+    }
+    try { localStorage.setItem(PREF, singlePref ? "1" : "0"); } catch (e) {}
+  }
+  function loadLocal() {
+    try { singlePref = localStorage.getItem(PREF) === "1"; } catch (e) { singlePref = false; }
+    if (preview()) return;
+    try {
+      var saved = JSON.parse(localStorage.getItem(KEY) || "null");
+      if (!saved) return;
+      if (Array.isArray(saved.recipes)) recipes = saved.recipes;
+      updatedAt = Number(saved.updatedAt) || 0;
+      open = !!saved.open;
+      page = clamp(Number(saved.page) || 0);
+      if (saved.draft && typeof saved.draft === "object") draft = saved.draft;
+      if (!Array.isArray(draft.ingredients) || !draft.ingredients.length) draft.ingredients = emptyDraft().ingredients;
+      if (!Array.isArray(draft.steps) || !draft.steps.length) draft.steps = emptyDraft().steps;
+      asked = typeof saved.asked === "string" ? saved.asked : "";
+      mode = saved.mode === "ingredients" ? "ingredients" : "describe";
+    } catch (e) { /* ignore a broken cache */ }
+  }
+  function pushBook() {
+    if (preview() || !window.WdApi) return;
+    var sent = updatedAt;
+    WdApi.request("recipes", "/api/book", { method: "PUT", body: { updatedAt: updatedAt, recipes: packRecipes() } }).then(function (res) {
+      if (!res.ok) {
+        syncNote = (res.json && res.json.error) || "Saved on this device. Sync will retry.";
+        paintNote();
+        return;
+      }
+      if (updatedAt === sent && res.json) {
+        updatedAt = Number(res.json.updatedAt) || updatedAt;
+        if (Array.isArray(res.json.recipes)) recipes = res.json.recipes;
+        saveLocal();
+      }
+      syncNote = "Saved across your devices.";
+      paintNote();
+    }, function () {
+      syncNote = "Saved on this device. It will sync when the worker answers.";
+      paintNote();
+    });
+  }
+  function syncBook() {
+    if (preview() || !window.WdApi) return;
+    WdApi.request("recipes", "/api/book").then(function (res) {
+      if (!res.ok) {
+        syncNote = res.status === 503
+          ? "Saved on this device. The worker needs a RECIPES store before it can sync."
+          : ((res.json && res.json.error) || "Saved on this device. Sync will retry.");
+        paintNote();
+        return;
+      }
+      var remoteAt = Number(res.json.updatedAt) || 0;
+      if (remoteAt > updatedAt) {
+        recipes = Array.isArray(res.json.recipes) ? res.json.recipes : [];
+        updatedAt = remoteAt;
+        page = clamp(page);
+        saveLocal();
+        syncNote = "Saved across your devices.";
+        render();
+      } else if (updatedAt > remoteAt) {
+        pushBook();
+      } else if (recipes.length) {
+        syncNote = "Saved across your devices.";
+        paintNote();
+      }
+    }, function () {
+      syncNote = "Saved on this device.";
+      paintNote();
+    });
+  }
+
+  function seedPreview() {
+    recipes = [{
+      id: "preview-chicken",
+      title: "Crispy lime chicken",
+      summary: "A weeknight plate with a sharp lime finish.",
+      cuisine: "Weeknight", minutes: 35, servings: 2,
+      notes: "Let the skin render before you move the thighs.",
+      ingredients: [
+        { name: "chicken thighs", amount: "400 g" },
+        { name: "rice", amount: "150 g" },
+        { name: "lime", amount: "1" },
+        { name: "oil", amount: "1 tbsp" }
+      ],
+      steps: ["Heat the oil until it shimmers.", "Cook the chicken until the skin is crisp.", "Serve over the rice with the lime."],
+      image: { source: "preview", url: plateSvg("chicken"), credit: "", license: "", page: "" },
+      source: "user",
+      createdAt: Date.now()
+    }, {
+      id: "preview-rice",
+      title: "Lime rice with crisp chicken",
+      summary: "Rice first, chicken in the same pan.",
+      cuisine: "Weeknight", minutes: 30, servings: 2,
+      notes: "Salt the rice water, not the finished plate.",
+      ingredients: [
+        { name: "rice", amount: "180 g" },
+        { name: "chicken thighs", amount: "2" },
+        { name: "lime", amount: "1" }
+      ],
+      steps: ["Simmer the rice.", "Brown the chicken.", "Finish with lime."],
+      image: { source: "preview", url: plateSvg("rice"), credit: "", license: "", page: "" },
+      source: "user",
+      createdAt: Date.now()
+    }];
+    updatedAt = 1;
+  }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    var tag = event.target && event.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (event.key === "Escape" && aiOpen) { rememberAsk(); aiOpen = false; render(); return; }
+    var nextKey = event.key === "ArrowRight" || event.key === "PageDown";
+    var prevKey = event.key === "ArrowLeft" || event.key === "PageUp";
+    if (!nextKey && !prevKey) return;
+    if (!document.getElementById("book")) return;
+    event.preventDefault();
+    if (aiOpen) turnAi(nextKey ? 1 : -1);
+    else go(nextKey ? 1 : -1);
+  });
+  window.addEventListener("resize", function () {
+    if (flipJob) return;
+    var now = spreadMode();
+    var wrap = document.querySelector(".book-wrap");
+    var was = wrap && wrap.getAttribute("data-layout") === "spread";
+    if (now !== was) { page = clamp(page); render(); }
+  });
+
   function boot() {
+    var params = new URLSearchParams(location.search);
+    if (params.get("fresh") === "1") {
+      try { localStorage.removeItem(PREF); } catch (e) {}
+    }
+    loadLocal();
     if (preview()) {
-      asked = "chicken thighs, rice, lime";
-      results = [{
-        title: "Crispy lime chicken",
-        summary: "A preview page. The real book still asks for the key.",
-        cuisine: "Weeknight", minutes: 35, servings: 2,
-        ingredients: [
-          { name: "chicken thighs", amount: "400 g", from_list: true },
-          { name: "rice", amount: "150 g", from_list: true },
-          { name: "lime", amount: "1", from_list: true },
-          { name: "oil", amount: "1 tbsp", from_list: false }
-        ],
-        steps: ["Heat the oil until it shimmers.", "Cook the chicken until the skin is crisp.", "Serve over the rice with the lime."]
-      }, {
-        title: "Lime rice with crisp chicken",
-        summary: "The facing page, for the open book.",
-        cuisine: "Weeknight", minutes: 30, servings: 2,
-        ingredients: [
-          { name: "rice", amount: "180 g", from_list: true },
-          { name: "chicken thighs", amount: "2", from_list: true },
-          { name: "lime", amount: "1", from_list: true }
-        ],
-        steps: ["Simmer the rice.", "Brown the chicken.", "Finish with lime."]
-      }];
+      seedPreview();
+      if (params.get("open") === "1") open = true;
       render();
       return;
     }
-    restore();
     WdGate.open({
       title: "Recipes",
       kicker: "private",
-      onReady: function (ctx) { WdApi.setSecret(ctx.secret); render(); }
+      onReady: function (ctx) {
+        WdApi.setSecret(ctx.secret);
+        render();
+        syncBook();
+      }
     });
   }
   boot();

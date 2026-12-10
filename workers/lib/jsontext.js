@@ -29,6 +29,7 @@ export function asRecipes(value) {
       servings: Number(item.servings) > 0 ? Math.min(24, Math.round(Number(item.servings))) : null,
       tastes: Array.isArray(item.tastes) ? item.tastes.map((taste) => String(taste).slice(0, 40)).slice(0, 6) : [],
       image_query: String(item.image_query || item.title || "home cooked meal").slice(0, 120),
+      notes: String(item.notes || "").replace(/\s+/g, " ").trim().slice(0, 600),
       ingredients: ingredients.slice(0, 24).map((entry) => ({
         name: String(entry.name || entry.item || "").slice(0, 80),
         amount: String(entry.amount || entry.qty || "").slice(0, 80),

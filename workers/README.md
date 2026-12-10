@@ -55,13 +55,23 @@ If the page says the token can’t read the calendar, the refresh token was mint
 
 Suggests recipes with Workers AI on the free tier (`@cf/meta/llama-3.1-8b-instruct-fast`, then `@cf/meta/llama-3.2-3b-instruct`). Photos come from TheMealDB, then Openverse, then Wikimedia Commons. A missing photo falls back to `@cf/black-forest-labs/flux-1-schnell` (4 steps). The free Workers AI allowance is 10,000 neurons a day. The worker also stops at 12 recipe requests an hour.
 
+The worker already has the Workers AI binding. Saved cookbook pages live in a **KV namespace bound as `RECIPES`**. Photos are stored as separate KV keys (`book:img:<id>`) so one picture does not overflow the index. `ASSISTANT_KEY_SHA256` is unchanged. If that secret is already set, do not set it again and do not rotate it.
+
+Create the namespace once, paste the id into `workers/wd-recipes/wrangler.jsonc` in place of `REPLACE_WITH_RECIPES_KV_ID`, then deploy:
+
 ```bash
 cd workers/wd-recipes
-npx wrangler secret put ASSISTANT_KEY_SHA256
+npx wrangler kv namespace create RECIPES
 npx wrangler deploy
 ```
 
-The `[ai]` binding is already in `wrangler.jsonc`. No other secret.
+`npx wrangler kv namespace create RECIPES` prints an id. That id is the only new value. The binding name in wrangler must stay `RECIPES`. No new secret. The page still saves on the device if this binding is missing, and starts syncing after the deploy.
+
+A first-time worker (no key hash yet) still needs the existing secret before the API will answer. Skip this when the secret is already there:
+
+```bash
+npx wrangler secret put ASSISTANT_KEY_SHA256
+```
 
 ## wd-ai-news
 
