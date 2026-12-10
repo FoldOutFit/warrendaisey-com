@@ -746,47 +746,49 @@
       if (readGo) readGo.addEventListener("click", function () { readShots(); });
       var videoGo = document.getElementById("video-go");
       if (videoGo) videoGo.addEventListener("click", function () { readVideo(); });
-      var findForm = document.getElementById("book-find");
-      if (findForm) findForm.addEventListener("submit", function (event) { event.preventDefault(); });
-      var finder = document.getElementById("book-search");
-      if (finder) finder.addEventListener("input", function () {
-        findQuery = finder.value;
+    }
+    var findForm = document.getElementById("book-find");
+    if (findForm) findForm.addEventListener("submit", function (event) { event.preventDefault(); });
+    var finder = document.getElementById("book-search");
+    if (finder) finder.addEventListener("input", function () {
+      findQuery = finder.value;
+      findOpen = !!findQuery.trim();
+      runFind();
+    });
+    book.querySelectorAll("[data-find]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        findMode = btn.getAttribute("data-find") || "all";
         findOpen = !!findQuery.trim();
         runFind();
+        render();
+        var again = document.getElementById("book-search");
+        if (again) again.focus();
       });
-      book.querySelectorAll("[data-find]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          findMode = btn.getAttribute("data-find") || "all";
-          findOpen = !!findQuery.trim();
-          runFind();
-          render();
-          var again = document.getElementById("book-search");
-          if (again) again.focus();
-        });
+    });
+    var summarizeAll = document.getElementById("summarize-all");
+    if (summarizeAll) summarizeAll.addEventListener("click", function () {
+      queueSummary(recipes.filter(function (recipe) { return recipe && !recipe.taste; }).map(function (recipe) { return recipe.id; }));
+    });
+    var fillMissing = document.getElementById("fill-missing");
+    if (fillMissing) fillMissing.addEventListener("click", function () {
+      queueComplete(recipes.filter(needsFill).map(function (recipe) { return recipe.id; }));
+    });
+    book.querySelectorAll("[data-find-id]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = btn.getAttribute("data-find-id");
+        findOpen = false;
+        var index = pageIndexOfId(id);
+        if (index >= 0) { open = true; page = clamp(index); }
+        render();
       });
-      var summarizeAll = document.getElementById("summarize-all");
-      if (summarizeAll) summarizeAll.addEventListener("click", function () {
-        queueSummary(recipes.filter(function (recipe) { return recipe && !recipe.taste; }).map(function (recipe) { return recipe.id; }));
-      });
-      var fillMissing = document.getElementById("fill-missing");
-      if (fillMissing) fillMissing.addEventListener("click", function () {
-        queueComplete(recipes.filter(needsFill).map(function (recipe) { return recipe.id; }));
-      });
-      book.querySelectorAll("[data-find-id]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          var id = btn.getAttribute("data-find-id");
-          findOpen = false;
-          var index = pageIndexOfId(id);
-          if (index >= 0) { open = true; page = clamp(index); }
-          render();
-        });
-      });
-      book.querySelectorAll(".retry-summary").forEach(function (btn) {
-        btn.addEventListener("click", function () { queueSummary([btn.getAttribute("data-id")]); });
-      });
-      book.querySelectorAll(".fill-missing").forEach(function (btn) {
-        btn.addEventListener("click", function () { queueComplete([btn.getAttribute("data-id")]); });
-      });
+    });
+    book.querySelectorAll(".retry-summary").forEach(function (btn) {
+      btn.addEventListener("click", function () { queueSummary([btn.getAttribute("data-id")]); });
+    });
+    book.querySelectorAll(".fill-missing").forEach(function (btn) {
+      btn.addEventListener("click", function () { queueComplete([btn.getAttribute("data-id")]); });
+    });
+    if (form) {
       ["photo-camera", "photo-read"].forEach(function (id) {
         var input = document.getElementById(id);
         if (!input) return;
