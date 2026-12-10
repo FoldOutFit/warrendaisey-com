@@ -423,8 +423,47 @@ dialog.sheet {
   color: var(--ink);
 }
 dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
-.sheet-body { padding: 16px 16px calc(16px + var(--safe-b)); overflow: auto; max-height: min(88dvh, 760px); }
-.sheet-body h2 { margin: 0 0 8px; letter-spacing: -0.03em; }
+.sheet-body { position: relative; padding: 8px 16px calc(16px + var(--safe-b)); overflow: auto; max-height: min(88dvh, 760px); }
+.sheet-x {
+  position: sticky;
+  top: 0;
+  float: right;
+  width: 44px;
+  height: 44px;
+  margin: 0 0 0 8px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #182230;
+  font-size: 26px;
+  line-height: 1;
+  z-index: 2;
+}
+.sheet-body h2 { margin: 0 0 8px; padding-right: 8px; letter-spacing: -0.03em; }
+.import-status[data-state="error"], #import-status[data-state="error"] { color: #ffb4ad; }
+.seg { display: flex; gap: 4px; padding: 4px; margin: 0 0 8px; border-radius: 12px; background: #182230; position: sticky; top: 0; z-index: 2; }
+.seg button { flex: 1; min-height: 40px; border: 0; border-radius: 9px; background: transparent; font-weight: 650; }
+.seg button[aria-pressed="true"] { background: rgba(255, 176, 32, 0.22); color: white; }
+.item-row { display: flex; gap: 6px; align-items: center; }
+.item-row .row { width: auto; flex: 1; min-width: 0; text-align: left; }
+.item-tools { display: flex; gap: 4px; flex: none; }
+.item-tools .ghost { min-height: 44px; display: inline-flex; align-items: center; }
+.leg { margin: 4px 0 8px 8px; padding: 4px 0 4px 10px; border-left: 2px solid rgba(255, 176, 32, 0.5); }
+.leg-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.leg-row span { min-width: 0; font-size: 13px; }
+.leg-row select { flex: 0 0 132px; min-height: 40px; font-size: 16px; }
+.leg-warn { display: block; color: #ffb4ad; }
+.stop-tools { display: flex; gap: 6px; }
+.cal-head { display: flex; align-items: center; gap: 6px; margin: 8px 0; }
+.cal-head strong { flex: 1; text-align: center; font-size: 14px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.cal-grid > span:not(.cal-cell) { color: var(--muted); font-size: 10px; text-align: center; }
+.cal-cell, .cal-empty { min-height: 44px; border-radius: 8px; background: rgba(255, 255, 255, 0.04); }
+.cal-cell { border: 0; color: inherit; padding: 3px; text-align: left; overflow: hidden; }
+.cal-cell strong { display: block; font-size: 12px; }
+.cal-cell small, .cal-cell em { display: block; font-size: 10px; font-style: normal; white-space: nowrap; overflow: hidden; }
+.cal-cell[aria-pressed="true"] { outline: 1px solid #ffb020; background: rgba(255, 176, 32, 0.16); }
+.cal-span { display: block; height: 3px; margin-top: 2px; border-radius: 99px; background: #ffb020; }
+.day h3 { margin: 14px 0 6px; font-size: 0.95rem; }
 .sheet-body label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .sheet-body input, .sheet-body select {
   width: 100%;
@@ -487,6 +526,9 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
     height: 30%;
     min-height: 140px;
   }
+  .shell[data-open="itinerary"][data-itin="map"] .panel { flex: 0 1 32%; }
+  .shell[data-open="itinerary"][data-itin="map"] .stage { flex: 1 1 auto; height: auto; min-height: 180px; }
+  .shell[data-open="itinerary"][data-itin="calendar"] .stage { flex: 0 0 24%; min-height: 112px; }
 }
 @media (max-width: 520px) {
   .tbtn { min-width: 44px; padding: 0 8px; font-size: 14px; }

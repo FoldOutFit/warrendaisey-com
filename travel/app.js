@@ -12,9 +12,18 @@
   var view = "places";
   var keySecret = "";
   var PARSE_URL = "https://wd-recipes.wtdaisey.workers.dev/api/travel/parse";
+  var SCAN_URL = "https://wd-recipes.wtdaisey.workers.dev/api/travel/scan";
   var importDraft = null;
+  var importJob = null;
   var selectedTripId = "";
   var fitNext = false;
+  var itinView = "list";
+  var calMode = "month";
+  var calCursor = "";
+  var focusDay = "";
+  var sheetDirty = false;
+  var routeToken = {};
+  var locating = {};
   var state = null;
   var stats = null;
   var map = null;
@@ -80,9 +89,9 @@
       { id: "mex", title: "Mexico City", start: "2026-01-20", end: "2026-01-24", stops: [stop("Mexico City", "MX", "", 19.4326, -99.1332, "2026-01-20", "2026-01-24")] },
       { id: "lis", title: "Lisbon", start: "2026-12-09", end: "2026-12-14", stops: [stop("Lisbon", "PT", "", 38.7223, -9.1393, "2026-12-09", "2026-12-14")], items: [
         { id: "lf", kind: "flight", title: "Charlotte to Lisbon", date: "2026-12-09", time: "18:40", endDate: "2026-12-10", endTime: "07:55", airline: "TAP", flightNo: "TP202", confirmation: "ABC123" },
-        { id: "lh", kind: "stay", title: "Hotel da Baixa", date: "2026-12-10", time: "15:00", endDate: "2026-12-14", endTime: "11:00", address: "Rua da Prata 80, Lisbon", confirmation: "HTL9" },
-        { id: "la", kind: "activity", title: "Belém walk", date: "2026-12-10", time: "16:30" },
-        { id: "ln", kind: "reservation", title: "Time Out Market", date: "2026-12-11", time: "13:00", note: "Table under Warren" },
+        { id: "lh", kind: "stay", title: "Hotel da Baixa", date: "2026-12-10", time: "15:00", endDate: "2026-12-14", endTime: "11:00", address: "Rua da Prata 80, Lisbon", confirmation: "HTL9", lat: 38.7126, lon: -9.1372 },
+        { id: "la", kind: "activity", title: "Belém walk", date: "2026-12-10", time: "16:30", lat: 38.6916, lon: -9.216 },
+        { id: "ln", kind: "reservation", title: "Time Out Market", date: "2026-12-11", time: "13:00", note: "Table under Warren", lat: 38.7071, lon: -9.1457 },
         { id: "lt", kind: "transport", title: "Tram 28", date: "2026-12-11", time: "10:15" },
         { id: "lm", kind: "note", title: "Buy a transit card", date: "2026-12-11", time: "09:00" }
       ] }
@@ -97,6 +106,7 @@
     data.trips = (data.trips || []).map(function (trip) {
       trip.stops = trip.stops || [];
       trip.items = trip.items || [];
+      trip.legs = trip.legs || [];
       return trip;
     });
     data.marks = data.marks || { countries: {}, states: {}, cities: [] };
@@ -206,7 +216,8 @@
           }).join("") + '</nav>' +
         '</div>' +
         '<input id="file" type="file" accept=".vcf,.vcard,.csv,text/vcard,text/csv,text/x-vcard" hidden>' +
-        '<input id="pdf-file" type="file" accept="application/pdf,.pdf" hidden>' +
+        '<input id="pdf-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>' +
+        '<input id="shot-file" type="file" accept="image/jpeg,image/png,image/webp,image/*" multiple hidden>' +
         '<dialog class="sheet" id="sheet"></dialog>' +
       '</div>';
   }
@@ -250,6 +261,8 @@
   }
   function renderPanel() {
     var panel = document.getElementById("panel");
+    var shellNode = document.getElementById("shell");
+    if (shellNode) shellNode.dataset.itin = itinView;
     if (!panel || !stats) return;
     var html = "";
     if (view === "contacts") {
@@ -341,7 +354,11 @@
     return '<div class="item-row"><button type="button" class="row" data-action="edit-item" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '"><span><span class="kind">' +
       esc(kindLabel(item.kind)) + (when ? " · " + esc(when) : "") + '</span><br><strong>' + esc(item.title) + '</strong>' +
       (meta ? '<br><small>' + esc(meta) + '</small>' : "") + '</span></button>' +
-      (item.link ? '<a class="ghost" href="' + esc(item.link) + '" target="_blank" rel="noopener">Link</a>' : "") + '</div>';
+      '<span class="item-tools">' +
+      '<button type="button" class="tbtn icon" data-action="move-item" data-dir="-1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move earlier">↑</button>' +
+      '<button type="button" class="tbtn icon" data-action="move-item" data-dir="1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move later">↓</button>' +
+      (item.link ? '<a class="ghost" href="' + esc(item.link) + '" target="_blank" rel="noopener">Link</a>' : "") +
+      '</span></div>';
   }
   function todayBlock(trip) {
     var today = isoToday(new Date());
@@ -357,22 +374,247 @@
       (next ? '<p><strong>' + esc(next.title) + '</strong><br><small>' + esc((next.date || "") + (next.time ? " · " + next.time : "")) + '</small></p>' : '<p class="muted">Nothing else on this trip.</p>') +
       '</article></div>';
   }
-  function timeline(trip) {
-    var days = {};
+  function addIsoDays(iso, count) {
+    var parts = String(iso || "").split("-");
+    if (parts.length < 3) return iso;
+    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    date.setDate(date.getDate() + count);
+    return isoToday(date);
+  }
+  function eachDay(start, end, max) {
+    var out = [];
+    if (!start) return out;
+    var cursor = start;
+    var last = end && end >= start ? end : start;
+    var guard = 0;
+    while (cursor <= last && guard < max) {
+      out.push(cursor);
+      cursor = addIsoDays(cursor, 1);
+      guard += 1;
+    }
+    return out;
+  }
+  function listDays(trip) {
+    var withEvents = {};
     (trip.items || []).forEach(function (item) {
-      if (item.date) days[item.date] = true;
-      if (item.endDate) days[item.endDate] = true;
+      if (!item.date) return;
+      eachDay(item.date, item.endDate || item.date, 21).forEach(function (day) { withEvents[day] = true; });
     });
-    (trip.stops || []).forEach(function (stop) { if (stop.arrive) days[stop.arrive] = true; });
-    if (trip.start) days[trip.start] = true;
-    var list = Object.keys(days).sort();
-    if (!list.length) return '<p class="empty">Add a flight, stay, or plan for a day.</p>';
-    return list.map(function (day) {
-      var items = (trip.items || []).filter(function (item) { return onDay(item, day); }).sort(function (a, b) { return String(a.time || "").localeCompare(String(b.time || "")); });
-      var stops = (trip.stops || []).filter(function (stop) { return stop.arrive === day; }).map(function (stop) { return esc(stop.city); }).join(", ");
-      return '<section class="day"><h3>' + esc(day) + (stops ? " · " + stops : "") + '</h3>' +
-        (items.length ? items.map(function (item) { return itemLine(item, trip.id); }).join("") : '<p class="muted">No timed items.</p>') + '</section>';
+    (trip.stops || []).forEach(function (stop) { if (stop.arrive) withEvents[stop.arrive] = true; });
+    var span = trip.start ? eachDay(trip.start, trip.end || trip.start, 21) : [];
+    if (span.length && span.length <= 21 && (!trip.end || eachDay(trip.start, trip.end, 22).length <= 21)) return span;
+    if (trip.start) withEvents[trip.start] = true;
+    if (focusDay) withEvents[focusDay] = true;
+    return Object.keys(withEvents).sort();
+  }
+  function dayCity(trip, day) {
+    var stop = (trip.stops || []).filter(function (item) {
+      var arrive = item.arrive || trip.start;
+      var depart = item.depart || item.arrive || trip.end || arrive;
+      return arrive && arrive <= day && depart >= day;
+    })[0];
+    return stop ? stop.city : "";
+  }
+  function dayEvents(trip, day) {
+    var events = (trip.items || []).filter(function (item) { return onDay(item, day); }).map(function (item) {
+      return { id: item.id, kind: item.kind, title: item.title, time: item.time || "", lat: item.lat, lon: item.lon, address: item.address || "", item: item };
+    }).sort(function (a, b) { return String(a.time || "99:99").localeCompare(String(b.time || "99:99")); });
+    if (!events.length) {
+      (trip.stops || []).forEach(function (stop) {
+        if ((stop.arrive || trip.start) === day) events.push({ id: stop.id, kind: "place", title: stop.city, time: "", lat: stop.lat, lon: stop.lon, stop: stop });
+      });
+    }
+    return { city: dayCity(trip, day), events: events };
+  }
+  function formatMinutes(mins) {
+    if (!mins) return "";
+    if (mins < 60) return mins + " min";
+    var hours = Math.floor(mins / 60);
+    var minutes = mins % 60;
+    return hours + " h" + (minutes ? " " + minutes + " min" : "");
+  }
+  function legRecord(trip, key) {
+    return (trip.legs || []).filter(function (leg) { return leg.key === key; })[0] || null;
+  }
+  function legHtml(trip, a, b) {
+    var key = a.id + ">" + b.id;
+    var leg = legRecord(trip, key);
+    var modes = window.TravelRoute ? TravelRoute.modes : ["walk", "car", "transit", "train", "plane"];
+    var labels = { walk: "Walk", car: "Car or taxi", transit: "Transit", train: "Train", plane: "Plane" };
+    var guess = a.lat != null && b.lat != null && window.TravelRoute ? TravelRoute.suggest(TravelGeo.haversine(a, b)) : "car";
+    var selected = (leg && leg.mode) || guess;
+    var detail = "Checking the route…";
+    if (a.lat == null || b.lat == null) detail = "Needs a place on the map.";
+    else if (leg && leg.minutes) detail = formatMinutes(leg.minutes) + (leg.km ? " · " + leg.km + " km" : "") + (leg.estimate ? " · estimate" : " · routed");
+    var warn = leg && leg.fallback ? '<small class="leg-warn">Routing didn’t answer, so this is an estimate.</small>' : "";
+    return '<div class="leg"><div class="leg-row"><span>' + esc(a.title) + " → " + esc(b.title) + '</span><select data-action="leg-mode" data-key="' + esc(key) + '" aria-label="How to get there">' +
+      modes.map(function (mode) { return '<option value="' + mode + '"' + (selected === mode ? " selected" : "") + ">" + labels[mode] + "</option>"; }).join("") +
+      '</select></div><small>' + esc(detail) + "</small>" + warn + "</div>";
+  }
+  function dayBody(trip, day) {
+    if (!trip) return '<p class="muted">No trip that day.</p>';
+    var events = dayEvents(trip, day).events;
+    if (!events.length) return '<p class="muted">Nothing scheduled.</p>';
+    var html = "";
+    var prev = null;
+    events.forEach(function (event) {
+      if (prev && event.kind !== "note") {
+        if (prev.lat != null && event.lat != null) html += legHtml(trip, prev, event);
+        else html += '<p class="leg muted">Needs a place to estimate ' + esc(prev.title) + " → " + esc(event.title) + ".</p>";
+      }
+      if (event.item) html += itemLine(event.item, trip.id);
+      else html += '<div class="item-row"><p class="row"><strong>' + esc(event.title) + '</strong></p><span class="item-tools">' +
+        '<button type="button" class="tbtn icon" data-action="move-stop" data-dir="-1" data-trip="' + esc(trip.id) + '" data-id="' + esc(event.id) + '" aria-label="Move stop earlier">↑</button>' +
+        '<button type="button" class="tbtn icon" data-action="move-stop" data-dir="1" data-trip="' + esc(trip.id) + '" data-id="' + esc(event.id) + '" aria-label="Move stop later">↓</button></span></div>';
+      if (event.kind !== "note") prev = event;
+    });
+    return html;
+  }
+  function locateItems(trip) {
+    (trip.items || []).forEach(function (item) {
+      if (item.lat != null || locating[item.id]) return;
+      if (item.kind === "note" || item.kind === "flight") return;
+      var place = item.address || "";
+      if (!place && (item.kind === "activity" || item.kind === "reservation" || item.kind === "stay" || item.kind === "transport")) {
+        var city = dayCity(trip, item.date);
+        if (city && item.title) place = item.title + ", " + city;
+      }
+      if (!place) return;
+      locating[item.id] = true;
+      var key = TravelGeo.norm(place);
+      var apply = function (hit) {
+        delete locating[item.id];
+        if (!hit) return;
+        item.lat = hit.lat;
+        item.lon = hit.lon;
+        if (view === "itinerary" && chosenTrip() && chosenTrip().id === trip.id) {
+          renderPanel();
+          paintRoute();
+          persist();
+        }
+      };
+      if (state.geoCache[key]) { Promise.resolve().then(function () { apply(state.geoCache[key]); }); return; }
+      TravelGeo.search(place).then(function (hit) {
+        if (hit) state.geoCache[key] = { lat: hit.lat, lon: hit.lon, country: hit.country };
+        apply(hit);
+      }, function () { delete locating[item.id]; });
+    });
+  }
+  function ensureLegs(trip) {
+    if (!window.TravelRoute) return;
+    var jobs = [];
+    listDays(trip).forEach(function (day) {
+      var prev = null;
+      dayEvents(trip, day).events.forEach(function (event) {
+        if (event.kind === "note") return;
+        if (prev && prev.lat != null && event.lat != null) {
+          var key = prev.id + ">" + event.id;
+          var existing = legRecord(trip, key);
+          if (!(existing && existing.minutes && !existing.stale)) jobs.push({ key: key, a: prev, b: event, mode: existing && existing.mode });
+        }
+        prev = event;
+      });
+    });
+    if (!jobs.length) return;
+    var token = (routeToken[trip.id] || 0) + 1;
+    routeToken[trip.id] = token;
+    Promise.all(jobs.map(function (job) {
+      return TravelRoute.leg(job.a, job.b, job.mode).then(function (result) {
+        result.key = job.key;
+        result.from = job.a.id;
+        result.to = job.b.id;
+        result.stale = false;
+        return result;
+      });
+    })).then(function (legs) {
+      if (routeToken[trip.id] !== token) return;
+      var keys = {};
+      legs.forEach(function (leg) { keys[leg.key] = leg; });
+      trip.legs = (trip.legs || []).filter(function (leg) { return !keys[leg.key]; }).concat(legs);
+      if (view === "itinerary" && chosenTrip() && chosenTrip().id === trip.id) {
+        renderPanel();
+        persist();
+      }
+    }, function () {});
+  }
+  function routePoints(trip) {
+    if (!trip) return [];
+    function pointsFor(day) {
+      var events = dayEvents(trip, day).events.filter(function (event) { return event.kind !== "note" && event.lat != null && event.lon != null; });
+      if (events.length) return events;
+      return (trip.stops || []).filter(function (stop) {
+        var arrive = stop.arrive || trip.start;
+        var depart = stop.depart || stop.arrive || trip.end || arrive;
+        return stop.lat != null && arrive && arrive <= day && depart >= day;
+      }).map(function (stop) { return { id: stop.id, title: stop.city, lat: stop.lat, lon: stop.lon }; });
+    }
+    if (focusDay) return pointsFor(focusDay);
+    var timed = [];
+    listDays(trip).forEach(function (day) {
+      dayEvents(trip, day).events.forEach(function (event) {
+        if (event.kind !== "note" && event.lat != null) timed.push(event);
+      });
+    });
+    if (timed.length) return timed;
+    return (trip.stops || []).filter(function (stop) { return stop.lat != null; });
+  }
+  function monthCells(iso) {
+    var parts = iso.split("-");
+    var year = Number(parts[0]);
+    var month = Number(parts[1]) - 1;
+    var first = new Date(year, month, 1);
+    var padCount = (first.getDay() + 6) % 7;
+    var count = new Date(year, month + 1, 0).getDate();
+    var cells = [];
+    var i;
+    for (i = 0; i < padCount; i++) cells.push("");
+    for (i = 1; i <= count; i++) cells.push(year + "-" + pad(month + 1) + "-" + pad(i));
+    return cells;
+  }
+  function weekCells(iso) {
+    var parts = iso.split("-");
+    var date = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+    var cells = [];
+    for (var i = 0; i < 7; i++) {
+      cells.push(isoToday(date));
+      date.setDate(date.getDate() + 1);
+    }
+    return cells;
+  }
+  function tripsOn(day) {
+    return state.trips.filter(function (trip) {
+      return trip.start && trip.start <= day && (trip.end || trip.start) >= day;
+    });
+  }
+  function renderCalendar(trip) {
+    var anchor = focusDay || (trip && trip.start) || isoToday(new Date());
+    if (!calCursor) calCursor = anchor.slice(0, 7) + "-01";
+    var cells = calMode === "week" ? weekCells(anchor) : monthCells(calCursor);
+    var label = calMode === "week" ? (cells[0].slice(5) + " – " + cells[6].slice(5)) : calCursor.slice(0, 7);
+    var head = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(function (name) { return "<span>" + name + "</span>"; }).join("");
+    var grid = cells.map(function (day) {
+      if (!day) return '<span class="cal-cell cal-empty"></span>';
+      var covering = tripsOn(day);
+      var count = 0;
+      covering.forEach(function (item) { count += dayEvents(item, day).events.length; });
+      var names = calMode === "week" ? covering.slice(0, 1).map(function (item) {
+        return dayEvents(item, day).events.slice(0, 3).map(function (event) {
+          return "<em>" + esc((event.time ? event.time + " " : "") + event.title) + "</em>";
+        }).join("");
+      }).join("") : "";
+      return '<button type="button" class="cal-cell" data-action="cal-day" data-day="' + day + '" aria-pressed="' + (focusDay === day ? "true" : "false") + '"><strong>' + Number(day.slice(8)) + '</strong>' +
+        covering.slice(0, 3).map(function () { return '<i class="cal-span"></i>'; }).join("") +
+        (count ? '<small>' + count + "</small>" : "") + names + "</button>";
     }).join("");
+    var plan = focusDay ? '<section class="day"><h3>' + esc(focusDay) + (trip ? " · " + esc(dayCity(trip, focusDay)) : "") + "</h3>" + dayBody(trip, focusDay) + "</section>" : '<p class="muted">Tap a day to open that day’s plan.</p>';
+    return '<div class="cal-head"><button type="button" class="tbtn" data-action="cal-shift" data-dir="-1" aria-label="Previous">‹</button><strong>' + esc(label) + '</strong><button type="button" class="tbtn" data-action="cal-shift" data-dir="1" aria-label="Next">›</button><button type="button" class="tbtn" data-action="cal-mode">' + (calMode === "month" ? "Week" : "Month") + "</button></div>" +
+      '<div class="cal-grid">' + head + grid + "</div>" + plan;
+  }
+  function viewToggle() {
+    return '<div class="seg" role="tablist" aria-label="Itinerary view">' + ["list", "map", "calendar"].map(function (name) {
+      return '<button type="button" data-action="itin-view" data-view="' + name + '" aria-pressed="' + (itinView === name ? "true" : "false") + '">' + name.charAt(0).toUpperCase() + name.slice(1) + "</button>";
+    }).join("") + "</div>";
   }
   function renderItinerary() {
     var trip = chosenTrip();
@@ -383,12 +625,21 @@
       return '<p class="empty">Plan a trip with dates and destinations. Places and the flight recap use that same trip.</p><button type="button" class="primary" data-action="edit-trip">Plan a trip</button>';
     }
     if (!selectedTripId) selectedTripId = trip.id;
+    locateItems(trip);
+    ensureLegs(trip);
     var route = (trip.stops || []).map(function (stop) { return stop.city; }).filter(Boolean).join(" → ");
-    return chipsHtml + todayBlock(trip) +
+    var body = itinView === "calendar" ? renderCalendar(trip) : (itinView === "map"
+      ? (focusDay ? dayBody(trip, focusDay) : '<p class="muted">The map shows this trip. Tap a day in Calendar, or stay here and follow the stops.</p>')
+      : listDays(trip).map(function (day) {
+        var city = dayCity(trip, day);
+        return '<section class="day"><h3>' + esc(day) + (city ? " · " + esc(city) : "") + '</h3>' + dayBody(trip, day) + "</section>";
+      }).join("") || '<p class="empty">Add a flight, stay, or plan for a day.</p>');
+    var summary = itinView === "map" ? "" :
+      todayBlock(trip) +
       '<div class="section-title"><h2>' + esc(trip.title || "Trip") + '</h2><button type="button" class="ghost" data-action="edit-trip" data-id="' + esc(trip.id) + '">Destinations</button></div>' +
       '<p class="muted">' + esc(trip.start || "") + (trip.end ? " – " + esc(trip.end) : "") + (route ? " · " + esc(route) : "") + '</p>' +
-      '<button type="button" class="ghost" data-action="add-item" data-trip="' + esc(trip.id) + '">Add item</button>' +
-      timeline(trip);
+      '<button type="button" class="ghost" data-action="add-item" data-trip="' + esc(trip.id) + '">Add item</button>';
+    return viewToggle() + chipsHtml + summary + body;
   }
   function tripRows() {
     return state.trips.slice().sort(function (a, b) { return String(b.start || "").localeCompare(String(a.start || "")); }).map(function (trip) {
@@ -431,7 +682,10 @@
     view = next;
     if (next === "itinerary") fitNext = true;
     var shellNode = document.getElementById("shell");
-    if (shellNode) shellNode.dataset.open = view;
+    if (shellNode) {
+      shellNode.dataset.open = view;
+      shellNode.dataset.itin = itinView;
+    }
     var hud = document.getElementById("hud");
     if (hud) hud.hidden = view !== "recap";
     if (view !== "recap" && recap) recap.pause();
@@ -456,12 +710,18 @@
 
   function openSheet(html) {
     var dialog = document.getElementById("sheet");
-    dialog.innerHTML = '<div class="sheet-body">' + html + '</div>';
+    dialog.innerHTML = '<div class="sheet-body"><button type="button" class="sheet-x" data-action="close-sheet" aria-label="Close">×</button>' + html + '</div>';
+    sheetDirty = false;
     if (!dialog.open) dialog.showModal();
   }
   function closeSheet() {
     var dialog = document.getElementById("sheet");
-    if (dialog.open) dialog.close();
+    sheetDirty = false;
+    if (dialog && dialog.open) dialog.close();
+  }
+  function requestClose() {
+    if (sheetDirty && !window.confirm("Close without saving your changes?")) return;
+    closeSheet();
   }
 
   function openPeople() {
@@ -547,7 +807,7 @@
     var stops = trip.stops.map(function (stop) {
       var country = TravelGeo.country(stop.country);
       var admin = TravelGeo.state(stop.admin);
-      return '<div class="stop"><label>City<input class="stop-city" value="' + esc(stop.city || "") + '"></label>' +
+      return '<div class="stop"><div class="stop-tools"><button type="button" class="tbtn" data-action="field-up">Up</button><button type="button" class="tbtn" data-action="field-down">Down</button></div><label>City<input class="stop-city" value="' + esc(stop.city || "") + '"></label>' +
         '<label>Country<input class="stop-country" value="' + esc(country ? country.name : (stop.country || "")) + '"></label>' +
         '<label>State<input class="stop-admin" value="' + esc(admin ? admin.name : (stop.admin || "")) + '" placeholder="US only"></label>' +
         '<div class="dates"><label>Arrive<input class="stop-arrive" type="date" value="' + esc(stop.arrive || "") + '"></label><label>Leave<input class="stop-depart" type="date" value="' + esc(stop.depart || "") + '"></label></div></div>';
@@ -569,7 +829,44 @@
     var btn = event.target.closest("[data-action]");
     if (!btn) return;
     var action = btn.dataset.action;
-    if (action === "open") applyOpen(btn.dataset.section, false);
+    if (action === "close-sheet") requestClose();
+    else if (action === "open") applyOpen(btn.dataset.section, false);
+    else if (action === "itin-view") {
+      itinView = btn.dataset.view || "list";
+      renderPanel();
+      requestAnimationFrame(function () { if (map) { map.resize(); if (itinView !== "list") fitRoute(); } });
+    }
+    else if (action === "cal-mode") { calMode = calMode === "month" ? "week" : "month"; renderPanel(); }
+    else if (action === "cal-shift") {
+      var dir = Number(btn.dataset.dir) || 1;
+      if (calMode === "week") {
+        focusDay = addIsoDays(focusDay || calCursor || isoToday(new Date()), dir * 7);
+        calCursor = focusDay.slice(0, 7) + "-01";
+      } else {
+        var parts = (calCursor || isoToday(new Date())).split("-");
+        calCursor = isoToday(new Date(Number(parts[0]), Number(parts[1]) - 1 + dir, 1));
+      }
+      renderPanel();
+    }
+    else if (action === "cal-day") {
+      focusDay = btn.dataset.day;
+      var covering = tripsOn(focusDay);
+      if (covering.length && (!chosenTrip() || covering.every(function (item) { return item.id !== chosenTrip().id; }))) selectedTripId = covering[0].id;
+      fitNext = true;
+      refresh();
+      requestAnimationFrame(function () {
+        var panelNode = document.getElementById("panel");
+        var section = panelNode && panelNode.querySelector(".day");
+        if (!panelNode || !section) return;
+        var top = section.getBoundingClientRect().top - panelNode.getBoundingClientRect().top + panelNode.scrollTop;
+        panelNode.scrollTop = Math.max(0, top - 8);
+      });
+    }
+    else if (action === "move-item") moveItem(btn.dataset.trip, btn.dataset.id, Number(btn.dataset.dir));
+    else if (action === "move-stop") moveStop(btn.dataset.trip, btn.dataset.id, Number(btn.dataset.dir));
+    else if (action === "field-up" || action === "field-down") moveStopField(btn, action === "field-up" ? -1 : 1);
+    else if (action === "import-tab") setImportTab(btn.dataset.tab);
+    else if (action === "analyze-shots") { var shots = document.getElementById("shot-file"); if (shots) shots.click(); }
     else if (action === "toggle-contacts") {
       if (view === "places" || view === "itinerary" || view === "recap") {
         try { localStorage.setItem(peoplePref(view), contactsShown() ? "0" : "1"); } catch (err) {}
@@ -582,7 +879,7 @@
     else if (action === "import-trip") openImport();
     else if (action === "analyze-text") analyzeText();
     else if (action === "analyze-pdf") document.getElementById("pdf-file").click();
-    else if (action === "retry-parse") analyzeText();
+    else if (action === "retry-parse") retryImport();
     else if (action === "save-import") saveImport(btn.dataset.mode);
     else if (action === "people") openPeople();
     else if (action === "import") document.getElementById("file").click();
@@ -592,7 +889,7 @@
       else if (window.WdGate) WdGate.lock();
     } else if (action === "contact") openContact(btn.dataset.id);
     else if (action === "edit-trip") openTrip(btn.dataset.id || "");
-    else if (action === "select-trip") { selectedTripId = btn.dataset.id; fitNext = true; refresh(); }
+    else if (action === "select-trip") { selectedTripId = btn.dataset.id; focusDay = ""; fitNext = true; refresh(); }
     else if (action === "add-item") openItem(btn.dataset.trip, "");
     else if (action === "edit-item") openItem(btn.dataset.trip, btn.dataset.id);
     else if (action === "add-country") openPicker("country");
@@ -615,6 +912,7 @@
     var form = event.target;
     if (!form.dataset || !form.dataset.form) return;
     event.preventDefault();
+    if (form.dataset.form === "import-draft") { analyzeText(); return; }
     if (form.dataset.form === "trip") saveTrip(form);
     else if (form.dataset.form === "item") saveItem(form);
     else if (form.dataset.form === "contact") saveContact(form);
@@ -626,8 +924,64 @@
     if (!box) return;
     var node = document.createElement("div");
     node.className = "stop";
-    node.innerHTML = '<label>City<input class="stop-city"></label><label>Country<input class="stop-country"></label><label>State<input class="stop-admin" placeholder="US only"></label><div class="dates"><label>Arrive<input class="stop-arrive" type="date"></label><label>Leave<input class="stop-depart" type="date"></label></div>';
+    node.innerHTML = '<div class="stop-tools"><button type="button" class="tbtn" data-action="field-up">Up</button><button type="button" class="tbtn" data-action="field-down">Down</button></div><label>City<input class="stop-city"></label><label>Country<input class="stop-country"></label><label>State<input class="stop-admin" placeholder="US only"></label><div class="dates"><label>Arrive<input class="stop-arrive" type="date"></label><label>Leave<input class="stop-depart" type="date"></label></div>';
     box.appendChild(node);
+    sheetDirty = true;
+  }
+  function moveStopField(btn, dir) {
+    var stop = btn.closest(".stop");
+    var box = document.getElementById("stops");
+    if (!stop || !box) return;
+    if (dir < 0 && stop.previousElementSibling) box.insertBefore(stop, stop.previousElementSibling);
+    if (dir > 0 && stop.nextElementSibling) box.insertBefore(stop.nextElementSibling, stop);
+    sheetDirty = true;
+  }
+  function moveItem(tripId, itemId, dir) {
+    var trip = findTrip(tripId);
+    if (!trip) return;
+    var item = (trip.items || []).filter(function (entry) { return entry.id === itemId; })[0];
+    if (!item) return;
+    var list = (trip.items || []).filter(function (entry) { return onDay(entry, item.date); }).sort(function (a, b) {
+      return String(a.time || "99:99").localeCompare(String(b.time || "99:99"));
+    });
+    var index = list.indexOf(item);
+    var other = list[index + dir];
+    if (!other) return;
+    var time = item.time;
+    item.time = other.time;
+    other.time = time;
+    if (item.time === other.time) {
+      var first = trip.items.indexOf(item);
+      var second = trip.items.indexOf(other);
+      trip.items[first] = other;
+      trip.items[second] = item;
+    }
+    trip.legs = (trip.legs || []).filter(function (leg) {
+      return leg.from !== item.id && leg.to !== item.id && leg.from !== other.id && leg.to !== other.id;
+    });
+    refresh();
+  }
+  function moveStop(tripId, stopId, dir) {
+    var trip = findTrip(tripId);
+    if (!trip) return;
+    var index = -1;
+    trip.stops.forEach(function (stop, i) { if (stop.id === stopId) index = i; });
+    var next = index + dir;
+    if (index < 0 || next < 0 || next >= trip.stops.length) return;
+    var swap = trip.stops[index];
+    trip.stops[index] = trip.stops[next];
+    trip.stops[next] = swap;
+    trip.legs = [];
+    refresh();
+  }
+  function setLegMode(select) {
+    var trip = chosenTrip();
+    if (!trip) return;
+    var key = select.dataset.key;
+    var parts = key.split(">");
+    trip.legs = (trip.legs || []).filter(function (leg) { return leg.key !== key; });
+    trip.legs.push({ key: key, from: parts[0], to: parts[1], mode: select.value, minutes: 0, stale: true, estimate: true });
+    ensureLegs(trip);
   }
   function saveContact(form) {
     var contact = findContact(form.dataset.id);
@@ -806,28 +1160,34 @@
       throw new Error("The travel parser isn’t on the recipes worker yet. Redeploy wd-recipes, then try again.");
     });
   }
-  function loadPdfJs() {
-    if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  function loadScript(src, ready) {
     return new Promise(function (resolve, reject) {
+      if (ready()) { resolve(); return; }
       var script = document.createElement("script");
-      script.src = "vendor/pdf.min.js";
-      script.onload = function () {
-        if (!window.pdfjsLib) { reject(new Error("PDF reading didn’t start.")); return; }
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
-        resolve(window.pdfjsLib);
-      };
-      script.onerror = function () { reject(new Error("PDF reading didn’t load.")); };
+      script.src = src;
+      script.onload = function () { if (ready()) resolve(); else reject(new Error("That reader didn’t start.")); };
+      script.onerror = function () { reject(new Error("That reader didn’t load.")); };
       document.head.appendChild(script);
+    });
+  }
+  function loadPdfJs() {
+    return loadScript("vendor/pdf.min.js", function () { return !!window.pdfjsLib; }).then(function () {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = "vendor/pdf.worker.min.js";
+      return window.pdfjsLib;
+    });
+  }
+  function loadMammoth() {
+    return loadScript("vendor/mammoth.browser.min.js", function () { return !!(window.mammoth && window.mammoth.extractRawText); }).then(function () {
+      return window.mammoth;
     });
   }
   function textFromPdf(file) {
     return file.arrayBuffer().then(function (buf) {
-      return loadPdfJs().then(function (pdfjs) {
-        return pdfjs.getDocument({ data: buf }).promise;
-      });
+      return loadPdfJs().then(function (pdfjs) { return pdfjs.getDocument({ data: buf }).promise; });
     }).then(function (doc) {
       var chain = Promise.resolve("");
-      for (var pageNo = 1; pageNo <= doc.numPages; pageNo++) {
+      var pageNo;
+      for (pageNo = 1; pageNo <= doc.numPages; pageNo++) {
         (function (n) {
           chain = chain.then(function (text) {
             return doc.getPage(n).then(function (page) {
@@ -838,21 +1198,90 @@
           });
         })(pageNo);
       }
-      return chain;
+      return chain.then(function (text) { return { doc: doc, text: text }; });
+    });
+  }
+  function pdfPagesAsImages(doc) {
+    var max = Math.min(doc.numPages, 4);
+    var chain = Promise.resolve([]);
+    var pageNo;
+    for (pageNo = 1; pageNo <= max; pageNo++) {
+      (function (n) {
+        chain = chain.then(function (list) {
+          return doc.getPage(n).then(function (page) {
+            var base = page.getViewport({ scale: 1 });
+            var scale = Math.min(1.35, 1200 / base.width);
+            var viewport = page.getViewport({ scale: scale });
+            var canvas = document.createElement("canvas");
+            canvas.width = Math.max(1, Math.floor(viewport.width));
+            canvas.height = Math.max(1, Math.floor(viewport.height));
+            return page.render({ canvasContext: canvas.getContext("2d"), viewport: viewport }).promise.then(function () {
+              var url = canvas.toDataURL("image/jpeg", 0.7);
+              if (url.length > 380000) url = canvas.toDataURL("image/jpeg", 0.45);
+              if (url.length > 400000) throw new Error("A scanned page is still too large to send.");
+              list.push(url);
+              return list;
+            });
+          });
+        });
+      })(pageNo);
+    }
+    return chain.then(function (list) {
+      return { images: list, trimmed: doc.numPages > max };
+    });
+  }
+  function fileToImage(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error("Couldn’t read that image.")); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          var scale = Math.min(1, 1280 / Math.max(img.width, img.height, 1));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          var url = canvas.toDataURL("image/jpeg", 0.72);
+          if (url.length > 380000) url = canvas.toDataURL("image/jpeg", 0.5);
+          if (url.length > 400000) reject(new Error(file.name + " is still too large."));
+          else resolve(url);
+        };
+        img.onerror = function () { reject(new Error("Couldn’t read " + file.name + ".")); };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
     });
   }
   function openImport() {
-    importDraft = { text: "" };
+    importDraft = { text: "", tab: "file" };
     openSheet(
       '<h2>Import a trip</h2>' +
-      '<p class="muted">Upload a confirmation PDF, or paste a booking message. You’ll review every item before it’s saved.</p>' +
-      '<div class="actions"><button type="button" class="ghost" data-action="analyze-pdf">Upload PDF</button></div>' +
-      '<form class="stack" id="import-form" data-form="ignore">' +
+      '<p class="muted">File, screenshots, or pasted text. You’ll review every item before it’s saved.</p>' +
+      '<div class="seg" role="tablist">' +
+        '<button type="button" data-action="import-tab" data-tab="file" aria-pressed="true">File</button>' +
+        '<button type="button" data-action="import-tab" data-tab="shots" aria-pressed="false">Screenshots</button>' +
+        '<button type="button" data-action="import-tab" data-tab="paste" aria-pressed="false">Paste text</button>' +
+      '</div>' +
+      '<div data-import-panel="file"><p class="muted">A PDF or Word document. A scanned PDF with no text is read as images.</p><button type="button" class="primary" data-action="analyze-pdf">Choose PDF or Word</button></div>' +
+      '<div data-import-panel="shots" hidden><p class="muted">Tickets, bookings, or confirmations. Up to four images.</p><button type="button" class="primary" data-action="analyze-shots">Choose images</button></div>' +
+      '<form class="stack" id="import-form" data-form="import-draft" data-import-panel="paste" hidden>' +
         '<label>Message<textarea name="message" id="import-text" rows="8" placeholder="Paste a flight, hotel, or full itinerary"></textarea></label>' +
-        '<p class="muted" id="import-status" role="status"></p>' +
         '<button type="button" class="primary" data-action="analyze-text">Read message</button>' +
-      '</form>'
+      '</form>' +
+      '<p class="import-status" id="import-status" role="status"></p>'
     );
+  }
+  function setImportTab(tab) {
+    var box = document.getElementById("import-text");
+    if (box && importDraft) importDraft.text = box.value;
+    if (importDraft) importDraft.tab = tab;
+    document.querySelectorAll("[data-import-panel]").forEach(function (panel) {
+      panel.hidden = panel.dataset.importPanel !== tab;
+    });
+    document.querySelectorAll("[data-action=import-tab]").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", btn.dataset.tab === tab ? "true" : "false");
+    });
   }
   function setImportStatus(text, bad) {
     var node = document.getElementById("import-status");
@@ -860,26 +1289,60 @@
     node.textContent = text || "";
     node.dataset.state = bad ? "error" : "";
   }
+  function showImportError(err) {
+    var message = (err && err.message) || "Import failed.";
+    setImportStatus(message, true);
+    var node = document.getElementById("import-status");
+    if (node && !node.parentElement.querySelector("[data-action=retry-parse]")) {
+      var retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "ghost";
+      retry.dataset.action = "retry-parse";
+      retry.textContent = "Try again";
+      node.insertAdjacentElement("afterend", retry);
+    }
+    status(message);
+  }
+  function acceptParsed(message, json) {
+    importDraft = { text: message, trip: json.trip, source: json.source, tab: importDraft && importDraft.tab };
+    openReview();
+  }
   function analyzeText() {
     var box = document.getElementById("import-text");
     var message = importDraft && importDraft.text && !(box && box.value.trim()) ? importDraft.text : (box ? box.value.trim() : "");
-    if (message.length < 20) { setImportStatus("Paste a longer confirmation, or upload a PDF.", true); return; }
+    if (message.length < 20) { showImportError(new Error("Paste a longer confirmation, or choose a file.")); return; }
+    importJob = { type: "text", text: message };
     setImportStatus("Reading…");
-    parseMessage(message).then(function (json) {
-      importDraft = { text: message, trip: json.trip, source: json.source };
-      openReview();
-    }, function (err) {
-      setImportStatus(err.message, true);
-      var form = document.getElementById("import-form");
-      if (form && !form.querySelector("[data-action=retry-parse]")) {
-        var retry = document.createElement("button");
-        retry.type = "button";
-        retry.className = "ghost";
-        retry.dataset.action = "retry-parse";
-        retry.textContent = "Try again";
-        form.appendChild(retry);
-      }
-    });
+    parseMessage(message).then(function (json) { acceptParsed(message, json); }, showImportError);
+  }
+  function scanImages(images, note) {
+    if (!images.length) { showImportError(new Error("Choose at least one image.")); return; }
+    importJob = { type: "images", images: images };
+    setImportStatus(note || "Reading the images…");
+    if (!keySecret && !previewMode) { showImportError(new Error("Unlock with the key file before sending a trip to the parser.")); return; }
+    (keySecret ? sha256hex(keySecret) : Promise.resolve("preview")).then(function (bearer) {
+      return fetch(SCAN_URL, {
+        method: "POST",
+        mode: "cors",
+        headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + bearer },
+        body: JSON.stringify({ images: images })
+      });
+    }).then(function (res) {
+      return res.json().catch(function () { return {}; }).then(function (json) {
+        if (!res.ok || !json.trip) {
+          var missing = res.status === 404 || res.status === 503;
+          throw new Error(missing && !json.error ? "Image reading isn’t on the recipes worker yet. Redeploy wd-recipes, then try again." : (json.error || "The scanner answered " + res.status + "."));
+        }
+        acceptParsed(json.text || "", json);
+      });
+    }, function () {
+      throw new Error("Image reading isn’t on the recipes worker yet. Redeploy wd-recipes, then try again.");
+    }).catch(showImportError);
+  }
+  function retryImport() {
+    if (!importJob) { analyzeText(); return; }
+    if (importJob.type === "images") scanImages(importJob.images, "Trying the images again…");
+    else analyzeText();
   }
   function openReview() {
     var trip = importDraft.trip;
@@ -925,13 +1388,14 @@
       else {
         current.stops = (current.stops || []).concat(stops);
         current.items = (current.items || []).concat(items);
+        current.plan = { days: (current.plan && current.plan.days || []).concat(trip.days || []), legs: (current.plan && current.plan.legs || []).concat(trip.legs || []) };
         if (trip.start && (!current.start || trip.start < current.start)) current.start = trip.start;
         if (trip.end && (!current.end || trip.end > current.end)) current.end = trip.end;
         selectedTripId = current.id;
       }
     }
     if (mode !== "merge") {
-      var created = { id: uid(), title: trip.title || "Imported trip", start: trip.start || "", end: trip.end || trip.start || "", stops: stops, items: items };
+      var created = { id: uid(), title: trip.title || "Imported trip", start: trip.start || "", end: trip.end || trip.start || "", stops: stops, items: items, legs: [], plan: { days: trip.days || [], legs: trip.legs || [] } };
       state.trips.push(created);
       selectedTripId = created.id;
     }
@@ -1134,10 +1598,12 @@
   function paintRoute() {
     if (!map || !map.getSource("route-lines")) return;
     var trip = view === "itinerary" ? chosenTrip() : null;
-    var stops = trip ? (trip.stops || []).filter(function (stop) { return stop.lat != null && stop.lon != null; }) : [];
+    var stops = trip ? routePoints(trip) : [];
     var lines = [];
     for (var i = 1; i < stops.length; i++) {
-      if (window.TravelRecap) TravelRecap.arcLine(stops[i - 1], stops[i], 32).forEach(function (part) { lines.push(part); });
+      var distance = window.TravelGeo ? TravelGeo.haversine(stops[i - 1], stops[i]) : 999;
+      if (distance < 80) lines.push([[stops[i - 1].lon, stops[i - 1].lat], [stops[i].lon, stops[i].lat]]);
+      else if (window.TravelRecap) TravelRecap.arcLine(stops[i - 1], stops[i], 32).forEach(function (part) { lines.push(part); });
     }
     map.getSource("route-lines").setData({
       type: "FeatureCollection",
@@ -1148,7 +1614,7 @@
     map.getSource("route-points").setData({
       type: "FeatureCollection",
       features: stops.map(function (stop) {
-        return { type: "Feature", properties: { name: stop.city || "" }, geometry: { type: "Point", coordinates: [stop.lon, stop.lat] } };
+        return { type: "Feature", properties: { name: stop.title || stop.city || "" }, geometry: { type: "Point", coordinates: [stop.lon, stop.lat] } };
       })
     });
     routeMarkers.forEach(function (marker) { marker.remove(); });
@@ -1157,19 +1623,31 @@
     stops.forEach(function (stop) {
       var el = document.createElement("div");
       el.className = "badge";
-      el.textContent = stop.city || "";
+      el.textContent = stop.title || stop.city || "";
       routeMarkers.push(new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([stop.lon, stop.lat]).addTo(map));
     });
   }
   function fitRoute() {
     if (!map) return;
     var trip = chosenTrip();
-    var stops = trip ? (trip.stops || []).filter(function (stop) { return stop.lat != null; }) : [];
-    if (stops.length < 1) return;
-    var bounds = new maplibregl.LngLatBounds();
-    stops.forEach(function (stop) { bounds.extend([stop.lon, stop.lat]); });
-    if (stops.length === 1) map.easeTo({ center: [stops[0].lon, stops[0].lat], zoom: 4.2 });
-    else map.fitBounds(bounds, { padding: 64, maxZoom: 4.2, duration: 700 });
+    var stops = trip ? routePoints(trip).filter(function (stop) { return isFinite(stop.lat) && isFinite(stop.lon); }) : [];
+    if (!stops.length) return;
+    var canvas = map.getCanvas();
+    var room = Math.min(canvas.clientWidth || 0, canvas.clientHeight || 0);
+    if (room < 48) return;
+    var padding = Math.max(8, Math.min(40, Math.floor(room / 6)));
+    var center = [stops[0].lon, stops[0].lat];
+    try {
+      if (stops.length === 1) {
+        map.easeTo({ center: center, zoom: focusDay ? 12 : 4.2 });
+        return;
+      }
+      var bounds = new maplibregl.LngLatBounds();
+      stops.forEach(function (stop) { bounds.extend([stop.lon, stop.lat]); });
+      map.fitBounds(bounds, { padding: padding, maxZoom: focusDay ? 13 : 4.5, duration: 700 });
+    } catch (err) {
+      map.easeTo({ center: center, zoom: focusDay ? 11 : 3 });
+    }
   }
   function layerSet(ids, visible) {
     ids.forEach(function (id) {
@@ -1407,6 +1885,8 @@
       }
     });
     document.addEventListener("change", function (event) {
+      if (event.target.dataset && event.target.dataset.action === "leg-mode") { setLegMode(event.target); return; }
+      if (event.target.closest && event.target.closest("form")) sheetDirty = true;
       if (event.target.id !== "custom-start" && event.target.id !== "custom-end") return;
       state.custom.start = document.getElementById("custom-start").value;
       state.custom.end = document.getElementById("custom-end").value;
@@ -1460,20 +1940,58 @@
       var file = input.files && input.files[0];
       input.value = "";
       if (!file) return;
+      var name = file.name.toLowerCase();
+      if (name.endsWith(".docx") || /wordprocessingml/.test(file.type)) {
+        setImportStatus("Reading the Word document…");
+        file.arrayBuffer().then(function (buf) {
+          return loadMammoth().then(function (mammoth) { return mammoth.extractRawText({ arrayBuffer: buf }); });
+        }).then(function (result) {
+          var clean = String(result && result.value || "").replace(/\s+/g, " ").trim();
+          if (clean.length < 20) throw new Error("That document didn’t contain enough text.");
+          if (importDraft) importDraft.text = clean;
+          var box = document.getElementById("import-text");
+          if (box) box.value = clean;
+          importJob = { type: "text", text: clean };
+          return parseMessage(clean);
+        }).then(function (json) { acceptParsed(importDraft.text, json); }).catch(showImportError);
+        return;
+      }
       setImportStatus("Reading the PDF…");
-      textFromPdf(file).then(function (text) {
-        var clean = String(text || "").replace(/\s+/g, " ").trim();
-        if (clean.length < 20) throw new Error("That PDF has no selectable text. Paste the message instead.");
-        var box = document.getElementById("import-text");
-        if (box) box.value = clean;
-        if (importDraft) importDraft.text = clean;
-        return parseMessage(clean);
-      }).then(function (json) {
-        importDraft = { text: importDraft.text, trip: json.trip, source: json.source };
-        openReview();
-      }, function (err) {
-        setImportStatus(err.message, true);
-      });
+      textFromPdf(file).then(function (parsed) {
+        var clean = String(parsed.text || "").replace(/\s+/g, " ").trim();
+        if (clean.length >= 20) {
+          if (importDraft) importDraft.text = clean;
+          importJob = { type: "text", text: clean };
+          return parseMessage(clean).then(function (json) { acceptParsed(clean, json); });
+        }
+        setImportStatus("No text layer. Reading the scanned pages…");
+        return pdfPagesAsImages(parsed.doc).then(function (shot) {
+          if (shot.trimmed) setImportStatus("Reading the first four scanned pages…");
+          scanImages(shot.images, shot.trimmed ? "Reading the first four scanned pages…" : "Reading the scanned pages…");
+        });
+      }).catch(showImportError);
+    });
+    document.getElementById("shot-file").addEventListener("change", function () {
+      var input = this;
+      var files = Array.prototype.slice.call(input.files || []).slice(0, 4);
+      input.value = "";
+      if (!files.length) return;
+      setImportStatus("Preparing " + files.length + " image" + (files.length === 1 ? "" : "s") + "…");
+      Promise.all(files.map(fileToImage)).then(function (images) {
+        scanImages(images);
+      }).catch(showImportError);
+    });
+    var sheet = document.getElementById("sheet");
+    sheet.addEventListener("cancel", function (event) {
+      if (!sheetDirty) return;
+      event.preventDefault();
+      if (window.confirm("Close without saving your changes?")) closeSheet();
+    });
+    sheet.addEventListener("click", function (event) {
+      if (event.target === sheet) requestClose();
+    });
+    sheet.addEventListener("input", function (event) {
+      if (event.target.closest("form")) sheetDirty = true;
     });
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });

@@ -115,6 +115,22 @@
     return sprite;
   }
 
+  function faintLabel(THREE, text) {
+    var canvas = document.createElement("canvas");
+    canvas.width = 768;
+    canvas.height = 80;
+    var g = canvas.getContext("2d");
+    g.font = "500 28px sans-serif";
+    g.fillStyle = "rgba(232, 226, 214, 0.8)";
+    g.textAlign = "center";
+    g.textBaseline = "middle";
+    g.fillText(text, canvas.width / 2, 40);
+    var material = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false, opacity: 0 });
+    var sprite = new THREE.Sprite(material);
+    sprite.scale.set(72, 7.2, 1);
+    return sprite;
+  }
+
   function attach(map) {
     var host = map.getContainer();
     var wrap = document.createElement("div");
@@ -242,46 +258,92 @@
       scene.add(solar);
 
       var galaxy = new THREE.Group();
-      var galaxyCount = small ? 4200 : 9000;
+      var diskR = 62;
+      var sunR = (26000 / 50000) * diskR;
+      var sunY = ((20 * 3.261563777) / 50000) * diskR;
+      var sunA = -Math.PI / 2;
+      var here = { x: Math.cos(sunA) * sunR, y: sunY, z: Math.sin(sunA) * sunR };
+      var galaxyCount = small ? 5200 : 11000;
       var galaxyPos = new Float32Array(galaxyCount * 3);
       var galaxyCol = new Float32Array(galaxyCount * 3);
-      var here = { x: Math.cos(1.05) * 26, y: 0.2, z: Math.sin(1.05) * 26 };
+      var arms = [
+        { name: "Scutum–Centaurus", at: sunR * 0.92, angle: sunA + Math.PI, pitch: 0.62, r0: 12, r1: diskR, scatter: 0.22, weight: 0.24, rgb: [0.98, 0.84, 0.6] },
+        { name: "Perseus", at: sunR + 11, angle: sunA, pitch: 0.58, r0: 16, r1: diskR, scatter: 0.2, weight: 0.22, rgb: [0.7, 0.82, 1] },
+        { name: "Sagittarius–Carina", at: sunR - 9, angle: sunA, pitch: 0.55, r0: 12, r1: diskR * 0.9, scatter: 0.2, weight: 0.16, rgb: [0.78, 0.68, 0.96] },
+        { name: "Orion–Cygnus", at: sunR + 3.4, angle: sunA, pitch: 0.2, r0: sunR, r1: sunR + 11, scatter: 0.11, weight: 0.1, rgb: [1, 0.94, 0.72] }
+      ];
+      var gi = 0;
+      function putStar(x, y, z, r, g, b) {
+        if (gi >= galaxyCount) return;
+        galaxyPos[gi * 3] = x;
+        galaxyPos[gi * 3 + 1] = y;
+        galaxyPos[gi * 3 + 2] = z;
+        galaxyCol[gi * 3] = r;
+        galaxyCol[gi * 3 + 1] = g;
+        galaxyCol[gi * 3 + 2] = b;
+        gi += 1;
+      }
+      var bulgeN = Math.floor(galaxyCount * 0.16);
+      var barN = Math.floor(galaxyCount * 0.08);
       var g;
-      for (g = 0; g < galaxyCount; g++) {
-        var bulge = g < galaxyCount * 0.18;
-        var arm = g % 4;
-        var rad = bulge ? Math.pow(Math.random(), 0.45) * 10 : 8 + Math.pow(Math.random(), 0.5) * 62;
-        var ang = bulge ? Math.random() * Math.PI * 2 : arm * (Math.PI / 2) + rad * 0.22 + (Math.random() - 0.5) * 0.35;
-        var gx = Math.cos(ang) * rad;
-        var gz = Math.sin(ang) * rad;
-        var gy = (Math.random() - 0.5) * (bulge ? 2.4 : 0.8);
-        galaxyPos[g * 3] = gx;
-        galaxyPos[g * 3 + 1] = gy;
-        galaxyPos[g * 3 + 2] = gz;
-        if (bulge) {
-          galaxyCol[g * 3] = 1;
-          galaxyCol[g * 3 + 1] = 0.92;
-          galaxyCol[g * 3 + 2] = 0.75;
-        } else if (g % 7 === 0) {
-          galaxyCol[g * 3] = 0.45;
-          galaxyCol[g * 3 + 1] = 0.32;
-          galaxyCol[g * 3 + 2] = 0.55;
-        } else {
-          galaxyCol[g * 3] = 0.75;
-          galaxyCol[g * 3 + 1] = 0.82;
-          galaxyCol[g * 3 + 2] = 1;
+      for (g = 0; g < bulgeN; g++) {
+        var br = Math.pow(Math.random(), 0.45) * 9;
+        var ba = Math.random() * Math.PI * 2;
+        putStar(Math.cos(ba) * br, (Math.random() - 0.5) * 2.2, Math.sin(ba) * br, 1, 0.9, 0.72);
+      }
+      for (g = 0; g < barN; g++) {
+        var bx = (Math.random() - 0.5) * 28;
+        putStar(bx, (Math.random() - 0.5) * 1.3, (Math.random() - 0.5) * 4 * (1 - Math.min(1, Math.abs(bx) / 16)), 1, 0.86, 0.62);
+      }
+      var armBudget = galaxyCount - bulgeN - barN;
+      var weightSum = arms.reduce(function (sum, arm) { return sum + arm.weight; }, 0);
+      arms.forEach(function (arm) {
+        var count = Math.floor(armBudget * arm.weight / weightSum);
+        var phase = arm.angle - Math.log(Math.max(arm.at, arm.r0) / arm.r0) * arm.pitch;
+        var n;
+        for (n = 0; n < count; n++) {
+          var u = Math.pow(Math.random(), 0.72);
+          var rad = arm.r0 + u * (arm.r1 - arm.r0);
+          var ang = phase + Math.log(Math.max(rad, arm.r0) / arm.r0) * arm.pitch + (Math.random() - 0.5) * arm.scatter;
+          var thick = (Math.random() - 0.5) * (0.85 + u);
+          putStar(
+            Math.cos(ang) * rad + Math.cos(ang + Math.PI / 2) * thick,
+            (Math.random() - 0.5) * 0.5,
+            Math.sin(ang) * rad + Math.sin(ang + Math.PI / 2) * thick,
+            arm.rgb[0], arm.rgb[1], arm.rgb[2]
+          );
         }
+      });
+      while (gi < galaxyCount) {
+        var hazeR = Math.sqrt(Math.random()) * diskR;
+        var hazeA = Math.random() * Math.PI * 2;
+        putStar(Math.cos(hazeA) * hazeR, (Math.random() - 0.5) * 0.7, Math.sin(hazeA) * hazeR, 0.62, 0.68, 0.9);
       }
       var galaxyGeo = new THREE.BufferGeometry();
       galaxyGeo.setAttribute("position", new THREE.BufferAttribute(galaxyPos, 3));
       galaxyGeo.setAttribute("color", new THREE.BufferAttribute(galaxyCol, 3));
-      galaxy.add(new THREE.Points(galaxyGeo, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, sizeAttenuation: true })));
+      galaxy.add(new THREE.Points(galaxyGeo, new THREE.PointsMaterial({ size: small ? 0.72 : 1.05, vertexColors: true, sizeAttenuation: true })));
+      var faint = [];
+      arms.forEach(function (arm) {
+        var rad = arm.at;
+        var ang = arm.angle;
+        if (arm.name === "Orion–Cygnus") { rad = sunR + 6; ang = sunA + 0.48; }
+        if (arm.name === "Scutum–Centaurus") { rad = sunR * 0.78; ang = sunA + Math.PI * 0.72; }
+        var sprite = faintLabel(THREE, arm.name);
+        sprite.position.set(Math.cos(ang) * rad, 8, Math.sin(ang) * rad);
+        galaxy.add(sprite);
+        faint.push(sprite);
+      });
+      var centerLabel = faintLabel(THREE, "Galactic center");
+      centerLabel.position.set(0, 11, 0);
+      galaxy.add(centerLabel);
+      faint.push(centerLabel);
       var hereMark = spriteText(THREE, "You are here", 320);
-      hereMark.position.set(here.x, 3.2, here.z);
+      hereMark.position.set(here.x, here.y + 4.2, here.z);
       hereMark.scale.set(16, 3.2, 1);
       galaxy.add(hereMark);
-      var hereDot = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), new THREE.MeshBasicMaterial({ color: "#ffd36a" }));
-      hereDot.position.set(here.x, 0, here.z);
+      var hereDot = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 10), new THREE.MeshBasicMaterial({ color: "#ffd36a" }));
+      hereDot.position.set(here.x, here.y, here.z);
       galaxy.add(hereDot);
       scene.add(galaxy);
 
@@ -294,6 +356,9 @@
       state.sunLabel = sunLabel;
       state.belt = belt;
       state.here = here;
+      state.hereMark = hereMark;
+      state.faintLabels = faint;
+      state.earthWorld = new THREE.Vector3();
       state.pick = pick;
       state.ray = new THREE.Raycaster();
       state.built = true;
@@ -328,7 +393,10 @@
       else if (state.t < 0.4) node.textContent = "The Moon";
       else if (state.t < 0.72) node.textContent = "Solar system";
       else node.textContent = "Milky Way";
-      if (here) here.hidden = state.t < 0.72;
+      if (here) {
+        here.hidden = state.t < 0.72;
+        here.textContent = "You are here · Orion–Cygnus Arm";
+      }
     }
 
     function lerp(a, b, u) { return a + (b - a) * u; }
@@ -338,8 +406,12 @@
       var time = performance.now() / 1000;
       var solarFade = t < 0.62 ? 1 : t < 0.78 ? 1 - (t - 0.62) / 0.16 : 0;
       var galaxyFade = t < 0.58 ? 0 : t < 0.74 ? (t - 0.58) / 0.16 : 1;
+      var tiltMix = t < 0.22 ? 0 : t < 0.7 ? (t - 0.22) / 0.48 : 1;
+      state.solar.rotation.x = (Math.PI / 180) * 60 * tiltMix;
       state.solar.visible = solarFade > 0.02;
       state.galaxy.visible = galaxyFade > 0.02;
+      if (state.faintLabels) state.faintLabels.forEach(function (sprite) { sprite.material.opacity = galaxyFade * 0.82; });
+      if (state.hereMark) state.hereMark.material.opacity = galaxyFade;
       var earthEntry = null;
       state.planets.forEach(function (entry) {
         var angle = time * entry.planet.speed + entry.planet.orbit;
@@ -355,13 +427,14 @@
         if (entry.planet.ring) entry.planet.ring.position.set(x, 0, z);
         if (entry.planet.atmo) entry.planet.atmo.position.set(x, 0, z);
         if (entry.planet.earth) earthEntry = entry;
-        var dist = state.camera.position.distanceTo(entry.mesh.position);
+        entry.mesh.getWorldPosition(state.earthWorld);
+        var dist = state.camera.position.distanceTo(state.earthWorld);
         entry.label.material.opacity = Math.max(0, Math.min(1, 1 - (dist - 6) / 26));
       });
       state.sunLabel.material.opacity = Math.max(0, Math.min(1, 1 - (state.camera.position.length() - 10) / 30));
       state.belt.rotation.y = time * 0.01;
 
-      var earth = earthEntry ? earthEntry.mesh.position : look;
+      var earth = earthEntry ? earthEntry.mesh.getWorldPosition(state.earthWorld) : look;
       var cam;
       if (t < 0.28) {
         var close = lerp(2.4, 7.5, t / 0.28);

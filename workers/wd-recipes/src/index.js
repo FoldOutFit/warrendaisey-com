@@ -11,6 +11,7 @@ const hits = [];
 const photoHits = [];
 const videoHits = [];
 const travelHits = [];
+const scanHits = [];
 
 function limited(list, max) {
   const log = list || hits;
@@ -577,6 +578,32 @@ export default {
         return json({ ok: true, source: parsed.source, trip: parsed.trip }, 200, origin);
       } catch (err) {
         return json({ error: err.message || "Couldn’t read that itinerary." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/travel/scan" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const input = await request.json().catch(() => null);
+      const images = input && Array.isArray(input.images) ? input.images : [];
+      if (!images.length || images.length > 4) return json({ error: "Send 1 to 4 screenshots." }, 400, origin);
+      const clean = [];
+      for (const item of images) {
+        const image = typeof item === "string" ? item.trim() : "";
+        if (!PHOTO_RE.test(image) || image.length > 400000) return json({ error: "Each screenshot must be a JPEG, PNG, or WebP under the size limit." }, 400, origin);
+        clean.push(image);
+      }
+      if (limited(scanHits, 12)) return json({ error: "Scan limit for this hour. Try again later." }, 429, origin);
+      try {
+        const parts = [];
+        for (let i = 0; i < clean.length; i++) {
+          const text = await visionAsk(env, clean[i], "Read this image of a ticket, booking, confirmation, or itinerary. Transcribe every date, time, place, flight number, confirmation code, address, and name you can see. Plain text only. Do not invent missing details.", 900);
+          if (text) parts.push("Image " + (i + 1) + ":\n" + text);
+        }
+        const joined = parts.join("\n\n").trim();
+        if (joined.length < 20) return json({ error: "Couldn’t read enough text in those images. Try a clearer photo." }, 422, origin);
+        const parsed = await completeTrip(env, joined);
+        return json({ ok: true, source: parsed.source, trip: parsed.trip, text: joined.slice(0, 4000) }, 200, origin);
+      } catch (err) {
+        return json({ error: err.message || "Couldn’t read those images." }, 502, origin);
       }
     }
     if (url.pathname !== "/api/recipes" || request.method !== "POST") {

@@ -5,7 +5,7 @@ const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-
 
 export const SYSTEM = [
   "You turn travel confirmations and messages into one JSON object. No markdown.",
-  "Return {title, start, end, stops, items}.",
+  "Return {title, start, end, stops, items}. Days and legs are filled in after you answer.",
   "start and end are YYYY-MM-DD or empty.",
   "stops is an array of {city, country, arrive, depart}. arrive and depart are YYYY-MM-DD or empty. country is a common English name.",
   "items is an array of {kind, title, date, time, endDate, endTime, airline, flightNo, confirmation, address, link, note}.",
@@ -61,13 +61,47 @@ export function normalizeTrip(raw) {
     };
   }).filter((item) => item.title);
   const dates = [day(source.start), day(source.end)].concat(stops.flatMap((stop) => [stop.arrive, stop.depart]), items.flatMap((item) => [item.date, item.endDate])).filter(Boolean).sort();
+  const plan = buildPlan(stops, items, dates[0] || "");
   return {
     title: clip(source.title, 80) || (stops[0] && stops[0].city) || "Trip",
     start: dates[0] || "",
     end: dates[dates.length - 1] || "",
     stops,
-    items
+    items,
+    days: plan.days,
+    legs: plan.legs
   };
+}
+
+function buildPlan(stops, items, fallbackDate) {
+  const eventsByDay = {};
+  function add(date, event) {
+    if (!date) return;
+    if (!eventsByDay[date]) eventsByDay[date] = [];
+    eventsByDay[date].push(event);
+  }
+  stops.forEach((stop, index) => {
+    add(stop.arrive || fallbackDate, { title: stop.city, time: "", kind: "place", place: stop.city, ref: "stop:" + index });
+  });
+  items.forEach((item, index) => {
+    add(item.date, { title: item.title, time: item.time, kind: item.kind, place: item.address || "", ref: "item:" + index });
+  });
+  const days = Object.keys(eventsByDay).sort().map((date) => ({
+    date,
+    events: eventsByDay[date].sort((a, b) => (a.time || "99:99").localeCompare(b.time || "99:99") || a.title.localeCompare(b.title))
+  }));
+  const legs = [];
+  days.forEach((dayRow) => {
+    for (let i = 1; i < dayRow.events.length; i++) {
+      const from = dayRow.events[i - 1];
+      const to = dayRow.events[i];
+      let mode = "";
+      if (to.kind === "flight") mode = "plane";
+      else if (to.kind === "transport") mode = "train";
+      legs.push({ day: dayRow.date, from: from.title, to: to.title, fromRef: from.ref, toRef: to.ref, mode, minutes: null, estimate: true });
+    }
+  });
+  return { days, legs };
 }
 
 const MONTHS = { jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06", jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12" };
