@@ -830,6 +830,90 @@
     if (flipJob) flipJob.playing = false;
   }
 
+  function loadTesseract() {
+    if (window.Tesseract) return Promise.resolve(window.Tesseract);
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+      script.onload = function () {
+        if (window.Tesseract) resolve(window.Tesseract);
+        else reject(new Error("missing"));
+      };
+      script.onerror = function () { reject(new Error("cdn")); };
+      document.head.appendChild(script);
+    });
+  }
+  function draftFromOcr(text) {
+    var lines = String(text || "").split(/\n/).map(function (line) { return line.trim(); }).filter(Boolean);
+    var title = lines[0] || "";
+    var ingredients = [];
+    var steps = [];
+    var mode = "";
+    lines.slice(1).forEach(function (line) {
+      if (/^ingredients?\b/i.test(line)) { mode = "ing"; return; }
+      if (/^(method|steps|directions|instructions)\b/i.test(line)) { mode = "step"; return; }
+      var cleaned = line.replace(/^[-*•]\s*/, "").replace(/^\d+[\).]\s*/, "");
+      if (mode === "step" || /^\d+[\).]/.test(line)) steps.push(cleaned);
+      else if (mode === "ing") {
+        var amt = cleaned.match(/^([\d./½¼¾]+\s*(?:g|kg|ml|l|tsp|tbsp|cups?|oz|lb|cloves?)?)\s+(.+)/i);
+        if (amt) ingredients.push({ amount: amt[1], name: amt[2] });
+        else ingredients.push({ amount: "", name: cleaned });
+      }
+    });
+    var heat = /microwave/i.test(text) ? "microwave" : (/oven|bake/i.test(text) ? "oven" : "stovetop");
+    if (!ingredients.length && !steps.length) {
+      return {
+        kind: "dish",
+        recipe: {
+          title: title,
+          notes: lines.length ? lines.join("\n") : "No written recipe was readable. Type it in, then tap Add page.",
+          heat: heat,
+          ingredients: [{ name: "", amount: "" }],
+          steps: [""]
+        }
+      };
+    }
+    return {
+      kind: "card",
+      recipe: {
+        title: title,
+        heat: heat,
+        notes: "",
+        ingredients: ingredients.length ? ingredients : [{ name: "", amount: "" }],
+        steps: steps.length ? steps : [""]
+      }
+    };
+  }
+  function readOnDevice(url) {
+    message = "Reading the photo on this phone…";
+    bad = false;
+    render();
+    loadTesseract().then(function (Tesseract) {
+      return Tesseract.recognize(url, "eng");
+    }).then(function (result) {
+      var text = result && result.data && result.data.text ? result.data.text : "";
+      applyPhotoDraft(draftFromOcr(text), url);
+      message = "Read on this phone. Check it, then tap Add page.";
+      bad = false;
+      render();
+    }, function () {
+      applyPhotoDraft({
+        kind: "dish",
+        recipe: {
+          title: "",
+          notes: "The photo is attached. Type the recipe, then tap Add page.",
+          ingredients: [{ name: "", amount: "" }],
+          steps: [""]
+        }
+      }, url);
+      message = "Couldn’t read the words on this phone. The photo is attached. Type the recipe, then tap Add page.";
+      bad = false;
+      render();
+    });
+  }
+  function photoRouteDown(res) {
+    return !res || res.status === 404 || res.status === 503 || (res.json && res.json.code === "vision");
+  }
   function readPhoto(file) {
     readForm();
     message = "Reading the photo…";
@@ -855,24 +939,15 @@
         return;
       }
       WdApi.request("recipes", "/api/photo", { method: "POST", body: { image: url } }).then(function (res) {
-        if (res.status === 404 || res.status === 503 || (res.json && res.json.code === "vision")) {
-          message = "Photo recipes need a cookbook update. Deploy wd-recipes, then try this photo again.";
-          bad = true;
-          render();
+        if (res.ok && res.json && res.json.recipe) {
+          applyPhotoDraft(res.json, url);
           return;
         }
-        if (!res.ok || !res.json || !res.json.recipe) {
-          message = (res.json && res.json.error) || "That photo didn’t come back as a recipe.";
-          bad = true;
-          render();
-          return;
-        }
-        applyPhotoDraft(res.json, url);
-      }, function () {
-        message = "The recipe worker isn’t reachable yet.";
+        if (photoRouteDown(res)) { readOnDevice(url); return; }
+        message = (res.json && res.json.error) || "That photo didn’t come back as a recipe.";
         bad = true;
         render();
-      });
+      }, function () { readOnDevice(url); });
     }, function () {
       message = "That photo didn’t load. Try a JPEG or PNG.";
       bad = true;
@@ -1150,12 +1225,18 @@
       if (draft.chapter == null) draft.chapter = "";
     } catch (e) { /* ignore a broken cache */ }
   }
+  function bookPending(res) {
+    if (!res || res.status === 404 || res.status === 503) return "On this device, cloud sync pending";
+    var err = res.json && res.json.error;
+    if (!err || err === "Not found.") return "On this device, cloud sync pending";
+    return err;
+  }
   function pushBook() {
     if (preview() || !window.WdApi) return;
     var sent = updatedAt;
     WdApi.request("recipes", "/api/book", { method: "PUT", body: { updatedAt: updatedAt, recipes: packRecipes() } }).then(function (res) {
       if (!res.ok) {
-        syncNote = (res.json && res.json.error) || "Saved on this device. Sync will retry.";
+        syncNote = bookPending(res);
         paintNote();
         return;
       }
@@ -1167,7 +1248,7 @@
       syncNote = "Saved across your devices.";
       paintNote();
     }, function () {
-      syncNote = "Saved on this device. It will sync when the worker answers.";
+      syncNote = "On this device, cloud sync pending";
       paintNote();
     });
   }
@@ -1175,9 +1256,7 @@
     if (preview() || !window.WdApi) return;
     WdApi.request("recipes", "/api/book").then(function (res) {
       if (!res.ok) {
-        syncNote = res.status === 503
-          ? "Saved on this device. The worker needs a RECIPES store before it can sync."
-          : ((res.json && res.json.error) || "Saved on this device. Sync will retry.");
+        syncNote = bookPending(res);
         paintNote();
         return;
       }
@@ -1196,7 +1275,7 @@
         paintNote();
       }
     }, function () {
-      syncNote = "Saved on this device.";
+      syncNote = "On this device, cloud sync pending";
       paintNote();
     });
   }

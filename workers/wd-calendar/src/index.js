@@ -124,7 +124,7 @@ async function listEvents(env, start, end, q, includeHidden = true) {
   if (!calendars.length) calendars.push({ id: "primary", summary: "Calendar", backgroundColor: "#c4553a" });
   const query = q ? "&q=" + encodeURIComponent(String(q).slice(0, 200)) : "";
   const batches = await Promise.all(calendars.map(async (calendar) => {
-    const path = "/calendars/" + encodeURIComponent(calendar.id) + "/events?singleEvents=true&orderBy=startTime&maxResults=250" +
+    const path = "/calendars/" + encodeURIComponent(calendar.id) + "/events?singleEvents=true&orderBy=startTime&maxResults=250&conferenceDataVersion=1" +
       "&timeMin=" + encodeURIComponent(start) + "&timeMax=" + encodeURIComponent(end) + query;
     const res = await google(env, path);
     return (res.data.items || [])
@@ -158,7 +158,7 @@ function readWindow(url) {
   return { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), q: (url.searchParams.get("q") || "").trim() };
 }
 
-function eventBody(input, fallbackCalendar) {
+export function eventBody(input, fallbackCalendar) {
   if (!input || typeof input !== "object") return { error: "Missing event." };
   const title = String(input.title || "").trim();
   if (!title || title.length > 300) return { error: "Add a title under 300 characters." };

@@ -324,6 +324,10 @@
       '<button type="button" class="text-btn" id="help-open" aria-label="Shortcuts">?</button>' +
       '<button type="button" class="text-btn" id="lock">Lock</button></div></header>' +
       nextUpHtml() +
+      '<form id="quick-add" class="quick-add"><label class="visually-hidden" for="quick-text">Quick add</label>' +
+      '<input id="quick-text" type="text" maxlength="160" placeholder="Lunch with Sam Fri 1pm" autocomplete="off" enterkeyhint="done">' +
+      '<button class="btn" type="submit">Add</button></form>' +
+      '<p class="when-err" id="quick-err" hidden></p>' +
       '<label class="search-row"><span class="visually-hidden">Search</span><input id="cal-search" type="search" placeholder="Search events" value="' + esc(searchQuery) + '"></label>' +
       calendarToggles() +
       '<div class="seg" role="tablist">' + segs + "</div>" +
@@ -359,6 +363,8 @@
     document.getElementById("prev").addEventListener("click", function () { shift(-1); });
     document.getElementById("next").addEventListener("click", function () { shift(1); });
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
+    var quick = document.getElementById("quick-add");
+    if (quick) quick.addEventListener("submit", onQuickAdd);
     document.getElementById("add").addEventListener("click", function () { openEditor(blankDraft()); });
     var searchBox = document.getElementById("cal-search");
     if (searchBox) searchBox.addEventListener("input", function () {
@@ -751,7 +757,11 @@
         render();
         return;
       }
-      statusText = action === "delete" ? "Removed from Google Calendar." : "Saved to Google Calendar.";
+      var queued = action !== "delete" && workerGeneration === "old" && rememberExtra((res.json && res.json.id) || item.id, item);
+      statusText = action === "delete" ? "Removed from Google Calendar."
+        : queued ? "Saved to Google Calendar. Guests, Meet, repeat, color, and reminders are saved on this device and will sync when the calendar worker is updated."
+        : "Saved to Google Calendar.";
+      statusBad = false;
       refresh();
     }, function () {
       statusText = "Couldn’t reach the calendar worker.";
@@ -963,15 +973,46 @@
       bookings: schedBookings,
       note: function (text) { var node = document.getElementById("sched-status"); if (node) node.textContent = text; },
       removeLink: function (id) {
-        WdApi.request("calendar", "/api/links/" + encodeURIComponent(id), { method: "DELETE" }).then(function () { openScheduling(); });
+        var local = schedLinks.some(function (link) { return link.id === id && link.local; });
+        if (local || preview()) {
+          schedLinks = schedLinks.filter(function (link) { return link.id !== id; });
+          saveLocalSched();
+          openScheduling();
+          return;
+        }
+        WdApi.request("calendar", "/api/links/" + encodeURIComponent(id), { method: "DELETE" }).then(function (res) {
+          if (workerMissing(res)) {
+            schedLinks = schedLinks.filter(function (link) { return link.id !== id; });
+            saveLocalSched();
+          }
+          openScheduling();
+        });
       },
       decide: function (id, approve, send) {
+        var local = schedBookings.some(function (item) { return item.id === id && item.local; });
+        if (local || preview()) {
+          schedBookings = schedBookings.map(function (item) {
+            return item.id === id ? Object.assign({}, item, { status: approve ? "approved" : "declined" }) : item;
+          });
+          saveLocalSched();
+          statusText = DEVICE_NOTE;
+          statusBad = false;
+          showStatus();
+          openScheduling();
+          return;
+        }
         WdApi.request("calendar", "/api/bookings/" + encodeURIComponent(id) + "/" + (approve ? "approve" : "decline"), {
           method: "POST",
           body: { sendInvites: !!send }
         }).then(function (res) {
-          statusText = !res.ok ? ((res.json && res.json.error) || "Couldn’t update that request.")
-            : approve ? (send ? "Approved, and the invite email was sent." : "Approved. No email was sent.") : "Declined. Nothing was emailed.";
+          if (workerMissing(res)) {
+            statusText = DEVICE_NOTE;
+            statusBad = false;
+          } else {
+            statusText = !res.ok ? ((res.json && res.json.error) || "Couldn’t update that request.")
+              : approve ? (send ? "Approved, and the invite email was sent." : "Approved. No email was sent.") : "Declined. Nothing was emailed.";
+            statusBad = !res.ok;
+          }
           showStatus();
           if (approve && res.ok) refresh();
           openScheduling();
@@ -981,12 +1022,19 @@
         body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
         if (!body.calendarIds.length) body.calendarIds = [targetCal || "primary"];
         body.calendarId = targetCal || body.calendarIds[0];
-        if (preview()) { var node = document.getElementById("sched-status"); if (node) node.textContent = "Preview can’t save a link. Deploy wd-calendar with the BOOK namespace."; return; }
-        WdApi.request("calendar", "/api/links", { method: "POST", body: body }).then(function (res) {
-          var node = document.getElementById("sched-status");
-          if (!res.ok) { if (node) node.textContent = (res.json && res.json.error) || "Couldn’t create that link."; return; }
+        function keepLocal() {
+          var local = Object.assign({ id: "local" + Date.now().toString(36), local: true, active: true, url: "" }, body);
+          schedLinks = [local].concat(schedLinks);
+          saveLocalSched();
           openScheduling();
-        });
+        }
+        if (preview()) { keepLocal(); return; }
+        WdApi.request("calendar", "/api/links", { method: "POST", body: body }).then(function (res) {
+          if (res.ok && res.json && res.json.link) { openScheduling(); return; }
+          if (workerMissing(res)) { keepLocal(); return; }
+          var node = document.getElementById("sched-status");
+          if (node) node.textContent = (res.json && res.json.error) || "Couldn’t create that link.";
+        }, keepLocal);
       },
       findSlots: function (body) {
         body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
@@ -994,7 +1042,7 @@
         return WdApi.request("calendar", "/api/availability", { method: "POST", body: body }).then(function (res) {
           if (!res.ok) {
             var node = document.getElementById("sched-status");
-            if (node) node.textContent = (res.json && res.json.error) || "Couldn’t read free/busy.";
+            if (node) node.textContent = workerMissing(res) ? "Open times need the calendar worker update. You can still save the link on this device." : ((res.json && res.json.error) || "Couldn’t read free/busy.");
             return [];
           }
           return res.json.slots || [];
@@ -1002,25 +1050,153 @@
       }
     };
   }
+  function onQuickAdd(event) {
+    event.preventDefault();
+    var input = document.getElementById("quick-text");
+    var err = document.getElementById("quick-err");
+    if (!input || !window.CalQuick) return;
+    var parsed = window.CalQuick.parse(input.value, {
+      today: L.ymd(new Date()),
+      addDays: L.addDays,
+      weekday: function (ymd) {
+        return { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[L.label(ymd, { weekday: "short" })];
+      }
+    });
+    if (parsed.error) {
+      if (err) { err.hidden = false; err.textContent = parsed.error; }
+      return;
+    }
+    if (err) err.hidden = true;
+    var made = blankDraft();
+    made.title = parsed.title;
+    made.allDay = !!parsed.allDay;
+    if (parsed.allDay) {
+      made.start = L.instant(parsed.startYmd, 0, 0);
+      made.end = L.instant(parsed.endYmd, 0, 0);
+    } else {
+      made.start = L.instant(parsed.startYmd, Math.floor(parsed.startMin / 60), parsed.startMin % 60);
+      made.end = L.instant(parsed.endYmd, Math.floor(parsed.endMin / 60), parsed.endMin % 60);
+    }
+    input.value = "";
+    askConfirm("create", made);
+  }
+  var workerGeneration = "unknown";
+  var LINKS_KEY = "wd-cal-links-local";
+  var BOOKS_KEY = "wd-cal-bookings-local";
+  var EXTRA_KEY = "wd-cal-extra-queue";
+  var DEVICE_NOTE = "Saved on this device, syncs once the server update is live";
+  function workerMissing(res) { return !!(res && (res.status === 404 || res.status === 503)); }
+  function loadJson(key) {
+    try { return JSON.parse(localStorage.getItem(key) || "[]") || []; } catch (e) { return []; }
+  }
+  function saveLocalSched() {
+    try {
+      localStorage.setItem(LINKS_KEY, JSON.stringify(schedLinks));
+      localStorage.setItem(BOOKS_KEY, JSON.stringify(schedBookings));
+    } catch (e) {}
+  }
+  function loadLocalSched() {
+    schedLinks = loadJson(LINKS_KEY);
+    schedBookings = loadJson(BOOKS_KEY);
+  }
+  function hasExtras(item) {
+    return !!((item.guests && item.guests.length) || item.addMeet || item.recurrence || item.colorId || (item.reminderMinutes !== "" && item.reminderMinutes != null));
+  }
+  function rememberExtra(id, item) {
+    if (!id || !hasExtras(item)) return false;
+    var queue = loadJson(EXTRA_KEY).filter(function (entry) { return entry.id !== id; });
+    var body = payload(item);
+    body.id = id;
+    queue.push({ id: id, body: body });
+    try { localStorage.setItem(EXTRA_KEY, JSON.stringify(queue)); } catch (e) {}
+    return true;
+  }
+  function flushExtras() {
+    var queue = loadJson(EXTRA_KEY);
+    if (!queue.length || workerGeneration !== "full") return Promise.resolve();
+    return queue.reduce(function (chain, entry) {
+      return chain.then(function () {
+        return WdApi.request("calendar", "/api/events", { method: "PATCH", body: entry.body });
+      });
+    }, Promise.resolve()).then(function () {
+      try { localStorage.removeItem(EXTRA_KEY); } catch (e) {}
+    }, function () {});
+  }
+  function probeWorker() {
+    if (preview()) { workerGeneration = "full"; return Promise.resolve(); }
+    return WdApi.request("calendar", "/api/links").then(function (res) {
+      if (res.status === 404) workerGeneration = "old";
+      else if (res.ok || res.status === 503) workerGeneration = "full";
+      if (res.ok) return flushExtras().then(function () { return syncLocalLinks(); });
+    }, function () {});
+  }
+  function syncLocalLinks() {
+    var pending = schedLinks.filter(function (link) { return link.local; });
+    return pending.reduce(function (chain, link) {
+      return chain.then(function () {
+        var body = Object.assign({}, link);
+        delete body.id;
+        delete body.local;
+        delete body.url;
+        delete body.active;
+        return WdApi.request("calendar", "/api/links", { method: "POST", body: body }).then(function (res) {
+          if (!res.ok || !res.json || !res.json.link) return;
+          var saved = res.json.link;
+          saved.url = res.json.url || saved.url || "";
+          schedLinks = schedLinks.filter(function (item) { return item.id !== link.id; });
+          schedLinks = [saved].concat(schedLinks);
+        });
+      });
+    }, Promise.resolve()).then(function () { saveLocalSched(); });
+  }
   function openScheduling() {
     var dialog = document.getElementById("sched");
     function show() {
       if (window.CalParity) CalParity.fillScheduling(schedCtx());
       if (dialog && !dialog.open) dialog.showModal();
     }
-    if (preview()) { schedLinks = []; schedBookings = []; show(); return; }
+    function notePending() {
+      var node = document.getElementById("sched-status");
+      if (node && (schedLinks.some(function (link) { return link.local; }) || schedBookings.some(function (item) { return item.local; }))) {
+        node.textContent = DEVICE_NOTE;
+      }
+    }
+    loadLocalSched();
+    if (preview()) { show(); notePending(); return; }
     Promise.all([
       WdApi.request("calendar", "/api/links"),
       WdApi.request("calendar", "/api/bookings")
     ]).then(function (pair) {
-      schedLinks = pair[0].ok && pair[0].json.links ? pair[0].json.links : [];
-      schedBookings = pair[1].ok && pair[1].json.bookings ? pair[1].json.bookings : [];
-      show();
-      if (!pair[0].ok) {
-        var node = document.getElementById("sched-status");
-        if (node) node.textContent = (pair[0].json && pair[0].json.error) || "Scheduling needs the BOOK namespace on wd-calendar.";
+      if (workerMissing(pair[0])) {
+        if (pair[0].status === 404) workerGeneration = "old";
+        else workerGeneration = "full";
+        show();
+        var missing = document.getElementById("sched-status");
+        if (missing) missing.textContent = DEVICE_NOTE;
+        return;
       }
-    }, function () { schedLinks = []; schedBookings = []; show(); });
+      if (pair[0].ok) {
+        workerGeneration = "full";
+        return syncLocalLinks().then(function () {
+          return WdApi.request("calendar", "/api/links");
+        }).then(function (again) {
+          var remote = again.ok && again.json && again.json.links ? again.json.links : [];
+          var kept = schedLinks.filter(function (link) { return link.local; });
+          schedLinks = remote.concat(kept);
+          schedBookings = pair[1].ok && pair[1].json && pair[1].json.bookings ? pair[1].json.bookings : schedBookings;
+          saveLocalSched();
+          show();
+          notePending();
+        });
+      }
+      show();
+      var node = document.getElementById("sched-status");
+      if (node) node.textContent = (pair[0].json && pair[0].json.error) || "Couldn’t load scheduling links.";
+    }, function () {
+      show();
+      var node = document.getElementById("sched-status");
+      if (node) node.textContent = DEVICE_NOTE;
+    });
   }
   function parityCtx() {
     return {
@@ -1095,7 +1271,7 @@
       kicker: "private",
       onReady: function (ctx) {
         WdApi.setSecret(ctx.secret);
-        return refresh();
+        return probeWorker().then(function () { return refresh(); });
       }
     });
     document.addEventListener("visibilitychange", function () {

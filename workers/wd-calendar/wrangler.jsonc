@@ -5,7 +5,8 @@
   "workers_dev": true,
   "triggers": { "crons": ["*/15 * * * *"] },
   "kv_namespaces": [
-    { "binding": "PUSH", "id": "cdfb62a35df74cdaa0f6cb45b6996b7d" }
+    { "binding": "PUSH", "id": "cdfb62a35df74cdaa0f6cb45b6996b7d" },
+    { "binding": "BOOK", "id": "83c9b24dbdc749c994eebad4b4fa7331" }
   ],
   "vars": {
     "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com"

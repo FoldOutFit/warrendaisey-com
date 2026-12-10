@@ -40,6 +40,8 @@ npx wrangler secret put GOOGLE_REFRESH_TOKEN
 npx wrangler deploy
 ```
 
+`PUSH` (`cdfb62a35df74cdaa0f6cb45b6996b7d`) and `BOOK` (`83c9b24dbdc749c994eebad4b4fa7331`) are already in `wrangler.jsonc`. Do not create a second namespace. Scheduling links, bookings, and free/busy use `BOOK`.
+
 Use the Google Cloud project that already backs Mail (`wd-inbox-516519`) if you want one project, but store a **new** refresh token on this worker only. Do not replace the refresh token on `wd-inbox`. Mail should keep working while calendar consent is added.
 
 1. In that project, enable the Google Calendar API.
@@ -57,17 +59,16 @@ Suggests recipes with Workers AI on the free tier (`@cf/meta/llama-3.1-8b-instru
 
 The worker already has the Workers AI binding. Saved cookbook pages live in a **KV namespace bound as `RECIPES`**. Photos are stored as separate KV keys (`book:img:<id>`) so one picture does not overflow the index. `ASSISTANT_KEY_SHA256` is unchanged. If that secret is already set, do not set it again and do not rotate it.
 
-Create the namespace once, paste the id into `workers/wd-recipes/wrangler.jsonc` in place of `REPLACE_WITH_RECIPES_KV_ID`, then deploy:
+The live `RECIPES` namespace id is already in `workers/wd-recipes/wrangler.jsonc` (`d65871350ac34cbaa5152b477f1bd818`). Do not create a second namespace. The binding name must stay `RECIPES`. No new secret.
 
 ```bash
 cd workers/wd-recipes
-npx wrangler kv namespace create RECIPES
 npx wrangler deploy
 ```
 
-`npx wrangler kv namespace create RECIPES` prints an id. That id is the only new value. The binding name in wrangler must stay `RECIPES`. No new secret. The page still saves on the device if this binding is missing, and starts syncing after the deploy.
+The page keeps the book on the device if this binding is missing, and syncs when `/api/book` answers.
 
-Photo-to-recipe (`POST /api/photo`) uses the existing Workers AI binding. The model is `@cf/meta/llama-3.2-11b-vision-instruct`. There is no extra binding for vision. Until this worker is deployed, the page says photo recipes need a cookbook update and does not save anything.
+Photo-to-recipe (`POST /api/photo`) uses the existing Workers AI binding. The model is `@cf/meta/llama-3.2-11b-vision-instruct`. There is no extra binding for vision. If that route is not answering, the page reads the photo on the device and still gives an editable draft.
 
 A first-time worker (no key hash yet) still needs the existing secret before the API will answer. Skip this when the secret is already there:
 
