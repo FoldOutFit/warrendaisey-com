@@ -15,6 +15,22 @@
   var scrolledKey = "";
   var bounds = { startHour: 8, endHour: 20 };
   var CACHE_KEY = "wd-calendar-cache";
+  var calendars = [];
+  var hiddenCals = {};
+  var hiddenReady = false;
+  var targetCal = "primary";
+  var secondZone = "";
+  var searchQuery = "";
+  var searchHits = null;
+  var searchTimer = 0;
+  var schedLinks = [];
+  var schedBookings = [];
+  try {
+    targetCal = localStorage.getItem("wd-cal-target") || "primary";
+    secondZone = localStorage.getItem("wd-cal-zone2") || "";
+    hiddenCals = JSON.parse(localStorage.getItem("wd-cal-hidden") || "{}") || {};
+    if (localStorage.getItem("wd-cal-hidden")) hiddenReady = true;
+  } catch (err) { hiddenCals = {}; }
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -92,8 +108,15 @@
     if (!start) return false;
     return L.coversInstant(start.getTime(), end ? end.getTime() : NaN, ymd);
   }
+  function sourceEvents() {
+    if (searchQuery && Array.isArray(searchHits)) return searchHits;
+    return events;
+  }
   function eventsOn(ymd) {
-    return events.filter(function (event) { return onDay(event, ymd); })
+    return sourceEvents().filter(function (event) {
+      if (hiddenCals[event.calendarId]) return false;
+      return onDay(event, ymd);
+    })
       .sort(function (a, b) {
         if (a.allDay !== b.allDay) return a.allDay ? -1 : 1;
         return String(a.start).localeCompare(String(b.start));
@@ -184,15 +207,20 @@
     }).join("");
     var ticks = "";
     for (var h = bounds.startHour; h < bounds.endHour; h++) {
-      var label = L.instant("2026-01-06", h, 0).toLocaleTimeString("en-US", { timeZone: L.TZ, hour: "numeric" });
-      ticks += '<div class="tick"><time>' + esc(label) + "</time></div>";
+      var label = L.instant(ymd, h, 0).toLocaleTimeString("en-US", { timeZone: L.TZ, hour: "numeric" });
+      var extra = "";
+      if (secondZone) {
+        extra = '<time class="zone2">' + esc(L.instant(ymd, h, 0).toLocaleTimeString("en-US", { timeZone: secondZone, hour: "numeric" })) + "</time>";
+      }
+      ticks += '<div class="tick">' + extra + "<time>" + esc(label) + "</time></div>";
     }
     return '<div class="day-main">' +
       (banner.length ? '<div class="all-day">' + banner.map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>" : "") +
-      '<div class="grid ' + (showAxis ? "has-axis" : "no-axis") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
+      '<div class="grid ' + (showAxis ? "has-axis" : "no-axis") + (secondZone ? " has-zone2" : "") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
       '</div><div class="canvas" style="--rows:' + rows + '" data-start="' + bounds.startHour + '" data-end="' + bounds.endHour + '">' + blocks + "</div></div></div>";
   }
   function paintBody() {
+    if (searchQuery) return searchHtml();
     if (view === "month") return monthHtml();
     if (view === "week") return weekHtml();
     if (view === "agenda") return agendaHtml();
@@ -230,6 +258,42 @@
     }
     return '<div class="agenda">' + html + "</div>";
   }
+  function searchHtml() {
+    if (!Array.isArray(searchHits)) return '<p class="status">Searching…</p>';
+    var list = searchHits.filter(function (event) { return !hiddenCals[event.calendarId]; });
+    if (!list.length) return '<p class="status">No events match that search.</p>';
+    return '<div class="agenda">' + list.slice(0, 40).map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>";
+  }
+  function nextUpHtml() {
+    var now = Date.now();
+    var upcoming = events.filter(function (event) {
+      if (hiddenCals[event.calendarId] || event.allDay) return false;
+      var start = parseWhen(event.start);
+      return start && start.getTime() >= now - 15 * 60000;
+    }).sort(function (a, b) { return String(a.start).localeCompare(String(b.start)); });
+    var next = upcoming[0];
+    if (!next) return '<div class="next-up"><span>Nothing coming up.</span></div>';
+    var start = parseWhen(next.start);
+    var mins = Math.round((start.getTime() - now) / 60000);
+    var when = mins <= 0 ? "Now" : mins < 90 ? "In " + mins + " min" : clock(start);
+    var join = next.meet ? '<a class="text-btn" href="' + esc(next.meet) + '" target="_blank" rel="noopener noreferrer">Join</a>' : "";
+    return '<div class="next-up"><div><b>' + esc(next.title || "(no title)") + "</b><span>" + esc(when) + " · " + esc(shortDate(L.ymd(start))) + "</span></div>" + join + "</div>";
+  }
+  function calendarToggles() {
+    if (!calendars.length) return "";
+    return '<div class="cal-list">' + calendars.map(function (cal) {
+      var on = !hiddenCals[cal.id];
+      var picked = (targetCal || "primary") === cal.id;
+      return '<button type="button" class="cal-toggle' + (on ? " on" : "") + (picked ? " picked" : "") + '" data-cal-toggle="' + esc(cal.id) + '" title="Show or hide. Shift-click to use for new events." style="border-color:' + esc(cal.color || "#c4553a") + '">' +
+        '<i style="background:' + esc(cal.color || "#c4553a") + '"></i>' + esc(cal.name || "Calendar") + "</button>";
+    }).join("") + "</div>";
+  }
+  function zoneOptions() {
+    var zones = (window.CalParity && CalParity.ZONES) || [["", "Eastern only"]];
+    return zones.map(function (zone) {
+      return '<option value="' + esc(zone[0]) + '"' + (zone[0] === secondZone ? " selected" : "") + ">" + esc(zone[1]) + "</option>";
+    }).join("");
+  }
   function monthHtml() {
     var names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     var html = names.map(function (name) { return '<div class="dow">' + name + "</div>"; }).join("");
@@ -256,12 +320,17 @@
     }).join("");
     return '<div class="app">' +
       '<header class="top"><div><h1>Calendar</h1><p>Google Calendar, on this phone</p></div>' +
-      '<button type="button" class="text-btn" id="lock">Lock</button></header>' +
+      '<div class="row"><button type="button" class="text-btn" id="sched-open">Scheduling</button>' +
+      '<button type="button" class="text-btn" id="help-open" aria-label="Shortcuts">?</button>' +
+      '<button type="button" class="text-btn" id="lock">Lock</button></div></header>' +
+      nextUpHtml() +
+      '<label class="search-row"><span class="visually-hidden">Search</span><input id="cal-search" type="search" placeholder="Search events" value="' + esc(searchQuery) + '"></label>' +
+      calendarToggles() +
       '<div class="seg" role="tablist">' + segs + "</div>" +
       '<div class="nav-days"><button type="button" class="icon-btn" id="prev" aria-label="Previous">‹</button>' +
       "<strong>" + esc(heading()) + '</strong>' +
       '<button type="button" class="icon-btn" id="next" aria-label="Next">›</button></div>' +
-      '<p class="zone-note">Times are Eastern.</p>' +
+      '<p class="zone-note">Times are Eastern. <label>Second zone <select id="zone2">' + zoneOptions() + "</select></label></p>" +
       '<p class="status' + (statusBad ? " bad" : "") + '" id="cal-status" role="status">' + esc(statusText) + "</p>" +
       '<div class="push-row"><button type="button" class="text-btn" id="push">Event reminders</button>' +
       '<button type="button" class="text-btn" id="push-off">Turn reminders off</button></div>' +
@@ -269,7 +338,9 @@
       '<button type="button" class="fab" id="add" aria-label="Add event">+</button>' +
       "</div>" +
       '<dialog id="editor"><form class="sheet-card" id="editor-form"></form></dialog>' +
-      '<dialog id="confirm"><form method="dialog" class="sheet-card" id="confirm-form"></form></dialog>';
+      '<dialog id="confirm"><form method="dialog" class="sheet-card" id="confirm-form"></form></dialog>' +
+      '<dialog id="help"><div class="sheet-card" id="help-card"></div></dialog>' +
+      '<dialog id="sched"><div class="sheet-card" id="sched-card"></div></dialog>';
   }
   function scrollKey() { return view + "|" + cursor; }
   function render() {
@@ -289,6 +360,37 @@
     document.getElementById("next").addEventListener("click", function () { shift(1); });
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
     document.getElementById("add").addEventListener("click", function () { openEditor(blankDraft()); });
+    var searchBox = document.getElementById("cal-search");
+    if (searchBox) searchBox.addEventListener("input", function () {
+      var value = searchBox.value;
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(function () { runSearch(value.trim()); }, 250);
+    });
+    var zonePick = document.getElementById("zone2");
+    if (zonePick) zonePick.addEventListener("change", function () {
+      secondZone = zonePick.value;
+      try { localStorage.setItem("wd-cal-zone2", secondZone); } catch (err) {}
+      render();
+    });
+    document.getElementById("help-open").addEventListener("click", openHelp);
+    document.getElementById("sched-open").addEventListener("click", openScheduling);
+    mount.querySelectorAll("[data-cal-toggle]").forEach(function (node) {
+      node.addEventListener("click", function (event) {
+        var id = node.dataset.calToggle;
+        if (event.shiftKey || event.altKey) {
+          targetCal = id;
+          try { localStorage.setItem("wd-cal-target", id); } catch (err) {}
+          statusText = "New events go on " + ((calendars.filter(function (cal) { return cal.id === id; })[0] || {}).name || "that calendar") + ".";
+          render();
+          return;
+        }
+        if (hiddenCals[id]) delete hiddenCals[id];
+        else hiddenCals[id] = true;
+        try { localStorage.setItem("wd-cal-hidden", JSON.stringify(hiddenCals)); } catch (err) {}
+        hiddenReady = true;
+        render();
+      });
+    });
     bindPush();
     mount.querySelectorAll("button[data-day]").forEach(function (node) {
       node.addEventListener("click", function () {
@@ -317,15 +419,15 @@
     });
     mount.querySelectorAll(".event").forEach(function (node) {
       node.addEventListener("click", function (event) {
+        if (node.dataset.dragged === "1") { node.dataset.dragged = ""; event.stopPropagation(); return; }
         event.stopPropagation();
-        var found = events.filter(function (item) {
-          return item.id === node.dataset.id && item.calendarId === node.dataset.cal;
-        })[0];
+        var found = findEvent(node.dataset.id, node.dataset.cal);
         if (found) openDetail(found);
       });
     });
+    if (window.CalParity) CalParity.afterRender(parityCtx());
     if (keep) window.scrollTo(0, y);
-    painted = view + "|" + cursor + "|" + eventVersion;
+    painted = viewSig();
     placeNowBar(!keep);
   }
   function bindPush() {
@@ -355,10 +457,21 @@
       });
     });
   }
+  function findEvent(id, calendarId) {
+    return sourceEvents().filter(function (item) {
+      return item.id === id && item.calendarId === calendarId;
+    })[0] || events.filter(function (item) {
+      return item.id === id && item.calendarId === calendarId;
+    })[0];
+  }
   function blankDraft() {
     var start = L.instant(cursor, 9, 0);
     var end = L.instant(cursor, 10, 0);
-    return { title: "", location: "", description: "", allDay: false, start: start, end: end, calendarId: "primary" };
+    return {
+      title: "", location: "", description: "", allDay: false, start: start, end: end,
+      calendarId: targetCal || "primary", guests: [], meetUrl: "", addMeet: false,
+      recurrence: "", colorId: "", reminderMinutes: "", recurringEventId: ""
+    };
   }
   function fromEvent(event) {
     return {
@@ -370,7 +483,14 @@
       allDay: !!event.allDay,
       start: parseWhen(event.start) || new Date(),
       end: parseWhen(event.end) || new Date(),
-      htmlLink: event.htmlLink || ""
+      htmlLink: event.htmlLink || "",
+      guests: event.guests || [],
+      meetUrl: event.meet || "",
+      addMeet: false,
+      recurrence: event.recurrence || "",
+      colorId: event.colorId || "",
+      reminderMinutes: event.reminderMinutes == null ? "" : String(event.reminderMinutes),
+      recurringEventId: event.recurringEventId || ""
     };
   }
   function timeValue(date) {
@@ -393,6 +513,9 @@
     form.innerHTML =
       "<h2>" + (item.id ? "Edit event" : "New event") + "</h2>" +
       '<label class="stack"><span>Title</span><input name="title" type="text" required value="' + esc(item.title) + '"></label>' +
+      '<label class="stack"><span>Calendar</span><select name="calendarId">' + calendars.map(function (cal) {
+        return '<option value="' + esc(cal.id) + '"' + (cal.id === (item.calendarId || targetCal) ? " selected" : "") + ">" + esc(cal.name) + "</option>";
+      }).join("") + "</select></label>" +
       '<label class="checks"><input name="allDay" type="checkbox"' + (item.allDay ? " checked" : "") + "> All day</label>" +
       '<div class="when-grid">' +
       '<label class="stack"><span>Start date</span><input name="startDate" type="date" required value="' + startDate + '"></label>' +
@@ -402,6 +525,17 @@
       "</div>" +
       '<p class="when-err" id="when-err" hidden></p>' +
       '<p class="zone-note">Times are Eastern. An all-day event includes the end date.</p>' +
+      '<label class="stack"><span>Repeats</span><select name="recurrence">' +
+      [["", "Does not repeat"], ["RRULE:FREQ=DAILY", "Daily"], ["RRULE:FREQ=WEEKLY", "Weekly"], ["RRULE:FREQ=MONTHLY", "Monthly"], ["RRULE:FREQ=YEARLY", "Yearly"]].map(function (opt) {
+        return '<option value="' + opt[0] + '"' + (item.recurrence === opt[0] ? " selected" : "") + ">" + opt[1] + "</option>";
+      }).join("") + "</select></label>" +
+      '<label class="stack"><span>Color</span><select name="colorId">' + ((window.CalParity && CalParity.COLORS) || [["", "Calendar color"]]).map(function (opt) {
+        return '<option value="' + opt[0] + '"' + (String(item.colorId || "") === opt[0] ? " selected" : "") + ">" + opt[1] + "</option>";
+      }).join("") + "</select></label>" +
+      '<label class="stack"><span>Guests</span><input name="guests" type="text" placeholder="name@example.com, …" value="' + esc((item.guests || []).map(function (person) { return person.email; }).join(", ")) + '"></label>' +
+      '<label class="checks"><input name="addMeet" type="checkbox"' + (item.addMeet ? " checked" : "") + "> Add a Google Meet link</label>" +
+      (item.meetUrl ? '<p class="zone-note">Meet: ' + esc(item.meetUrl) + "</p>" : "") +
+      '<label class="stack"><span>Popup reminder (minutes)</span><input name="reminderMinutes" type="number" min="0" max="40320" value="' + esc(item.reminderMinutes || "") + '"></label>' +
       '<label class="stack"><span>Place</span><input name="location" type="text" value="' + esc(item.location) + '"></label>' +
       '<label class="stack"><span>Notes</span><textarea name="description">' + esc(item.description) + "</textarea></label>" +
       '<div class="row" style="margin-top:14px"><button class="btn" type="submit">Review</button>' +
@@ -470,16 +604,26 @@
         }
       }
       whenError("");
+      var guests = String(data.get("guests") || "").split(/[,\n]/).map(function (email) { return email.trim(); }).filter(Boolean).map(function (email) {
+        return { email: email };
+      });
       draft = {
         id: item.id,
-        calendarId: item.calendarId || "primary",
+        calendarId: String(data.get("calendarId") || item.calendarId || targetCal || "primary"),
         title: String(data.get("title") || "").trim(),
         location: String(data.get("location") || "").trim(),
         description: String(data.get("description") || "").trim(),
         allDay: allDay,
         start: start,
         end: end,
-        htmlLink: item.htmlLink || ""
+        htmlLink: item.htmlLink || "",
+        guests: guests,
+        addMeet: !!form.querySelector('[name="addMeet"]').checked,
+        meetUrl: item.meetUrl || "",
+        recurrence: String(data.get("recurrence") || ""),
+        colorId: String(data.get("colorId") || ""),
+        reminderMinutes: String(data.get("reminderMinutes") || ""),
+        recurringEventId: item.recurringEventId || ""
       };
       if (!draft.title) {
         whenError("Add a title.");
@@ -501,6 +645,11 @@
       '<div class="detail"><p>' + esc(whenText(event)) + "</p>" +
       (event.location ? "<p>" + esc(event.location) + "</p>" : "") +
       (event.description ? "<p>" + esc(event.description) + "</p>" : "") +
+      (event.meet ? '<p><a href="' + esc(event.meet) + '" target="_blank" rel="noopener noreferrer">Join video call</a></p>' : "") +
+      ((event.guests || []).length ? "<ul class=\"guest-list\">" + event.guests.map(function (person) {
+        return "<li>" + esc(person.name || person.email) + " · " + esc(person.status || "needsAction") + (person.optional ? " · optional" : "") + "</li>";
+      }).join("") + "</ul>" : "") +
+      (event.recurringEventId ? "<p>Part of a repeating series.</p>" : "") +
       (event.htmlLink ? '<p><a href="' + esc(event.htmlLink) + '" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a></p>' : "") +
       "</div>" +
       '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="edit">Edit</button>' +
@@ -533,6 +682,14 @@
       timeZone: L.TZ
     };
     if (item.id) body.id = item.id;
+    if (item.guests) body.guests = item.guests;
+    if (item.addMeet) body.meet = true;
+    if (item.recurrence) body.recurrence = item.recurrence;
+    if (item.colorId) body.colorId = item.colorId;
+    if (item.reminderMinutes !== "" && item.reminderMinutes != null) body.reminderMinutes = Number(item.reminderMinutes);
+    body.sendInvites = item.sendInvites === true;
+    if (item.scope) body.scope = item.scope;
+    if (item.recurringEventId) body.recurringEventId = item.recurringEventId;
     if (item.allDay) {
       body.start = L.ymd(item.start);
       body.end = L.ymd(item.end);
@@ -557,12 +714,22 @@
         ? dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + clock(item.end)
         : dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + dayLabel(L.ymd(item.end)) + ", " + clock(item.end));
     var form = document.getElementById("confirm-form");
-    form.innerHTML = "<h2>Confirm</h2><p>" + esc(verb) + "</p><p><b>" + esc(item.title) + "</b><br>" + esc(when) + "</p>" +
+    var mail = (item.guests || []).length && action !== "delete"
+      ? '<label class="checks"><input type="checkbox" id="send-invites"> Email these guests</label><p class="zone-note">Leave this off and Google is not asked to send mail.</p>'
+      : "";
+    var series = item.recurringEventId && action === "save"
+      ? '<label class="checks"><input type="radio" name="scope" value="instance" checked> This event</label><label class="checks"><input type="radio" name="scope" value="series"> The whole series</label>'
+      : "";
+    form.innerHTML = "<h2>Confirm</h2><p>" + esc(verb) + "</p><p><b>" + esc(item.title) + "</b><br>" + esc(when) + "</p>" + series + mail +
       '<div class="row" style="margin-top:14px"><button class="btn" value="go" id="confirm-go">' +
       (action === "delete" ? "Remove" : "Confirm") + '</button>' +
       '<button class="text-btn" value="cancel">Back</button></div>';
     document.getElementById("confirm-go").addEventListener("click", function (e) {
       e.preventDefault();
+      var send = document.getElementById("send-invites");
+      var scope = form.querySelector('input[name="scope"]:checked');
+      item.sendInvites = !!(send && send.checked);
+      if (scope) item.scope = scope.value;
       document.getElementById("confirm").close();
       commit();
     });
@@ -599,8 +766,11 @@
     node.classList.toggle("bad", statusBad);
     return true;
   }
+  function viewSig() {
+    return [view, cursor, eventVersion, searchQuery, searchHits ? searchHits.length : "-", secondZone, Object.keys(hiddenCals).sort().join(",")].join("|");
+  }
   function paint() {
-    var sig = view + "|" + cursor + "|" + eventVersion;
+    var sig = viewSig();
     if (sig === painted && showStatus()) return;
     painted = sig;
     render();
@@ -652,6 +822,14 @@
         return;
       }
       events = Array.isArray(res.json.events) ? res.json.events : [];
+      if (Array.isArray(res.json.calendars)) {
+        calendars = res.json.calendars;
+        if (!hiddenReady) {
+          hiddenReady = true;
+          calendars.forEach(function (cal) { if (cal.hidden) hiddenCals[cal.id] = true; });
+        }
+        if (!calendars.some(function (cal) { return cal.id === targetCal; }) && calendars[0]) targetCal = calendars[0].id;
+      }
       eventVersion += 1;
       var when = res.json.synced_at ? new Date(res.json.synced_at) : new Date();
       statusText = "Live · synced " + when.toLocaleTimeString("en-US", { timeZone: L.TZ, hour: "numeric", minute: "2-digit" });
@@ -684,9 +862,12 @@
     }, {
       id: "preview", calendarId: "primary", calendarName: "Preview", color: "#c4553a",
       title: "Office hours", location: "Room 118", description: "Sample only.",
-      start: a.toISOString(), end: b.toISOString(), allDay: false, htmlLink: ""
+      start: a.toISOString(), end: b.toISOString(), allDay: false, htmlLink: "",
+      guests: [{ email: "lab@example.com", name: "Lab", status: "accepted" }],
+      meet: "https://meet.google.com/abc-defg-hij",
+      recurringEventId: "series-preview", colorId: "7"
     }, {
-      id: "preview-2", calendarId: "primary", calendarName: "Preview", color: "#2a6f97",
+      id: "preview-2", calendarId: "work", calendarName: "Work", color: "#2a6f97",
       title: "Lab group", location: "Lab", description: "Overlaps office hours.",
       start: c.toISOString(), end: d.toISOString(), allDay: false, htmlLink: ""
     }, {
@@ -747,8 +928,161 @@
       window.scrollBy({ top: delta, left: 0, behavior: "smooth" });
     });
   }
+  function runSearch(q) {
+    searchQuery = q;
+    if (!q) { searchHits = null; paint(); return; }
+    function match(event) {
+      var blob = [event.title, event.location, event.description, event.calendarName].concat((event.guests || []).map(function (person) { return person.email; })).join(" ").toLowerCase();
+      return blob.indexOf(q.toLowerCase()) !== -1;
+    }
+    if (preview()) { searchHits = events.filter(match); paint(); return; }
+    searchHits = null;
+    paint();
+    var start = L.instant(L.addDays(L.ymd(new Date()), -90), 0, 0).toISOString();
+    var end = L.instant(L.addDays(L.ymd(new Date()), 180), 0, 0).toISOString();
+    WdApi.request("calendar", "/api/events?start=" + encodeURIComponent(start) + "&end=" + encodeURIComponent(end) + "&q=" + encodeURIComponent(q)).then(function (res) {
+      var list = res.ok && Array.isArray(res.json.events) ? res.json.events : events;
+      searchHits = list.filter(match);
+      if (searchQuery === q) paint();
+    }, function () {
+      searchHits = events.filter(match);
+      if (searchQuery === q) paint();
+    });
+  }
+  function openHelp() {
+    var card = document.getElementById("help-card");
+    if (!card) return;
+    card.innerHTML = window.CalParity ? CalParity.helpHtml() : "<p>Shortcuts</p>";
+    var close = document.getElementById("help-close");
+    if (close) close.addEventListener("click", function () { document.getElementById("help").close(); });
+    document.getElementById("help").showModal();
+  }
+  function schedCtx() {
+    return {
+      links: schedLinks,
+      bookings: schedBookings,
+      note: function (text) { var node = document.getElementById("sched-status"); if (node) node.textContent = text; },
+      removeLink: function (id) {
+        WdApi.request("calendar", "/api/links/" + encodeURIComponent(id), { method: "DELETE" }).then(function () { openScheduling(); });
+      },
+      decide: function (id, approve, send) {
+        WdApi.request("calendar", "/api/bookings/" + encodeURIComponent(id) + "/" + (approve ? "approve" : "decline"), {
+          method: "POST",
+          body: { sendInvites: !!send }
+        }).then(function (res) {
+          statusText = !res.ok ? ((res.json && res.json.error) || "Couldn’t update that request.")
+            : approve ? (send ? "Approved, and the invite email was sent." : "Approved. No email was sent.") : "Declined. Nothing was emailed.";
+          showStatus();
+          if (approve && res.ok) refresh();
+          openScheduling();
+        });
+      },
+      createLink: function (body) {
+        body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
+        if (!body.calendarIds.length) body.calendarIds = [targetCal || "primary"];
+        body.calendarId = targetCal || body.calendarIds[0];
+        if (preview()) { var node = document.getElementById("sched-status"); if (node) node.textContent = "Preview can’t save a link. Deploy wd-calendar with the BOOK namespace."; return; }
+        WdApi.request("calendar", "/api/links", { method: "POST", body: body }).then(function (res) {
+          var node = document.getElementById("sched-status");
+          if (!res.ok) { if (node) node.textContent = (res.json && res.json.error) || "Couldn’t create that link."; return; }
+          openScheduling();
+        });
+      },
+      findSlots: function (body) {
+        body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
+        if (preview()) return Promise.resolve([]);
+        return WdApi.request("calendar", "/api/availability", { method: "POST", body: body }).then(function (res) {
+          if (!res.ok) {
+            var node = document.getElementById("sched-status");
+            if (node) node.textContent = (res.json && res.json.error) || "Couldn’t read free/busy.";
+            return [];
+          }
+          return res.json.slots || [];
+        }, function () { return []; });
+      }
+    };
+  }
+  function openScheduling() {
+    var dialog = document.getElementById("sched");
+    function show() {
+      if (window.CalParity) CalParity.fillScheduling(schedCtx());
+      if (dialog && !dialog.open) dialog.showModal();
+    }
+    if (preview()) { schedLinks = []; schedBookings = []; show(); return; }
+    Promise.all([
+      WdApi.request("calendar", "/api/links"),
+      WdApi.request("calendar", "/api/bookings")
+    ]).then(function (pair) {
+      schedLinks = pair[0].ok && pair[0].json.links ? pair[0].json.links : [];
+      schedBookings = pair[1].ok && pair[1].json.bookings ? pair[1].json.bookings : [];
+      show();
+      if (!pair[0].ok) {
+        var node = document.getElementById("sched-status");
+        if (node) node.textContent = (pair[0].json && pair[0].json.error) || "Scheduling needs the BOOK namespace on wd-calendar.";
+      }
+    }, function () { schedLinks = []; schedBookings = []; show(); });
+  }
+  function parityCtx() {
+    return {
+      findEvent: findEvent,
+      createRange: function (day, startMin, endMin) {
+        startMin = Math.max(0, Math.min(24 * 60 - 30, startMin));
+        endMin = Math.max(startMin + 15, Math.min(24 * 60, endMin));
+        var draft = blankDraft();
+        draft.start = L.instant(day, Math.floor(startMin / 60), startMin % 60);
+        var endDay = day;
+        var endClock = endMin;
+        if (endClock >= 24 * 60) { endDay = L.addDays(day, 1); endClock -= 24 * 60; }
+        draft.end = L.instant(endDay, Math.floor(endClock / 60), endClock % 60);
+        openEditor(draft);
+      },
+      moveEvent: function (event, day, startMin, endMin) {
+        var item = fromEvent(event);
+        startMin = Math.max(0, startMin);
+        var length = Math.max(15, endMin - startMin);
+        item.start = L.instant(day, Math.floor(startMin / 60) % 24, ((startMin % 60) + 60) % 60);
+        var endClock = startMin + length;
+        var endDay = day;
+        while (endClock >= 24 * 60) { endDay = L.addDays(endDay, 1); endClock -= 24 * 60; }
+        item.end = L.instant(endDay, Math.floor(endClock / 60), endClock % 60);
+        item.addMeet = false;
+        askConfirm("save", item);
+      }
+    };
+  }
+  function keysCtx() {
+    return {
+      help: openHelp,
+      focusSearch: function () { var node = document.getElementById("cal-search"); if (node) node.focus(); },
+      today: function () { cursor = L.ymd(new Date()); view = "day"; render(); },
+      shift: shift,
+      jumpEvent: function (dir) {
+        var nodes = Array.prototype.slice.call(document.querySelectorAll("#cal-body .event"));
+        if (!nodes.length) return;
+        var index = nodes.indexOf(document.activeElement);
+        var next = nodes[Math.max(0, Math.min(nodes.length - 1, (index < 0 ? (dir > 0 ? 0 : nodes.length - 1) : index + dir)))];
+        if (next) { next.focus(); next.scrollIntoView({ block: "center" }); }
+      },
+      create: function () { openEditor(blankDraft()); },
+      scheduling: openScheduling,
+      view: function (name) { view = name; render(); if (!preview()) refresh(); },
+      deleteFocused: function (id, cal) {
+        var found = findEvent(id, cal);
+        if (found) askConfirm("delete", fromEvent(found));
+      }
+    };
+  }
   function boot() {
+    if (window.CalParity) CalParity.install(function () {
+      if (document.querySelector("dialog[open]")) return null;
+      if (!document.getElementById("cal-body")) return null;
+      return keysCtx();
+    });
     if (preview()) {
+      calendars = [
+        { id: "primary", name: "Warren", color: "#c4553a", primary: true },
+        { id: "work", name: "Work", color: "#2a6f97" }
+      ];
       events = sample();
       eventVersion = 1;
       statusText = "Preview on this computer. The real page still asks for the key.";

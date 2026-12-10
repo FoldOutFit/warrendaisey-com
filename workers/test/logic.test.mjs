@@ -3,6 +3,7 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { asRecipes, extractJson } from "../lib/jsontext.js";
+import { buildSlots, stillOpen } from "../wd-calendar/src/slots.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
@@ -85,6 +86,29 @@ test("overlapping events sit in different columns", () => {
   assert.equal(lab.cols, 2);
   assert.notEqual(office.col, lab.col);
   assert.equal(later.cols, 1);
+});
+
+test("scheduling slots skip busy time and honor notice", () => {
+  const now = new Date("2026-12-09T15:00:00.000Z");
+  const open = buildSlots({
+    now,
+    durationMin: 30,
+    bufferMin: 0,
+    noticeMin: 60,
+    horizonDays: 1,
+    workingHours: { wed: [["09:00", "12:00"]] },
+    busy: [{ start: "2026-12-09T15:00:00.000Z", end: "2026-12-09T16:00:00.000Z" }]
+  });
+  const starts = open.slots.map((slot) => slot.start);
+  assert.equal(starts.includes("2026-12-09T14:00:00.000Z"), false);
+  assert.equal(starts.includes("2026-12-09T15:00:00.000Z"), false);
+  assert.equal(starts.includes("2026-12-09T16:00:00.000Z"), true);
+  const held = stillOpen([
+    { start: "2026-12-09T16:00:00.000Z", end: "2026-12-09T16:30:00.000Z" },
+    { start: "2026-12-09T17:00:00.000Z", end: "2026-12-09T17:30:00.000Z" }
+  ], [{ start: "2026-12-09T17:00:00.000Z", end: "2026-12-09T17:30:00.000Z" }], 0, now);
+  assert.equal(held.length, 1);
+  assert.equal(held[0].start, "2026-12-09T16:00:00.000Z");
 });
 
 test("authorize accepts only the assistant key hash", () => {
