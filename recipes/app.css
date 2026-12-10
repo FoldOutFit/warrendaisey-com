@@ -651,3 +651,7 @@ mark { background: rgba(231, 201, 138, 0.85); color: inherit; padding: 0 0.08em;
 .vid-bar { flex-basis: 100%; height: 0.4rem; border-radius: 999px; background: rgba(92, 61, 34, 0.18); overflow: hidden; }
 .vid-bar i { display: block; height: 100%; width: 0; background: #1f3a32; border-radius: 999px; transition: width 0.25s ease; }
 @media (prefers-reduced-motion: reduce) { .vid-bar i { transition: none; } }
+
+/* A photo or link must never start the browser's own drag in the middle of a page turn. */
+.book img, .book a { -webkit-user-drag: none; user-drag: none; }
+html, body { overscroll-behavior-x: none; }

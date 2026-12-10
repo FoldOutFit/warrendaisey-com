@@ -62,6 +62,10 @@
   var flipJob = null;
   var pointer = null;
   var swallowClick = false;
+  var swallowTimer = 0;
+  var wheelAcc = 0;
+  var wheelLock = false;
+  var wheelTimer = 0;
   var toastTimer = 0;
   var edit = null;
   var VID_MAX_BYTES = 150 * 1024 * 1024;
@@ -694,6 +698,7 @@
 
   function hookImages(root) {
     Array.prototype.forEach.call(root.querySelectorAll("img"), function (img) {
+      img.draggable = false;
       img.addEventListener("error", function () {
         var ph = document.createElement("div");
         ph.className = "photo-ph";
@@ -727,6 +732,10 @@
       event.preventDefault();
       event.stopPropagation();
     }, true);
+    // Photos and links start the browser's own drag, which steals the gesture
+    // from the page turn. Turning is ours, so refuse the native drag.
+    book.addEventListener("dragstart", function (event) { event.preventDefault(); });
+    book.addEventListener("wheel", onWheel, { passive: false });
     book.addEventListener("pointerdown", onPointerDown);
     book.addEventListener("pointermove", onPointerMove);
     book.addEventListener("pointerup", onPointerUp);
@@ -1021,7 +1030,17 @@
     saveLocal();
     render();
   }
+  // A turn is only live while a finger or mouse button is holding it, or while
+  // it settles. Anything else is a turn whose release the browser never told us
+  // about (a native image drag, a lost mouse-up). Put the page back.
+  function recoverFlip() {
+    var job = flipJob;
+    if (!job || job.settling || pointer) return false;
+    settleFlip(job, false);
+    return true;
+  }
   function canTurn(dir) {
+    recoverFlip();
     if (flipJob) return false;
     if (aiOpen) {
       if (dir < 0) return true;
@@ -1032,6 +1051,7 @@
     return !atEnd();
   }
   function go(dir) {
+    recoverFlip();
     if (flipJob) return;
     readForm();
     if (!open) { if (dir > 0) openBook(); return; }
@@ -1043,6 +1063,7 @@
     if (flipJob) finishFlip(true);
   }
   function turnAi(dir) {
+    recoverFlip();
     if (flipJob) return;
     rememberAsk();
     if (dir < 0 && aiIndex <= 0) { aiOpen = false; render(); return; }
@@ -1190,6 +1211,9 @@
     else render();
   }
   function onPointerDown(event) {
+    if (pointer && pointer.active && event.pointerType === "touch" && event.pointerId !== pointer.id) return;
+    if (pointer) endGesture(null);
+    recoverFlip();
     if (flipJob && (flipJob.playing || flipJob.settling)) return;
     if (event.button != null && event.button !== 0) return;
     if (event.target.closest("input, textarea, button, select, a, label, .photo-shots")) return;
@@ -1197,6 +1221,7 @@
   }
   function onPointerMove(event) {
     if (!pointer || event.pointerId !== pointer.id) return;
+    if (event.pointerType === "mouse" && event.buttons === 0) { endGesture(event); return; }
     var dx = event.clientX - pointer.x;
     var dy = event.clientY - pointer.y;
     if (!pointer.active) {
@@ -1227,6 +1252,10 @@
     if (pointer.trail.length > 8) pointer.trail.shift();
     event.preventDefault();
   }
+  function endGesture(event) {
+    if (!pointer) return;
+    onPointerUp(event || { pointerId: null, type: "pointerup" });
+  }
   function onPointerUp(event) {
     if (!pointer || (event.pointerId != null && event.pointerId !== pointer.id)) return;
     var active = pointer.active;
@@ -1241,6 +1270,9 @@
       var moved = dir > 0 ? origin - latest : latest - origin;
       setFlipProgress(progressFromTravel(moved, flipJob.width));
     }
+    // The click that follows a drag is ignored, but only the one that is about to arrive.
+    clearTimeout(swallowTimer);
+    swallowTimer = setTimeout(function () { swallowClick = false; }, 400);
     if (event.type === "pointercancel") { finishFlip(flipJob.p >= 0.5); return; }
     // A quick flick turns the page; a flick back cancels it. A slow drag
     // turns once the page is lifted past about two fifths of the way.
@@ -1264,6 +1296,24 @@
     if (dt <= 0) return 0;
     var vx = (last[0] - first[0]) / dt;
     return dir > 0 ? -vx : vx;
+  }
+  // Two-finger sideways swipes on a trackpad turn the page, one page per swipe.
+  function onWheel(event) {
+    var dx = event.deltaX, dy = event.deltaY;
+    if (event.ctrlKey || Math.abs(dx) <= Math.abs(dy) * 1.2 || Math.abs(dx) < 1) return;
+    var tag = event.target && event.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    event.preventDefault();
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(function () { wheelLock = false; wheelAcc = 0; }, 180);
+    if (wheelLock || flipJob) return;
+    wheelAcc += dx;
+    if (Math.abs(wheelAcc) < 60) return;
+    var dir = wheelAcc > 0 ? 1 : -1;
+    wheelAcc = 0;
+    wheelLock = true;
+    if (aiOpen) { if (canTurn(dir)) turnAi(dir); return; }
+    if (canTurn(dir)) go(dir);
   }
   function beginDrag(dir) {
     readForm();
@@ -3094,6 +3144,13 @@
     updatedAt = 1;
   }
 
+  ["pointerup", "pointercancel"].forEach(function (type) {
+    window.addEventListener(type, function (event) { if (pointer) onPointerUp(event); }, true);
+  });
+  ["blur", "dragend", "mouseup"].forEach(function (type) {
+    window.addEventListener(type, function () { if (pointer) endGesture(null); }, true);
+  });
+  document.addEventListener("visibilitychange", function () { if (document.hidden && pointer) endGesture(null); });
   document.addEventListener("keydown", function (event) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     var tag = event.target && event.target.tagName;
