@@ -182,8 +182,7 @@ export default {
     if (limited()) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
     try {
       const recipes = await complete(env, mode, text);
-      const withPhotos = [];
-      for (const recipe of recipes) withPhotos.push(await withImage(env, recipe));
+      const withPhotos = await Promise.all(recipes.map((recipe) => withImage(env, recipe)));
       return json({ mode, recipes: withPhotos }, 200, origin);
     } catch (err) {
       return json({ error: err.message || "Couldn’t write recipes." }, 502, origin);

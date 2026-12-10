@@ -1,6 +1,8 @@
-var CACHE = "wd-calendar-v2";
+var CACHE = "wd-calendar-v4";
+var STATIC = /\.(?:css|js|png|svg|webmanifest)$/;
+
 self.addEventListener("install", function (event) {
-  event.waitUntil(caches.open(CACHE).then(function () { return self.skipWaiting(); }));
+  event.waitUntil(self.skipWaiting());
 });
 self.addEventListener("activate", function (event) {
   event.waitUntil(caches.keys().then(function (keys) {
@@ -10,8 +12,21 @@ self.addEventListener("activate", function (event) {
   }).then(function () { return self.clients.claim(); }));
 });
 self.addEventListener("fetch", function (event) {
-  if (event.request.method !== "GET") return;
-  event.respondWith(fetch(event.request));
+  var req = event.request;
+  if (req.method !== "GET") return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf("/assistant/") === 0) return;
+  if (!STATIC.test(url.pathname)) return;
+  event.respondWith(caches.open(CACHE).then(function (cache) {
+    return cache.match(req).then(function (hit) {
+      var network = fetch(req).then(function (res) {
+        if (res && res.ok) cache.put(req, res.clone());
+        return res;
+      }).catch(function () { return hit; });
+      return hit || network;
+    });
+  }));
 });
 self.addEventListener("push", function (event) {
   var msg = {};
@@ -25,5 +40,10 @@ self.addEventListener("push", function (event) {
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
   var url = (event.notification.data && event.notification.data.url) || "/calendar/";
-  event.waitUntil(self.clients.openWindow(url));
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (clients) {
+    for (var i = 0; i < clients.length; i++) {
+      if (clients[i].url.indexOf("/calendar/") !== -1 && clients[i].focus) return clients[i].focus();
+    }
+    return self.clients.openWindow(url);
+  }));
 });

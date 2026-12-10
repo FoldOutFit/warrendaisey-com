@@ -6,7 +6,11 @@ button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
 .app {
   min-height: 100dvh;
-  padding: calc(0.75rem + var(--safe-t)) 1rem calc(1.6rem + var(--safe-b));
+  padding:
+    calc(0.75rem + var(--safe-t))
+    calc(1rem + var(--safe-r))
+    calc(1.6rem + var(--safe-b))
+    calc(1rem + var(--safe-l));
   max-width: 54rem;
   margin: 0 auto;
 }
@@ -45,7 +49,8 @@ button { cursor: pointer; }
   display: flex;
   gap: 4px;
   padding: 4px;
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--bg-2);
+  background: color-mix(in srgb, var(--bg-2) 82%, var(--line));
   border: 1px solid var(--line);
   border-radius: 14px;
   overflow: auto;
@@ -98,7 +103,7 @@ dialog {
   border: 0;
   padding: 0;
   background: transparent;
-  width: min(520px, calc(100vw - 24px));
+  width: min(520px, calc(100vw - 24px - var(--safe-l) - var(--safe-r)));
   max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 24px);
 }
 dialog::backdrop { background: rgba(20, 16, 12, 0.45); }
