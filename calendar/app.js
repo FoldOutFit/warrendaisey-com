@@ -99,12 +99,38 @@
         return String(a.start).localeCompare(String(b.start));
       });
   }
+  function shortDate(ymd) {
+    return L.label(ymd, { month: "short", day: "numeric" });
+  }
+  function allDayLast(event) {
+    var start = String(event.start || "").slice(0, 10);
+    var exclusive = String(event.end || "").slice(0, 10) || L.addDays(start, 1);
+    var last = L.addDays(exclusive, -1);
+    return last < start ? start : last;
+  }
   function whenText(event) {
-    if (event.allDay) return "All day";
+    if (event.allDay) {
+      var startDay = String(event.start || "").slice(0, 10);
+      var last = allDayLast(event);
+      return last === startDay ? "All day" : "All day · " + shortDate(startDay) + " – " + shortDate(last);
+    }
     var start = parseWhen(event.start);
     var end = parseWhen(event.end);
     if (!start) return "";
-    return clock(start) + (end ? " – " + clock(end) : "");
+    if (!end) return clock(start);
+    var startDay = L.ymd(start);
+    var endDay = L.ymd(end);
+    if (startDay === endDay) return clock(start) + " – " + clock(end);
+    return shortDate(startDay) + ", " + clock(start) + " – " + shortDate(endDay) + ", " + clock(end);
+  }
+  function spanOf(event, ymd) {
+    var start = parseWhen(event.start);
+    var end = parseWhen(event.end);
+    if (!start) return null;
+    return L.spanOnDay(start.getTime(), end ? end.getTime() : NaN, ymd);
+  }
+  function coversWholeDay(span) {
+    return !!(span && span.startMin < 15 && span.endMin > 24 * 60 - 15);
   }
   function eventButton(event, cls) {
     var color = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(event.color || "") ? event.color : "#c4553a";
@@ -126,25 +152,26 @@
     days.forEach(function (ymd) {
       eventsOn(ymd).forEach(function (event) {
         if (event.allDay) return;
-        var start = parseWhen(event.start);
-        var end = parseWhen(event.end);
-        if (!start) return;
-        spans.push(L.spanOnDay(start.getTime(), end ? end.getTime() : NaN, ymd));
+        var span = spanOf(event, ymd);
+        if (!span || coversWholeDay(span)) return;
+        spans.push(span);
       });
     });
     bounds = L.hourWindow(spans, L.minutes(new Date()), days.indexOf(today) !== -1);
   }
   function timeGrid(ymd, showAxis) {
-    var all = eventsOn(ymd).filter(function (event) { return event.allDay; });
-    var timed = eventsOn(ymd).filter(function (event) { return !event.allDay; });
+    var banner = eventsOn(ymd).filter(function (event) { return event.allDay; });
+    var partial = [];
+    eventsOn(ymd).forEach(function (event) {
+      if (event.allDay) return;
+      var span = spanOf(event, ymd);
+      if (!span) return;
+      if (coversWholeDay(span)) banner.push(event);
+      else partial.push({ event: event, start: span.startMin, end: span.endMin });
+    });
     var rows = bounds.endHour - bounds.startHour;
     var spanMin = rows * 60;
-    var placed = L.place(timed.map(function (event) {
-      var start = parseWhen(event.start);
-      var end = parseWhen(event.end);
-      var span = L.spanOnDay(start.getTime(), end ? end.getTime() : NaN, ymd) || { startMin: bounds.startHour * 60, endMin: bounds.startHour * 60 + 30 };
-      return { event: event, start: span.startMin, end: span.endMin };
-    }));
+    var placed = L.place(partial);
     var blocks = placed.map(function (item) {
       var event = item.event;
       var color = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(event.color || "") ? event.color : "#c4553a";
@@ -161,7 +188,7 @@
       ticks += '<div class="tick"><time>' + esc(label) + "</time></div>";
     }
     return '<div class="day-main">' +
-      (all.length ? '<div class="all-day">' + all.map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>" : "") +
+      (banner.length ? '<div class="all-day">' + banner.map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>" : "") +
       '<div class="grid ' + (showAxis ? "has-axis" : "no-axis") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
       '</div><div class="canvas" style="--rows:' + rows + '" data-start="' + bounds.startHour + '" data-end="' + bounds.endHour + '">' + blocks + "</div></div></div>";
   }
@@ -351,32 +378,98 @@
     return part.hour + ":" + part.minute;
   }
   function dateValue(date) { return L.ymd(date); }
+  function shownEndDate(item) {
+    var endDate = dateValue(item.end);
+    if (!item.allDay) return endDate;
+    var startDate = dateValue(item.start);
+    var last = L.addDays(endDate, -1);
+    return last < startDate ? startDate : last;
+  }
   function openEditor(item) {
     draft = item;
+    var startDate = dateValue(item.start);
+    var endDate = shownEndDate(item);
     var form = document.getElementById("editor-form");
     form.innerHTML =
       "<h2>" + (item.id ? "Edit event" : "New event") + "</h2>" +
       '<label class="stack"><span>Title</span><input name="title" type="text" required value="' + esc(item.title) + '"></label>' +
-      '<label class="stack"><span>Date</span><input name="date" type="date" required value="' + dateValue(item.start) + '"></label>' +
       '<label class="checks"><input name="allDay" type="checkbox"' + (item.allDay ? " checked" : "") + "> All day</label>" +
-      '<label class="stack"><span>Starts</span><input name="start" type="time" value="' + timeValue(item.start) + '"></label>' +
-      '<label class="stack"><span>Ends</span><input name="end" type="time" value="' + timeValue(item.end) + '"></label>' +
-      '<p class="zone-note">Times are Eastern.</p>' +
+      '<div class="when-grid">' +
+      '<label class="stack"><span>Start date</span><input name="startDate" type="date" required value="' + startDate + '"></label>' +
+      '<label class="stack time-field"><span>Start time</span><input name="startTime" type="time" required value="' + timeValue(item.start) + '"></label>' +
+      '<label class="stack"><span>End date</span><input name="endDate" type="date" required value="' + endDate + '"></label>' +
+      '<label class="stack time-field"><span>End time</span><input name="endTime" type="time" required value="' + timeValue(item.end) + '"></label>' +
+      "</div>" +
+      '<p class="when-err" id="when-err" hidden></p>' +
+      '<p class="zone-note">Times are Eastern. An all-day event includes the end date.</p>' +
       '<label class="stack"><span>Place</span><input name="location" type="text" value="' + esc(item.location) + '"></label>' +
       '<label class="stack"><span>Notes</span><textarea name="description">' + esc(item.description) + "</textarea></label>" +
       '<div class="row" style="margin-top:14px"><button class="btn" type="submit">Review</button>' +
       '<button class="text-btn" type="button" id="editor-cancel">Cancel</button></div>';
+    var startDateInput = form.querySelector('[name="startDate"]');
+    var endDateInput = form.querySelector('[name="endDate"]');
+    var allDayInput = form.querySelector('[name="allDay"]');
+    var endFollows = startDate === endDate;
+    function whenError(message) {
+      var node = document.getElementById("when-err");
+      if (!node) return;
+      node.hidden = !message;
+      node.textContent = message || "";
+    }
+    function syncTimes() {
+      var on = allDayInput.checked;
+      Array.prototype.forEach.call(form.querySelectorAll(".time-field input"), function (input) {
+        input.disabled = on;
+        input.required = !on;
+      });
+    }
+    startDateInput.addEventListener("change", function () {
+      if (endFollows || endDateInput.value < startDateInput.value) endDateInput.value = startDateInput.value;
+      whenError("");
+    });
+    endDateInput.addEventListener("change", function () {
+      endFollows = endDateInput.value === startDateInput.value;
+      whenError("");
+    });
+    allDayInput.addEventListener("change", function () {
+      syncTimes();
+      whenError("");
+    });
+    syncTimes();
     form.onsubmit = function (e) {
       e.preventDefault();
       var data = new FormData(form);
-      var date = String(data.get("date") || cursor);
-      var allDay = !!form.querySelector('[name="allDay"]').checked;
-      var s = String(data.get("start") || "09:00").split(":");
-      var en = String(data.get("end") || "10:00").split(":");
-      var start = L.instant(date, Number(s[0]) || 9, Number(s[1]) || 0);
-      var end = L.instant(date, Number(en[0]) || 10, Number(en[1]) || 0);
-      if (!allDay && end <= start) end = new Date(start.getTime() + 60 * 60 * 1000);
-      if (allDay) end = L.instant(L.addDays(date, 1), 0, 0);
+      var allDay = allDayInput.checked;
+      var startDay = String(data.get("startDate") || "");
+      var endDay = String(data.get("endDate") || "");
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(startDay) || !/^\d{4}-\d{2}-\d{2}$/.test(endDay)) {
+        whenError("Add a start date and an end date.");
+        return;
+      }
+      var start;
+      var end;
+      if (allDay) {
+        if (endDay < startDay) {
+          whenError("The end date has to be on or after the start date.");
+          return;
+        }
+        start = L.instant(startDay, 0, 0);
+        end = L.instant(L.addDays(endDay, 1), 0, 0);
+      } else {
+        var s = String(data.get("startTime") || "").split(":");
+        var en = String(data.get("endTime") || "").split(":");
+        if (s.length < 2 || en.length < 2) {
+          whenError("Add a start time and an end time.");
+          return;
+        }
+        start = L.instant(startDay, Number(s[0]), Number(s[1]));
+        end = L.instant(endDay, Number(en[0]), Number(en[1]));
+        if (!(end > start)) {
+          whenError("The end has to come after the start.");
+          return;
+        }
+      }
+      whenError("");
       draft = {
         id: item.id,
         calendarId: item.calendarId || "primary",
@@ -388,7 +481,10 @@
         end: end,
         htmlLink: item.htmlLink || ""
       };
-      if (!draft.title) return;
+      if (!draft.title) {
+        whenError("Add a title.");
+        return;
+      }
       document.getElementById("editor").close();
       askConfirm(item.id ? "save" : "create", draft);
     };
@@ -450,7 +546,16 @@
     pending = { action: action, item: item };
     var verb = action === "delete" ? "Remove this event from Google Calendar?" :
       action === "save" ? "Save this change to Google Calendar?" : "Add this event to Google Calendar?";
-    var when = item.allDay ? "All day " + dayLabel(L.ymd(item.start)) : dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + clock(item.end);
+    var when = item.allDay
+      ? (function () {
+        var first = L.ymd(item.start);
+        var last = L.addDays(L.ymd(item.end), -1);
+        if (last <= first) return "All day " + dayLabel(first);
+        return "All day " + dayLabel(first) + " – " + dayLabel(last);
+      })()
+      : (L.ymd(item.start) === L.ymd(item.end)
+        ? dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + clock(item.end)
+        : dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + dayLabel(L.ymd(item.end)) + ", " + clock(item.end));
     var form = document.getElementById("confirm-form");
     form.innerHTML = "<h2>Confirm</h2><p>" + esc(verb) + "</p><p><b>" + esc(item.title) + "</b><br>" + esc(when) + "</p>" +
       '<div class="row" style="margin-top:14px"><button class="btn" value="go" id="confirm-go">' +
@@ -584,6 +689,16 @@
       id: "preview-2", calendarId: "primary", calendarName: "Preview", color: "#2a6f97",
       title: "Lab group", location: "Lab", description: "Overlaps office hours.",
       start: c.toISOString(), end: d.toISOString(), allDay: false, htmlLink: ""
+    }, {
+      id: "preview-span", calendarId: "primary", calendarName: "Preview", color: "#6b4c9a",
+      title: "Train home", location: "", description: "Leaves one evening and arrives the next morning.",
+      start: L.instant(day, 21, 30).toISOString(),
+      end: L.instant(L.addDays(day, 1), 8, 15).toISOString(),
+      allDay: false, htmlLink: ""
+    }, {
+      id: "preview-days", calendarId: "primary", calendarName: "Preview", color: "#1e3a5f",
+      title: "Conference", location: "", description: "Covers today and the next two days.",
+      start: day, end: L.addDays(day, 3), allDay: true, htmlLink: ""
     }];
   }
   function syncNowBar() {

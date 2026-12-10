@@ -58,6 +58,18 @@ test("eastern calendar days stay on the New York clock", () => {
   const windowed = hourWindow([{ startMin: 6 * 60, endMin: 7 * 60 }], 19 * 60, true);
   assert.equal(windowed.startHour, 6);
   assert.equal(windowed.endHour, 20);
+  const tripStart = instant("2026-12-09", 21, 30).getTime();
+  const tripEnd = instant("2026-12-11", 8, 15).getTime();
+  assert.equal(coversInstant(tripStart, tripEnd, "2026-12-09"), true);
+  assert.equal(coversInstant(tripStart, tripEnd, "2026-12-10"), true);
+  assert.equal(coversInstant(tripStart, tripEnd, "2026-12-11"), true);
+  assert.equal(coversInstant(tripStart, tripEnd, "2026-12-12"), false);
+  const middle = spanOnDay(tripStart, tripEnd, "2026-12-10");
+  assert.equal(middle.startMin, 0);
+  assert.ok(middle.endMin >= 24 * 60 - 1);
+  const arrival = spanOnDay(tripStart, tripEnd, "2026-12-11");
+  assert.equal(arrival.startMin, 0);
+  assert.equal(arrival.endMin, 8 * 60 + 15);
   assert.equal(ymd(instant("2026-03-08", 12, 0)), "2026-03-08");
   assert.equal(ymd(instant("2026-11-01", 12, 0)), "2026-11-01");
 });
