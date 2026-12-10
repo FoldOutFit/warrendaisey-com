@@ -93,6 +93,23 @@ html.standalone body { overscroll-behavior: none; }
 }
 .next-up b, .next-up span { display: block; }
 .next-up span { color: var(--muted); font-size: 0.85rem; }
+.reconnect-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.35rem 0 0.5rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 0.8rem;
+  background: #fdecea;
+  color: #8e322c;
+  border: 1px solid #e3aaa4;
+}
+.reconnect-banner[hidden] { display: none; }
+.reconnect-banner p { margin: 0; font-weight: 700; color: #8e322c; }
+.reconnect-banner .btn { background: #8e322c; color: #fff; }
+#editor button:disabled { opacity: 0.45; }
 .cal-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.35rem 0; }
 .cal-toggle {
   display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid var(--line);

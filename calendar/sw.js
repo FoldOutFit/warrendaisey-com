@@ -1,4 +1,4 @@
-var CACHE = "wd-calendar-v6";
+var CACHE = "wd-calendar-v7";
 var STATIC = /\.(?:css|js|png|svg|webmanifest)$/;
 
 self.addEventListener("install", function (event) {

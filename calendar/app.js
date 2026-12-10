@@ -23,6 +23,8 @@
   var searchQuery = "";
   var searchHits = null;
   var searchTimer = 0;
+  var toastTimer = 0;
+  var reconnecting = false;
   var schedLinks = [];
   var schedBookings = [];
   try {
@@ -335,6 +337,8 @@
       "<strong>" + esc(heading()) + '</strong>' +
       '<button type="button" class="icon-btn" id="next" aria-label="Next">›</button></div>' +
       '<p class="zone-note">Times are Eastern. <label>Second zone <select id="zone2">' + zoneOptions() + "</select></label></p>" +
+      '<div class="reconnect-banner"' + (reconnecting ? "" : " hidden") + ' id="reconnect-banner"><p>Google Calendar is disconnected</p>' +
+      '<button type="button" class="btn" id="reconnect-google">Reconnect Google</button></div>' +
       '<p class="status' + (statusBad ? " bad" : "") + '" id="cal-status" role="status">' + esc(statusText) + "</p>" +
       '<div class="push-row"><button type="button" class="text-btn" id="push">Event reminders</button>' +
       '<button type="button" class="text-btn" id="push-off">Turn reminders off</button></div>' +
@@ -366,6 +370,8 @@
     var quick = document.getElementById("quick-add");
     if (quick) quick.addEventListener("submit", onQuickAdd);
     document.getElementById("add").addEventListener("click", function () { openEditor(blankDraft()); });
+    var reconnectBtn = document.getElementById("reconnect-google");
+    if (reconnectBtn) reconnectBtn.addEventListener("click", reconnectGoogle);
     var searchBox = document.getElementById("cal-search");
     if (searchBox) searchBox.addEventListener("input", function () {
       var value = searchBox.value;
@@ -384,9 +390,14 @@
       node.addEventListener("click", function (event) {
         var id = node.dataset.calToggle;
         if (event.shiftKey || event.altKey) {
+          var chosen = calendarById(id);
+          if (!canWrite(chosen)) {
+            toast("That calendar is read-only.");
+            return;
+          }
           targetCal = id;
           try { localStorage.setItem("wd-cal-target", id); } catch (err) {}
-          statusText = "New events go on " + ((calendars.filter(function (cal) { return cal.id === id; })[0] || {}).name || "that calendar") + ".";
+          statusText = "New events go on " + (chosen.name || "that calendar") + ".";
           render();
           return;
         }
@@ -470,12 +481,69 @@
       return item.id === id && item.calendarId === calendarId;
     })[0];
   }
+  function toast(text) {
+    var el = document.getElementById("app-toast");
+    if (!el) return;
+    el.hidden = false;
+    el.textContent = text;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 2800);
+  }
+  function calendarById(id) {
+    return calendars.filter(function (cal) { return cal.id === id; })[0] || null;
+  }
+  function canWrite(cal) {
+    return !!(cal && (cal.accessRole === "owner" || cal.accessRole === "writer"));
+  }
+  function isReadOnly(cal) {
+    return !!(cal && (cal.accessRole === "reader" || cal.accessRole === "freeBusyReader"));
+  }
+  function defaultCalendarId() {
+    var current = calendarById(targetCal);
+    if (canWrite(current)) return current.id;
+    var primary = calendars.filter(function (cal) { return cal.primary === true && !isReadOnly(cal); })[0];
+    if (primary) return primary.id;
+    var writer = calendars.filter(canWrite)[0];
+    return writer ? writer.id : "";
+  }
+  function adoptTarget() {
+    var next = defaultCalendarId();
+    if (!next || next === targetCal) return;
+    targetCal = next;
+    try { localStorage.setItem("wd-cal-target", next); } catch (err) {}
+  }
+  function calendarRequest(path, options) {
+    return WdApi.request.call(WdApi, "calendar", path, options).then(function (res) {
+      if (res && res.json && res.json.reconnect === true) reconnecting = true;
+      else if (res && res.ok) reconnecting = false;
+      return res;
+    });
+  }
+  function reconnectGoogle() {
+    var button = document.getElementById("reconnect-google");
+    if (button) button.disabled = true;
+    calendarRequest("/api/oauth/link", { method: "POST" }).then(function (res) {
+      if (button) button.disabled = false;
+      if (res.ok && res.json && res.json.url) {
+        window.open(res.json.url, "_blank", "noopener");
+        return;
+      }
+      statusText = (res.json && res.json.error) || "Couldn’t start Google reconnect.";
+      statusBad = true;
+      showStatus();
+    }, function () {
+      if (button) button.disabled = false;
+      statusText = "Couldn’t reach the calendar worker.";
+      statusBad = true;
+      showStatus();
+    });
+  }
   function blankDraft() {
     var start = L.instant(cursor, 9, 0);
     var end = L.instant(cursor, 10, 0);
     return {
       title: "", location: "", description: "", allDay: false, start: start, end: end,
-      calendarId: targetCal || "primary", guests: [], meetUrl: "", addMeet: false,
+      calendarId: defaultCalendarId(), guests: [], meetUrl: "", addMeet: false,
       recurrence: "", colorId: "", reminderMinutes: "", recurringEventId: ""
     };
   }
@@ -519,8 +587,9 @@
     form.innerHTML =
       "<h2>" + (item.id ? "Edit event" : "New event") + "</h2>" +
       '<label class="stack"><span>Title</span><input name="title" type="text" required value="' + esc(item.title) + '"></label>' +
-      '<label class="stack"><span>Calendar</span><select name="calendarId">' + calendars.map(function (cal) {
-        return '<option value="' + esc(cal.id) + '"' + (cal.id === (item.calendarId || targetCal) ? " selected" : "") + ">" + esc(cal.name) + "</option>";
+      '<label class="stack"><span>Calendar</span><select name="calendarId">' + calendars.filter(canWrite).map(function (cal) {
+        var selected = cal.id === (canWrite(calendarById(item.calendarId)) ? item.calendarId : defaultCalendarId());
+        return '<option value="' + esc(cal.id) + '"' + (selected ? " selected" : "") + ">" + esc(cal.name) + "</option>";
       }).join("") + "</select></label>" +
       '<label class="checks"><input name="allDay" type="checkbox"' + (item.allDay ? " checked" : "") + "> All day</label>" +
       '<div class="when-grid">' +
@@ -615,7 +684,7 @@
       });
       draft = {
         id: item.id,
-        calendarId: String(data.get("calendarId") || item.calendarId || targetCal || "primary"),
+        calendarId: String(data.get("calendarId") || defaultCalendarId()),
         title: String(data.get("title") || "").trim(),
         location: String(data.get("location") || "").trim(),
         description: String(data.get("description") || "").trim(),
@@ -645,9 +714,11 @@
   }
   function openDetail(event) {
     var item = fromEvent(event);
+    var locked = isReadOnly(calendarById(event.calendarId));
     var form = document.getElementById("editor-form");
     form.innerHTML =
       "<h2>" + esc(event.title || "(no title)") + "</h2>" +
+      (locked ? '<p class="status bad" id="readonly-note">This calendar is read-only</p>' : "") +
       '<div class="detail"><p>' + esc(whenText(event)) + "</p>" +
       (event.location ? "<p>" + esc(event.location) + "</p>" : "") +
       (event.description ? "<p>" + esc(event.description) + "</p>" : "") +
@@ -658,8 +729,8 @@
       (event.recurringEventId ? "<p>Part of a repeating series.</p>" : "") +
       (event.htmlLink ? '<p><a href="' + esc(event.htmlLink) + '" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a></p>' : "") +
       "</div>" +
-      '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="edit">Edit</button>' +
-      '<button class="btn danger" type="button" id="del">Delete</button>' +
+      '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="edit"' + (locked ? " disabled" : "") + ">Edit</button>" +
+      '<button class="btn danger" type="button" id="del"' + (locked ? " disabled" : "") + ">Delete</button>" +
       '<button class="text-btn" type="button" id="editor-cancel">Close</button></div>';
     document.getElementById("edit").addEventListener("click", function () {
       document.getElementById("editor").close();
@@ -680,7 +751,7 @@
   }
   function payload(item) {
     var body = {
-      calendarId: item.calendarId || "primary",
+      calendarId: item.calendarId || defaultCalendarId(),
       title: item.title,
       location: item.location || "",
       description: item.description || "",
@@ -750,7 +821,7 @@
     statusText = "Saving…";
     statusBad = false;
     render();
-    WdApi.request("calendar", "/api/events", { method: method, body: payload(item) }).then(function (res) {
+    calendarRequest("/api/events", { method: method, body: payload(item) }).then(function (res) {
       if (!res.ok) {
         statusText = (res.json && res.json.error) || "Google Calendar didn’t accept that.";
         statusBad = true;
@@ -779,9 +850,14 @@
   function viewSig() {
     return [view, cursor, eventVersion, searchQuery, searchHits ? searchHits.length : "-", secondZone, Object.keys(hiddenCals).sort().join(",")].join("|");
   }
+  function bannerOutOfDate() {
+    var banner = document.getElementById("reconnect-banner");
+    if (!banner) return reconnecting;
+    return banner.hidden === reconnecting;
+  }
   function paint() {
     var sig = viewSig();
-    if (sig === painted && showStatus()) return;
+    if (sig === painted && !bannerOutOfDate() && showStatus()) return;
     painted = sig;
     render();
   }
@@ -823,7 +899,7 @@
       statusBad = false;
       if (!showStatus()) render();
     }
-    return WdApi.request("calendar", "/api/events" + params).then(function (res) {
+    return calendarRequest("/api/events" + params).then(function (res) {
       if (!res.ok) {
         statusText = (res.json && res.json.error) || "The calendar worker isn’t ready yet.";
         statusBad = true;
@@ -838,7 +914,7 @@
           hiddenReady = true;
           calendars.forEach(function (cal) { if (cal.hidden) hiddenCals[cal.id] = true; });
         }
-        if (!calendars.some(function (cal) { return cal.id === targetCal; }) && calendars[0]) targetCal = calendars[0].id;
+        adoptTarget();
       }
       eventVersion += 1;
       var when = res.json.synced_at ? new Date(res.json.synced_at) : new Date();
@@ -950,7 +1026,7 @@
     paint();
     var start = L.instant(L.addDays(L.ymd(new Date()), -90), 0, 0).toISOString();
     var end = L.instant(L.addDays(L.ymd(new Date()), 180), 0, 0).toISOString();
-    WdApi.request("calendar", "/api/events?start=" + encodeURIComponent(start) + "&end=" + encodeURIComponent(end) + "&q=" + encodeURIComponent(q)).then(function (res) {
+    calendarRequest("/api/events?start=" + encodeURIComponent(start) + "&end=" + encodeURIComponent(end) + "&q=" + encodeURIComponent(q)).then(function (res) {
       var list = res.ok && Array.isArray(res.json.events) ? res.json.events : events;
       searchHits = list.filter(match);
       if (searchQuery === q) paint();
@@ -980,7 +1056,7 @@
           openScheduling();
           return;
         }
-        WdApi.request("calendar", "/api/links/" + encodeURIComponent(id), { method: "DELETE" }).then(function (res) {
+        calendarRequest("/api/links/" + encodeURIComponent(id), { method: "DELETE" }).then(function (res) {
           if (workerMissing(res)) {
             schedLinks = schedLinks.filter(function (link) { return link.id !== id; });
             saveLocalSched();
@@ -1001,7 +1077,7 @@
           openScheduling();
           return;
         }
-        WdApi.request("calendar", "/api/bookings/" + encodeURIComponent(id) + "/" + (approve ? "approve" : "decline"), {
+        calendarRequest("/api/bookings/" + encodeURIComponent(id) + "/" + (approve ? "approve" : "decline"), {
           method: "POST",
           body: { sendInvites: !!send }
         }).then(function (res) {
@@ -1029,7 +1105,7 @@
           openScheduling();
         }
         if (preview()) { keepLocal(); return; }
-        WdApi.request("calendar", "/api/links", { method: "POST", body: body }).then(function (res) {
+        calendarRequest("/api/links", { method: "POST", body: body }).then(function (res) {
           if (res.ok && res.json && res.json.link) { openScheduling(); return; }
           if (workerMissing(res)) { keepLocal(); return; }
           var node = document.getElementById("sched-status");
@@ -1039,7 +1115,7 @@
       findSlots: function (body) {
         body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
         if (preview()) return Promise.resolve([]);
-        return WdApi.request("calendar", "/api/availability", { method: "POST", body: body }).then(function (res) {
+        return calendarRequest("/api/availability", { method: "POST", body: body }).then(function (res) {
           if (!res.ok) {
             var node = document.getElementById("sched-status");
             if (node) node.textContent = workerMissing(res) ? "Open times need the calendar worker update. You can still save the link on this device." : ((res.json && res.json.error) || "Couldn’t read free/busy.");
@@ -1116,7 +1192,7 @@
     if (!queue.length || workerGeneration !== "full") return Promise.resolve();
     return queue.reduce(function (chain, entry) {
       return chain.then(function () {
-        return WdApi.request("calendar", "/api/events", { method: "PATCH", body: entry.body });
+        return calendarRequest("/api/events", { method: "PATCH", body: entry.body });
       });
     }, Promise.resolve()).then(function () {
       try { localStorage.removeItem(EXTRA_KEY); } catch (e) {}
@@ -1124,7 +1200,7 @@
   }
   function probeWorker() {
     if (preview()) { workerGeneration = "full"; return Promise.resolve(); }
-    return WdApi.request("calendar", "/api/links").then(function (res) {
+    return calendarRequest("/api/links").then(function (res) {
       if (res.status === 404) workerGeneration = "old";
       else if (res.ok || res.status === 503) workerGeneration = "full";
       if (res.ok) return flushExtras().then(function () { return syncLocalLinks(); });
@@ -1139,7 +1215,7 @@
         delete body.local;
         delete body.url;
         delete body.active;
-        return WdApi.request("calendar", "/api/links", { method: "POST", body: body }).then(function (res) {
+        return calendarRequest("/api/links", { method: "POST", body: body }).then(function (res) {
           if (!res.ok || !res.json || !res.json.link) return;
           var saved = res.json.link;
           saved.url = res.json.url || saved.url || "";
@@ -1164,8 +1240,8 @@
     loadLocalSched();
     if (preview()) { show(); notePending(); return; }
     Promise.all([
-      WdApi.request("calendar", "/api/links"),
-      WdApi.request("calendar", "/api/bookings")
+      calendarRequest("/api/links"),
+      calendarRequest("/api/bookings")
     ]).then(function (pair) {
       if (workerMissing(pair[0])) {
         if (pair[0].status === 404) workerGeneration = "old";
@@ -1178,7 +1254,7 @@
       if (pair[0].ok) {
         workerGeneration = "full";
         return syncLocalLinks().then(function () {
-          return WdApi.request("calendar", "/api/links");
+          return calendarRequest("/api/links");
         }).then(function (again) {
           var remote = again.ok && again.json && again.json.links ? again.json.links : [];
           var kept = schedLinks.filter(function (link) { return link.local; });
@@ -1256,8 +1332,8 @@
     });
     if (preview()) {
       calendars = [
-        { id: "primary", name: "Warren", color: "#c4553a", primary: true },
-        { id: "work", name: "Work", color: "#2a6f97" }
+        { id: "primary", name: "Warren", color: "#c4553a", primary: true, accessRole: "owner" },
+        { id: "work", name: "Work", color: "#2a6f97", accessRole: "writer" }
       ];
       events = sample();
       eventVersion = 1;
