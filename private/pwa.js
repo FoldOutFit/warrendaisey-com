@@ -10,6 +10,6 @@
   if (standalone) el.classList.add("standalone");
   if ("serviceWorker" in navigator) {
     var sw = document.querySelector('link[rel="manifest"]');
-    if (sw) navigator.serviceWorker.register("sw.js").catch(function () {});
+    if (sw) navigator.serviceWorker.register("sw.js?v=9").catch(function () {});
   }
 })();

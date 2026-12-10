@@ -541,8 +541,8 @@
       '<p class="zone-note">Times are Eastern. An all-day event includes the end date.</p>' +
       '<label class="stack"><span>Place</span><input name="location" type="text" value="' + esc(item.location) + '"></label>' +
       '<label class="stack"><span>Notes</span><textarea name="description">' + esc(item.description) + "</textarea></label>" +
-      '<fieldset class="later"' + (workerGeneration === "old" ? " disabled" : "") + "><legend>" +
-      (workerGeneration === "old" ? "Needs a calendar update" : "More") + "</legend>" +
+      (workerGeneration === "full" ?
+      '<fieldset class="later"><legend>More</legend>' +
       '<label class="stack"><span>Repeats</span><select name="recurrence">' +
       [["", "Does not repeat"], ["RRULE:FREQ=DAILY", "Daily"], ["RRULE:FREQ=WEEKLY", "Weekly"], ["RRULE:FREQ=MONTHLY", "Monthly"], ["RRULE:FREQ=YEARLY", "Yearly"]].map(function (opt) {
         return '<option value="' + opt[0] + '"' + (item.recurrence === opt[0] ? " selected" : "") + ">" + opt[1] + "</option>";
@@ -554,8 +554,7 @@
       '<label class="checks"><input name="addMeet" type="checkbox"' + (item.addMeet ? " checked" : "") + "> Add a Google Meet link</label>" +
       (item.meetUrl ? '<p class="zone-note">Meet: ' + esc(item.meetUrl) + "</p>" : "") +
       '<label class="stack"><span>Popup reminder (minutes)</span><input name="reminderMinutes" type="number" min="0" max="40320" value="' + esc(item.reminderMinutes || "") + '"></label>' +
-      "</fieldset>" +
-      (workerGeneration === "old" ? '<p class="zone-note">Title, times, place, notes, and calendar save to Google now. Guests, Meet, repeat, color, and reminders need the calendar update.</p>' : "") +
+      "</fieldset>" : "") +
       '<div class="row" style="margin-top:14px"><button class="btn" type="submit">Review</button>' +
       '<button class="text-btn" type="button" id="editor-cancel">Cancel</button></div>';
     var startDateInput = form.querySelector('[name="startDate"]');
@@ -636,7 +635,7 @@
         end: end,
         htmlLink: item.htmlLink || "",
         guests: guests,
-        addMeet: !!form.querySelector('[name="addMeet"]').checked,
+        addMeet: !!(form.querySelector('[name="addMeet"]') && form.querySelector('[name="addMeet"]').checked),
         meetUrl: item.meetUrl || "",
         recurrence: String(data.get("recurrence") || ""),
         colorId: String(data.get("colorId") || ""),
@@ -979,6 +978,9 @@
     input.value = "";
     askConfirm("create", draft);
   }
+  function workerMissing(res) {
+    return !!(res && (res.status === 404 || res.status === 503));
+  }
   function probeWorker() {
     if (preview()) { workerGeneration = "old"; return Promise.resolve(); }
     return WdApi.request("calendar", "/api/links").then(function (res) {
@@ -1029,8 +1031,10 @@
           method: "POST",
           body: { sendInvites: !!send }
         }).then(function (res) {
+          if (workerMissing(res)) { openScheduling(); return; }
           statusText = !res.ok ? ((res.json && res.json.error) || "Couldn’t update that request.")
             : approve ? (send ? "Approved, and the invite email was sent." : "Approved. No email was sent.") : "Declined. Nothing was emailed.";
+          statusBad = !res.ok;
           showStatus();
           if (approve && res.ok) refresh();
           openScheduling();
@@ -1043,6 +1047,7 @@
         if (preview()) { var node = document.getElementById("sched-status"); if (node) node.textContent = "Preview can’t save a link. Deploy wd-calendar with the BOOK namespace."; return; }
         WdApi.request("calendar", "/api/links", { method: "POST", body: body }).then(function (res) {
           var node = document.getElementById("sched-status");
+          if (workerMissing(res)) return;
           if (!res.ok) { if (node) node.textContent = (res.json && res.json.error) || "Couldn’t create that link."; return; }
           openScheduling();
         });
@@ -1052,6 +1057,7 @@
         if (preview()) return Promise.resolve([]);
         return WdApi.request("calendar", "/api/availability", { method: "POST", body: body }).then(function (res) {
           if (!res.ok) {
+            if (workerMissing(res)) return [];
             var node = document.getElementById("sched-status");
             if (node) node.textContent = (res.json && res.json.error) || "Couldn’t read free/busy.";
             return [];
@@ -1075,9 +1081,9 @@
       schedLinks = pair[0].ok && pair[0].json.links ? pair[0].json.links : [];
       schedBookings = pair[1].ok && pair[1].json.bookings ? pair[1].json.bookings : [];
       show();
-      if (!pair[0].ok) {
+      if (!pair[0].ok && !workerMissing(pair[0])) {
         var node = document.getElementById("sched-status");
-        if (node) node.textContent = (pair[0].json && pair[0].json.error) || "Scheduling needs the BOOK namespace on wd-calendar.";
+        if (node) node.textContent = (pair[0].json && pair[0].json.error) || "";
       }
     }, function () { schedLinks = []; schedBookings = []; show(); });
   }
