@@ -14,14 +14,23 @@ function limited() {
   return false;
 }
 
-function systemPrompt(mode) {
+function heatName(heat) {
+  if (heat === "microwave") return "microwave";
+  if (heat === "oven") return "oven";
+  return "stovetop";
+}
+
+function systemPrompt(mode, heat) {
+  const appliance = heatName(heat);
   const shared = [
     "You write home-cooking recipes as JSON only. No markdown.",
     "Return {\"recipes\":[...]} with 3 recipes.",
-    "Each recipe has title, summary, cuisine, minutes, servings, tastes (array of short words), image_query, ingredients, steps, notes.",
+    "Each recipe has title, summary, cuisine, minutes, servings, tastes (array of short words), image_query, ingredients, steps, notes, heat.",
     "ingredients is an array of {name, amount, from_list}. amount is an exact quantity such as \"200 g\" or \"2 tbsp\", never \"to taste\" or \"some\" for a listed ingredient.",
     "steps is an array of short imperative sentences.",
-    "notes is one short cook's note, or an empty string."
+    "notes is one short cook's note, or an empty string.",
+    "Cook every recipe with a " + appliance + ". Every step must use that appliance. Do not switch to a different one.",
+    "Set heat to \"" + appliance + "\" on each recipe."
   ];
   if (mode === "describe") {
     shared.push("The person described a meal by taste, texture, or cuisine. Invent fitting recipes. from_list is false.");
@@ -32,14 +41,15 @@ function systemPrompt(mode) {
   return shared.join(" ");
 }
 
-async function complete(env, mode, text) {
+async function complete(env, mode, text, heat) {
   let last = "Workers AI did not answer.";
+  const appliance = heatName(heat);
   for (const model of [...TEXT_MODELS, ...TEXT_MODELS]) {
     try {
       const result = await env.AI.run(model, {
         messages: [
-          { role: "system", content: systemPrompt(mode) },
-          { role: "user", content: text.slice(0, 1500) }
+          { role: "system", content: systemPrompt(mode, appliance) },
+          { role: "user", content: text.slice(0, 1500) + "\nCooking method: " + appliance + "." }
         ],
         max_tokens: 1600,
         temperature: 0.4
@@ -219,14 +229,15 @@ export default {
     if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
     const input = await request.json().catch(() => null);
     const mode = input && input.mode === "describe" ? "describe" : "ingredients";
+    const heat = input && ["microwave", "stovetop", "oven"].includes(input.heat) ? input.heat : "stovetop";
     const text = input && typeof input.text === "string" ? input.text.trim() : "";
     if (text.length < 3) return json({ error: "Tell it what you have, or what you want." }, 400, origin);
     if (text.length > 1500) return json({ error: "That note is too long." }, 400, origin);
     if (limited()) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
     try {
-      const recipes = await complete(env, mode, text);
+      const recipes = await complete(env, mode, text, heat);
       const withPhotos = await Promise.all(recipes.map((recipe) => withImage(env, recipe)));
-      return json({ mode, recipes: withPhotos }, 200, origin);
+      return json({ mode, heat, recipes: withPhotos }, 200, origin);
     } catch (err) {
       return json({ error: err.message || "Couldn’t write recipes." }, 502, origin);
     }

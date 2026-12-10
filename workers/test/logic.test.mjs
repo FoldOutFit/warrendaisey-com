@@ -3,7 +3,7 @@ import test from "node:test";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { asRecipes, extractJson } from "../lib/jsontext.js";
-import { packBook, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
+import { assignChapter, packBook, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
@@ -107,6 +107,20 @@ test("sanitizeBook stores a cookbook page and drops a bad photo", () => {
   assert.equal(book.recipes[0].notes, "Tomorrow.");
   assert.equal(book.recipes[0].image.url, "https://example.com/soup.jpg");
   assert.equal(book.recipes[1].image, null);
+});
+
+test("assignChapter files the food before the appliance", () => {
+  assert.equal(assignChapter({ title: "Crispy lime chicken", heat: "microwave", ingredients: [{ name: "chicken thighs" }], steps: ["Cook."] }), "chicken");
+  assert.equal(assignChapter({ title: "Pancakes", ingredients: [{ name: "flour" }], steps: ["Flip."] }), "breakfast");
+  assert.equal(assignChapter({ title: "Weeknight spaghetti", ingredients: [{ name: "pasta" }], steps: ["Boil."] }), "pasta");
+  assert.equal(assignChapter({ title: "Salmon", ingredients: [{ name: "salmon" }], steps: ["Roast."] }), "seafood");
+  assert.equal(assignChapter({ title: "Leftover bowl", heat: "microwave", ingredients: [{ name: "rice" }], steps: ["Heat."] }), "microwave");
+});
+
+test("sanitizeBook keeps the cooking method and fills a missing chapter", () => {
+  const book = sanitizeBook({ updatedAt: 5, recipes: [{ id: "a", title: "Cookies", heat: "oven", ingredients: [{ name: "flour", amount: "200 g" }], steps: ["Bake."] }] });
+  assert.equal(book.recipes[0].heat, "oven");
+  assert.equal(book.recipes[0].chapter, "desserts");
 });
 
 test("packBook round-trips a data-url photo through KV-shaped keys", () => {

@@ -411,6 +411,45 @@ html.standalone body { overscroll-behavior: none; }
   .page textarea { min-height: 3.4rem; }
 }
 .page input::placeholder, .page textarea::placeholder { color: rgba(90, 60, 30, 0.38); }
+.heat-label {
+  margin: 0.2rem 0 0;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: #7a5430;
+}
+.heat-seg button { font-size: 0.86rem; padding: 0 0.45rem; }
+.page select {
+  width: 100%;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(90, 60, 30, 0.28);
+  border-radius: 0;
+  box-shadow: none;
+  min-height: 2.5rem;
+  color: #241c16;
+}
+.chapters { list-style: none; margin: 0.2rem 0 0; padding: 0; }
+.chapters button {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px dotted rgba(90, 60, 30, 0.28);
+  min-height: 2.75rem;
+  padding: 0.35rem 0;
+  font-family: var(--serif);
+  font-size: 1.08rem;
+  text-align: left;
+  color: inherit;
+}
+.chapters button span:last-child { color: #8a6a45; font-family: var(--font); font-size: 0.85rem; }
+.divider .page-body { display: flex; flex-direction: column; justify-content: center; }
+.divider h2 { border: 0; font-size: clamp(2rem, 7vw, 3.1rem); }
+.chapter-div { padding: 0.4rem 0 1rem; }
 @media (max-width: 24rem) {
   .line-row { grid-template-columns: 4.6rem minmax(0, 1fr) auto; }
   .cover { padding: 2.6rem 0.9rem 1rem; }

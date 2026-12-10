@@ -1,6 +1,69 @@
 const MAX_RECIPES = 60;
 const MAX_DATA_URL = 400000;
 
+export const CHAPTERS = [
+  { id: "breakfast", name: "Breakfast" },
+  { id: "appetizers", name: "Appetizers & Snacks" },
+  { id: "soups", name: "Soups & Salads" },
+  { id: "pasta", name: "Pasta" },
+  { id: "chicken", name: "Chicken" },
+  { id: "beef", name: "Beef & Pork" },
+  { id: "seafood", name: "Seafood" },
+  { id: "vegetarian", name: "Vegetarian" },
+  { id: "sides", name: "Sides" },
+  { id: "desserts", name: "Desserts" },
+  { id: "drinks", name: "Drinks" },
+  { id: "microwave", name: "Microwave Meals" }
+];
+
+const CHAPTER_IDS = new Set(CHAPTERS.map((chapter) => chapter.id));
+const HEATS = new Set(["microwave", "stovetop", "oven"]);
+
+export function recipeText(item) {
+  const source = item && typeof item === "object" ? item : {};
+  const ingredients = Array.isArray(source.ingredients) ? source.ingredients : [];
+  const steps = Array.isArray(source.steps) ? source.steps : [];
+  return [source.title, source.summary, source.cuisine, source.notes]
+    .concat(ingredients.map((entry) => entry && (entry.name || entry.item)))
+    .concat(steps)
+    .join(" ")
+    .toLowerCase();
+}
+
+export function inferHeat(item) {
+  if (item && HEATS.has(item.heat)) return item.heat;
+  const text = recipeText(item);
+  if (/microwave/.test(text)) return "microwave";
+  if (/\boven\b|\bbake|\broast|\bbroil/.test(text)) return "oven";
+  return "stovetop";
+}
+
+/* Food words win over the appliance, so microwave chicken stays in Chicken
+   and the page still says Microwave. Microwave Meals is the leftover pile. */
+export function assignChapter(item) {
+  if (item && CHAPTER_IDS.has(item.chapter)) return item.chapter;
+  const text = recipeText(item);
+  const rules = [
+    ["drinks", /cocktail|smoothie|lemonade|mocktail|\btea\b|coffee|latte|\bjuice\b|beverage|\bdrink/],
+    ["breakfast", /breakfast|pancake|waffle|oatmeal|granola|french toast|\begg|omelet|omelette|yogurt|cereal/],
+    ["desserts", /\bcakes?\b|cookie|brownie|\bpie\b|pudding|ice cream|dessert|cupcake|cheesecake|frosting|chocolate chip/],
+    ["appetizers", /appetizer|\bsnack|popcorn|\bdip\b|nacho|bruschetta|hummus|\bwings?\b|finger food|spring roll/],
+    ["soups", /soup|stew|\bchili\b|salad|chowder|broth|bisque/],
+    ["pasta", /pasta|spaghetti|noodle|lasagna|penne|fettuccine|macaroni|ravioli|ramen|linguine/],
+    ["seafood", /fish|shrimp|salmon|tuna|\bcrab\b|\bcod\b|scallop|mussel|seafood|prawn|lobster|tilapia/],
+    ["chicken", /chicken|turkey|poultry/],
+    ["beef", /beef|pork|steak|lamb|\bham\b|sausage|bacon|burger|meatball|brisket/],
+    ["vegetarian", /vegetarian|vegan|tofu|tempeh|chickpea|lentil/]
+  ];
+  for (const [id, pattern] of rules) {
+    if (pattern.test(text)) return id;
+  }
+  if (inferHeat(item) === "microwave" || /microwave/.test(text)) return "microwave";
+  if (/potato|\brice\b|bread|biscuit|roasted vegetable|\bside\b/.test(text)) return "sides";
+  if (!/chicken|turkey|beef|pork|steak|lamb|fish|shrimp|salmon|bacon|sausage/.test(text)) return "vegetarian";
+  return "sides";
+}
+
 function clip(value, max) {
   return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
 }
@@ -48,6 +111,8 @@ export function sanitizeRecipe(item, index) {
     minutes: Number.isFinite(minutes) && minutes > 0 ? Math.min(600, Math.round(minutes)) : null,
     servings: Number.isFinite(servings) && servings > 0 ? Math.min(24, Math.round(servings)) : null,
     notes: clip(item.notes, 600),
+    heat: inferHeat(item),
+    chapter: assignChapter(item),
     ingredients,
     steps,
     image: sanitizeImage(item.image),

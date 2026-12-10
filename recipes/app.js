@@ -2,6 +2,21 @@
   var KEY = "wd-recipes-book-v1";
   var PREF = "wd-recipes-single";
   var mode = "describe";
+  var heat = "stovetop";
+  var CHAPTERS = [
+    { id: "breakfast", name: "Breakfast" },
+    { id: "appetizers", name: "Appetizers & Snacks" },
+    { id: "soups", name: "Soups & Salads" },
+    { id: "pasta", name: "Pasta" },
+    { id: "chicken", name: "Chicken" },
+    { id: "beef", name: "Beef & Pork" },
+    { id: "seafood", name: "Seafood" },
+    { id: "vegetarian", name: "Vegetarian" },
+    { id: "sides", name: "Sides" },
+    { id: "desserts", name: "Desserts" },
+    { id: "drinks", name: "Drinks" },
+    { id: "microwave", name: "Microwave Meals" }
+  ];
   var busy = false;
   var message = "";
   var bad = false;
@@ -39,8 +54,88 @@
       photoData: "",
       ingredients: [{ amount: "", name: "" }, { amount: "", name: "" }, { amount: "", name: "" }],
       steps: ["", "", ""],
-      notes: ""
+      notes: "",
+      heat: "stovetop",
+      chapter: ""
     };
+  }
+  function recipeBlob(recipe) {
+    return [recipe && recipe.title, recipe && recipe.summary, recipe && recipe.cuisine, recipe && recipe.notes]
+      .concat((recipe && recipe.ingredients || []).map(function (item) { return item && item.name; }))
+      .concat(recipe && recipe.steps || [])
+      .join(" ")
+      .toLowerCase();
+  }
+  function inferHeat(recipe) {
+    if (recipe && (recipe.heat === "microwave" || recipe.heat === "oven" || recipe.heat === "stovetop")) return recipe.heat;
+    var text = recipeBlob(recipe);
+    if (/microwave/.test(text)) return "microwave";
+    if (/\boven\b|\bbake|\broast|\bbroil/.test(text)) return "oven";
+    return "stovetop";
+  }
+  function assignChapter(recipe) {
+    var known = CHAPTERS.filter(function (chapter) { return chapter.id === (recipe && recipe.chapter); })[0];
+    if (known) return known.id;
+    var text = recipeBlob(recipe);
+    var rules = [
+      ["drinks", /cocktail|smoothie|lemonade|mocktail|\btea\b|coffee|latte|\bjuice\b|beverage|\bdrink/],
+      ["breakfast", /breakfast|pancake|waffle|oatmeal|granola|french toast|\begg|omelet|omelette|yogurt|cereal/],
+      ["desserts", /\bcakes?\b|cookie|brownie|\bpie\b|pudding|ice cream|dessert|cupcake|cheesecake|frosting|chocolate chip/],
+      ["appetizers", /appetizer|\bsnack|popcorn|\bdip\b|nacho|bruschetta|hummus|\bwings?\b|finger food|spring roll/],
+      ["soups", /soup|stew|\bchili\b|salad|chowder|broth|bisque/],
+      ["pasta", /pasta|spaghetti|noodle|lasagna|penne|fettuccine|macaroni|ravioli|ramen|linguine/],
+      ["seafood", /fish|shrimp|salmon|tuna|\bcrab\b|\bcod\b|scallop|mussel|seafood|prawn|lobster|tilapia/],
+      ["chicken", /chicken|turkey|poultry/],
+      ["beef", /beef|pork|steak|lamb|\bham\b|sausage|bacon|burger|meatball|brisket/],
+      ["vegetarian", /vegetarian|vegan|tofu|tempeh|chickpea|lentil/]
+    ];
+    for (var i = 0; i < rules.length; i++) if (rules[i][1].test(text)) return rules[i][0];
+    if (inferHeat(recipe) === "microwave" || /microwave/.test(text)) return "microwave";
+    if (/potato|\brice\b|bread|biscuit|roasted vegetable|\bside\b/.test(text)) return "sides";
+    if (!/chicken|turkey|beef|pork|steak|lamb|fish|shrimp|salmon|bacon|sausage/.test(text)) return "vegetarian";
+    return "sides";
+  }
+  function heatLabel(value) {
+    if (value === "microwave") return "Microwave";
+    if (value === "oven") return "Oven";
+    return "Stovetop";
+  }
+  function chapterName(id) {
+    var found = CHAPTERS.filter(function (chapter) { return chapter.id === id; })[0];
+    return found ? found.name : "";
+  }
+  function heatSeg(current) {
+    return '<div class="seg heat-seg" role="group" aria-label="Cooking method">' +
+      ["microwave", "stovetop", "oven"].map(function (id) {
+        return '<button type="button" data-heat="' + id + '" aria-pressed="' + (current === id ? "true" : "false") + '">' + heatLabel(id) + "</button>";
+      }).join("") + "</div>";
+  }
+  function ensureMeta() {
+    var changed = false;
+    recipes.forEach(function (recipe) {
+      var nextHeat = inferHeat(recipe);
+      var nextChapter = assignChapter(recipe);
+      if (recipe.heat !== nextHeat) { recipe.heat = nextHeat; changed = true; }
+      if (recipe.chapter !== nextChapter) { recipe.chapter = nextChapter; changed = true; }
+    });
+    return changed;
+  }
+  function bookPages() {
+    var pages = [{ kind: "form" }, { kind: "chapters" }];
+    CHAPTERS.forEach(function (chapter) {
+      pages.push({ kind: "divider", chapter: chapter });
+      recipes.forEach(function (recipe) {
+        if (recipe.chapter === chapter.id) pages.push({ kind: "recipe", recipe: recipe });
+      });
+    });
+    return pages;
+  }
+  function pageIndexOfId(id) {
+    var pages = bookPages();
+    for (var i = 0; i < pages.length; i++) {
+      if (pages[i].recipe && pages[i].recipe.id === id) return i;
+    }
+    return 0;
   }
   function listed(text) {
     return String(text || "").split(/,|\n|\band\b/i).map(function (part) { return part.trim(); })
@@ -67,7 +162,7 @@
   function reducedMotion() {
     return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
-  function pageCount() { return 1 + recipes.length; }
+  function pageCount() { return bookPages().length; }
   function step() { return spreadMode() ? 2 : 1; }
   function clamp(n) {
     var max = Math.max(0, pageCount() - 1);
@@ -113,6 +208,7 @@
     var aiSlot = opts.ai;
     var isAi = aiSlot != null && aiSlot !== false;
     var bits = [recipe.cuisine, recipe.minutes ? recipe.minutes + " min" : "", recipe.servings ? "Serves " + recipe.servings : ""].filter(Boolean);
+    var place = [heatLabel(recipe.heat || inferHeat(recipe)), chapterName(recipe.chapter)].filter(Boolean).join(" · ");
     var ingredients = (recipe.ingredients || []).map(function (item) {
       return '<li><span class="amt">' + esc(item.amount || "—") + '</span><span>' + esc(item.name) + "</span></li>";
     }).join("");
@@ -136,7 +232,9 @@
       ? '<button type="button" class="text-btn add-page" data-ai="' + aiSlot + '"' + (added[aiSlot] ? " disabled" : "") + ">" +
         (added[aiSlot] ? "Added" : "Add page") + "</button>"
       : "";
-    return add + '<p class="folio">' + esc(folio) + "</p><h2>" + esc(recipe.title) + "</h2>" +
+    return add + '<p class="folio">' + esc(folio) + "</p>" +
+      (place ? '<p class="heat-label">' + esc(place) + "</p>" : "") +
+      "<h2>" + esc(recipe.title) + "</h2>" +
       (bits.length ? '<p class="meta">' + esc(bits.join(" · ")) + "</p>" : "") +
       photoHtml(recipe) +
       (recipe.summary ? '<p class="summary">' + esc(recipe.summary) + "</p>" : "") +
@@ -176,8 +274,14 @@
     var preview = previewSrc
       ? '<figure><img id="photo-preview" src="' + esc(previewSrc) + '" alt="Recipe photo preview"></figure>'
       : '<figure><img id="photo-preview" alt="" hidden></figure>';
+    var chapterOptions = '<option value=""' + (draft.chapter ? "" : " selected") + ">Choose for me</option>" +
+      CHAPTERS.map(function (chapter) {
+        return '<option value="' + chapter.id + '"' + (draft.chapter === chapter.id ? " selected" : "") + ">" + esc(chapter.name) + "</option>";
+      }).join("");
     return '<form id="compose">' +
       '<label class="stack"><span>Title</span><input type="text" name="title" maxlength="120" value="' + esc(draft.title) + '" placeholder="Sunday gravy"></label>' +
+      '<label class="stack"><span>Cooking method</span>' + heatSeg(draft.heat || "stovetop") + "</label>" +
+      '<label class="stack"><span>Chapter</span><select name="chapter">' + chapterOptions + "</select></label>" +
       '<label class="stack"><span>Photograph</span><div class="photo-row"><label class="ink-link file-label">Choose a photo<input type="file" id="photo-file" accept="image/*"></label>' +
       '<span>or</span></div><input type="url" name="photoUrl" placeholder="https://…" value="' + esc(draft.photoUrl) + '"></label>' +
       preview +
@@ -190,24 +294,35 @@
       '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
       '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
   }
-  function formArticle(which) {
+  function formArticle(index, which) {
     return '<article class="page has-links compose"><div class="page-links">' +
       '<button type="button" class="ink-link" id="add-new">Add new recipe</button>' +
       '<button type="button" class="ink-link" id="open-ai">Generate with AI</button></div>' +
-      '<div class="page-body"><p class="folio">Page 1</p><h2>Write it in</h2>' + fieldRows() + "</div>" +
+      '<div class="page-body"><p class="folio">Page ' + (index + 1) + '</p><h2>Write it in</h2>' + fieldRows() + "</div>" +
       nav(which || "only") + "</article>";
   }
-  function savedArticle(index, which) {
-    var recipe = recipes[index];
-    return article(recipeBody(recipe, "Page " + (index + 2), { saved: true }), "", which);
+  function chaptersArticle(index, which) {
+    var items = CHAPTERS.map(function (chapter) {
+      var count = recipes.filter(function (recipe) { return recipe.chapter === chapter.id; }).length;
+      return '<li><button type="button" class="chapter-jump" data-chapter="' + chapter.id + '"><span>' + esc(chapter.name) + '</span><span>' + count + "</span></button></li>";
+    }).join("");
+    return article('<p class="folio">Page ' + (index + 1) + '</p><h2>Chapters</h2><ul class="chapters">' + items + "</ul>", " chapters", which);
+  }
+  function dividerArticle(chapter, index, which) {
+    var count = recipes.filter(function (recipe) { return recipe.chapter === chapter.id; }).length;
+    var line = count ? count + (count === 1 ? " recipe" : " recipes") : "No recipes in this chapter yet.";
+    return article('<div class="chapter-div"><p class="folio">Page ' + (index + 1) + '</p><p class="heat-label">Chapter</p><h2>' + esc(chapter.name) + '</h2><p class="summary">' + esc(line) + "</p></div>", " divider", which);
   }
   function endArticle(which) {
     return article('<p class="folio"> </p><h2>This page is waiting.</h2><p class="summary">Save a recipe, or add one the assistant writes, and it will be printed here.</p>', " endpaper", which);
   }
   function leafHtml(index, which) {
-    if (index < 0 || index >= pageCount()) return endArticle(which);
-    if (index === 0) return formArticle(which);
-    return savedArticle(index - 1, which);
+    var item = bookPages()[index];
+    if (!item) return endArticle(which);
+    if (item.kind === "form") return formArticle(index, which);
+    if (item.kind === "chapters") return chaptersArticle(index, which);
+    if (item.kind === "divider") return dividerArticle(item.chapter, index, which);
+    return article(recipeBody(item.recipe, "Page " + (index + 1), { saved: true }), "", which);
   }
   function designArticle(index) {
     var recipe = results[index];
@@ -221,6 +336,7 @@
       '<div class="seg" role="tablist">' +
       '<button type="button" data-mode="describe" aria-pressed="' + (mode === "describe" ? "true" : "false") + '">Describe a dish</button>' +
       '<button type="button" data-mode="ingredients" aria-pressed="' + (mode === "ingredients" ? "true" : "false") + '">From what I have</button></div>' +
+      '<label class="stack"><span>Cooking method</span>' + heatSeg(heat) + "</label>" +
       '<label class="stack"><span>' + (mode === "ingredients" ? "What do you have?" : "What should it be?") + "</span>" +
       '<textarea id="have" maxlength="1500">' + esc(asked) + "</textarea></label>" +
       '<div class="row" style="margin-top:0.8rem"><button class="btn" type="button" id="write"' + (busy ? " disabled" : "") + ">" +
@@ -248,6 +364,8 @@
     draft.title = (form.querySelector("[name=title]") || {}).value || "";
     draft.photoUrl = (form.querySelector("[name=photoUrl]") || {}).value || "";
     draft.notes = (form.querySelector("[name=notes]") || {}).value || "";
+    var chapter = form.querySelector("[name=chapter]");
+    if (chapter) draft.chapter = chapter.value;
     var ingredients = [];
     var amounts = form.querySelectorAll("[data-amt]");
     Array.prototype.forEach.call(amounts, function (input) {
@@ -269,6 +387,11 @@
 
   function render() {
     if (flipJob) return;
+    if (ensureMeta() && !preview()) {
+      updatedAt = Date.now();
+      saveLocal();
+      pushBook();
+    }
     var mount = document.getElementById("app");
     if (!mount) return;
     mount.hidden = false;
@@ -377,6 +500,18 @@
     });
     var closeAi = document.getElementById("close-ai");
     if (closeAi) closeAi.addEventListener("click", function () { rememberAsk(); aiOpen = false; render(); });
+    book.querySelectorAll("[data-heat]").forEach(function (node) {
+      node.addEventListener("click", function () {
+        var value = node.getAttribute("data-heat");
+        if (value !== "microwave" && value !== "stovetop" && value !== "oven") return;
+        if (node.closest(".compose")) { readForm(); draft.heat = value; }
+        else { rememberAsk(); heat = value; }
+        render();
+      });
+    });
+    book.querySelectorAll(".chapter-jump").forEach(function (btn) {
+      btn.addEventListener("click", function () { jumpToChapter(btn.getAttribute("data-chapter")); });
+    });
     book.querySelectorAll("[data-mode]").forEach(function (node) {
       node.addEventListener("click", function () {
         rememberAsk();
@@ -458,6 +593,17 @@
     open = true;
     page = 0;
     justOpened = true;
+    saveLocal();
+    render();
+  }
+  function jumpToChapter(id) {
+    readForm();
+    var index = 0;
+    bookPages().forEach(function (item, i) {
+      if (item.kind === "divider" && item.chapter.id === id) index = i;
+    });
+    open = true;
+    page = clamp(index);
     saveLocal();
     render();
   }
@@ -715,7 +861,7 @@
     } else if (/^https:\/\//.test(draft.photoUrl.trim())) {
       image = { source: "url", url: draft.photoUrl.trim(), credit: "", license: "", page: "" };
     }
-    recipes.push({
+    var made = {
       id: uid(),
       title: title,
       summary: "",
@@ -723,20 +869,22 @@
       minutes: null,
       servings: null,
       notes: draft.notes.trim(),
+      heat: draft.heat || "stovetop",
+      chapter: "",
       ingredients: ingredients,
       steps: steps,
       image: image,
       source: "user",
       createdAt: Date.now()
-    });
+    };
+    made.chapter = draft.chapter || assignChapter(made);
+    recipes.push(made);
     draft = emptyDraft();
     message = "";
     bad = false;
     updatedAt = Date.now();
     open = true;
-    var index = recipes.length - 1;
-    page = clamp(index + 1);
-    if (spreadMode() && (index + 1) % 2) page = index;
+    page = clamp(pageIndexOfId(made.id));
     saveLocal();
     pushBook();
     toast("Saved in the cookbook.");
@@ -749,7 +897,7 @@
     var image = safeImage(recipe.image);
     var finish = function (url) {
       if (image && url) image = { source: image.source || "url", url: url, credit: image.credit || "", license: image.license || "", page: image.page || "" };
-      recipes.push({
+      var made = {
         id: uid(),
         title: recipe.title,
         summary: recipe.summary || "",
@@ -757,12 +905,16 @@
         minutes: recipe.minutes || null,
         servings: recipe.servings || null,
         notes: recipe.notes || "",
+        heat: heat,
+        chapter: "",
         ingredients: (recipe.ingredients || []).map(function (item) { return { name: item.name, amount: item.amount || "" }; }),
         steps: (recipe.steps || []).slice(),
         image: image,
         source: "ai",
         createdAt: Date.now()
-      });
+      };
+      made.chapter = assignChapter(made);
+      recipes.push(made);
       added[index] = true;
       updatedAt = Date.now();
       saveLocal();
@@ -809,16 +961,16 @@
       bad = false;
       message = "";
       added = {};
-      results = sampleAi();
+      results = stampAi(sampleAi());
       aiIndex = 0;
       render();
       return;
     }
     busy = true; bad = false; message = "The book is being written…"; render();
-    WdApi.request("recipes", "/api/recipes", { method: "POST", body: { mode: mode, text: text } }).then(function (res) {
+    WdApi.request("recipes", "/api/recipes", { method: "POST", body: { mode: mode, text: text, heat: heat } }).then(function (res) {
       busy = false;
       if (!res.ok) { message = (res.json && res.json.error) || "The recipe worker isn’t ready yet."; bad = true; render(); return; }
-      results = Array.isArray(res.json.recipes) ? res.json.recipes : [];
+      results = stampAi(Array.isArray(res.json.recipes) ? res.json.recipes : []);
       added = {};
       aiIndex = 0;
       message = results.length ? "" : "Nothing usable came back.";
@@ -832,6 +984,16 @@
     });
   }
 
+  function stampAi(list) {
+    return list.map(function (recipe) {
+      var copy = {};
+      Object.keys(recipe || {}).forEach(function (key) { copy[key] = recipe[key]; });
+      copy.heat = heat;
+      copy.chapter = "";
+      copy.chapter = assignChapter(copy);
+      return copy;
+    });
+  }
   function packRecipes() {
     return recipes.map(function (recipe) {
       var copy = {};
@@ -848,7 +1010,8 @@
       single: singlePref,
       draft: draft,
       asked: asked,
-      mode: mode
+      mode: mode,
+      heat: heat
     };
     try { localStorage.setItem(KEY, JSON.stringify(payload)); }
     catch (e) {
@@ -878,6 +1041,9 @@
       if (!Array.isArray(draft.steps) || !draft.steps.length) draft.steps = emptyDraft().steps;
       asked = typeof saved.asked === "string" ? saved.asked : "";
       mode = saved.mode === "ingredients" ? "ingredients" : "describe";
+      heat = saved.heat === "microwave" || saved.heat === "oven" ? saved.heat : "stovetop";
+      if (!draft.heat) draft.heat = "stovetop";
+      if (draft.chapter == null) draft.chapter = "";
     } catch (e) { /* ignore a broken cache */ }
   }
   function pushBook() {
