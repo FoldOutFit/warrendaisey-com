@@ -1,0 +1,221 @@
+/* Day counts, visited places, and flight legs. Home counts as visited.
+   Travel days are days outside the home country. A border crossing is a
+   country change between stops, including leaving home and coming back. */
+(function (global) {
+  function pad(n) { return n < 10 ? "0" + n : String(n); }
+
+  function parse(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || "");
+    if (!m) return null;
+    return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  }
+
+  function fmt(ms) {
+    var d = new Date(ms);
+    return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate());
+  }
+
+  function daysBetween(start, end) {
+    var a = parse(start);
+    var b = parse(end || start);
+    if (a == null) return [];
+    if (b == null || b < a) b = a;
+    var out = [];
+    var guard = 0;
+    for (var t = a; t <= b && guard < 4000; t += 86400000) {
+      out.push(fmt(t));
+      guard++;
+    }
+    return out;
+  }
+
+  function inPeriod(day, period) {
+    if (!period) return true;
+    return day >= period.start && day <= period.end;
+  }
+
+  function stopRanges(trip) {
+    var stops = trip.stops || [];
+    if (!stops.length) return [];
+    var dated = stops.every(function (stop) { return !!stop.arrive; });
+    if (dated) {
+      return stops.map(function (stop) {
+        return { stop: stop, start: stop.arrive, end: stop.depart || stop.arrive };
+      });
+    }
+    var span = daysBetween(trip.start, trip.end || trip.start);
+    if (!span.length) return stops.map(function (stop) { return { stop: stop, start: "", end: "" }; });
+    return stops.map(function (stop, index) {
+      var from = Math.floor(index * span.length / stops.length);
+      var to = Math.floor((index + 1) * span.length / stops.length) - 1;
+      if (to < from) to = from;
+      return { stop: stop, start: span[from], end: span[Math.min(to, span.length - 1)] };
+    });
+  }
+
+  function lookupCountry(iso) {
+    var list = (global.TravelMeta && global.TravelMeta.countries) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].iso === iso) return list[i];
+    return { iso: iso, name: iso, continent: "", lat: null, lon: null, world: false };
+  }
+
+  function lookupState(postal) {
+    var list = (global.TravelMeta && global.TravelMeta.states) || [];
+    for (var i = 0; i < list.length; i++) if (list[i].postal === postal) return list[i];
+    return { postal: postal, name: postal, lat: null, lon: null };
+  }
+
+  function compute(state, period) {
+    var home = state.home || {};
+    var countryDays = {};
+    var stateDays = {};
+    var cityDays = {};
+    var away = {};
+    var ranges = [];
+    (state.trips || []).forEach(function (trip) {
+      stopRanges(trip).forEach(function (range) {
+        var days = daysBetween(range.start, range.end).filter(function (day) { return inPeriod(day, period); });
+        if (!days.length && period) return;
+        ranges.push({ stop: range.stop, days: days, trip: trip });
+        var iso = range.stop.country || "";
+        days.forEach(function (day) {
+          if (iso) {
+            countryDays[iso] = countryDays[iso] || {};
+            countryDays[iso][day] = true;
+            if (iso !== home.country) away[day] = true;
+          }
+          if (iso === "US" && range.stop.admin) {
+            stateDays[range.stop.admin] = stateDays[range.stop.admin] || {};
+            stateDays[range.stop.admin][day] = true;
+          }
+          var cityKey = (range.stop.city || "") + "|" + iso;
+          if (range.stop.city) {
+            cityDays[cityKey] = cityDays[cityKey] || { name: range.stop.city, country: iso, admin: range.stop.admin || "", lat: range.stop.lat, lon: range.stop.lon, days: {} };
+            days.forEach(function (d) { cityDays[cityKey].days[d] = true; });
+            if (range.stop.lat != null) cityDays[cityKey].lat = range.stop.lat;
+            if (range.stop.lon != null) cityDays[cityKey].lon = range.stop.lon;
+          }
+        });
+      });
+    });
+
+    var marks = state.marks || { countries: {}, states: {}, cities: [] };
+    if (!period && home.country) marks = Object.assign({}, marks, { countries: Object.assign({}, marks.countries) });
+    var countries = {};
+    Object.keys(countryDays).forEach(function (iso) { countries[iso] = true; });
+    if (!period) {
+      Object.keys(marks.countries || {}).forEach(function (iso) { if (marks.countries[iso]) countries[iso] = true; });
+      if (home.country) countries[home.country] = true;
+    }
+    var countryList = Object.keys(countries).map(function (iso) {
+      var info = lookupCountry(iso);
+      var days = Object.keys(countryDays[iso] || {}).length;
+      return {
+        iso: iso,
+        name: info.name,
+        continent: info.continent,
+        lat: info.lat,
+        lon: info.lon,
+        world: !!info.world,
+        days: days,
+        marked: !!(marks.countries && marks.countries[iso]) || iso === home.country
+      };
+    }).sort(function (a, b) { return b.days - a.days || a.name.localeCompare(b.name); });
+
+    var states = {};
+    Object.keys(stateDays).forEach(function (postal) { states[postal] = true; });
+    if (!period) {
+      Object.keys(marks.states || {}).forEach(function (postal) { if (marks.states[postal]) states[postal] = true; });
+      if (home.country === "US" && home.admin) states[home.admin] = true;
+    }
+    var stateList = Object.keys(states).map(function (postal) {
+      var info = lookupState(postal);
+      return {
+        postal: postal,
+        name: info.name,
+        lat: info.lat,
+        lon: info.lon,
+        days: Object.keys(stateDays[postal] || {}).length,
+        marked: !!(marks.states && marks.states[postal]) || (home.country === "US" && home.admin === postal)
+      };
+    }).sort(function (a, b) { return b.days - a.days || a.name.localeCompare(b.name); });
+
+    var cities = Object.keys(cityDays).map(function (key) {
+      var city = cityDays[key];
+      return { name: city.name, country: city.country, admin: city.admin, lat: city.lat, lon: city.lon, days: Object.keys(city.days).length };
+    });
+    if (!period) {
+      (marks.cities || []).forEach(function (city) {
+        var exists = cities.some(function (item) {
+          return item.name === city.name && item.country === city.country;
+        });
+        if (!exists) cities.push({ name: city.name, country: city.country, admin: city.admin || "", lat: city.lat, lon: city.lon, days: 0, marked: true });
+      });
+    }
+    cities.sort(function (a, b) { return b.days - a.days || a.name.localeCompare(b.name); });
+
+    var worldCount = (global.TravelMeta && global.TravelMeta.worldCount) || 195;
+    var worldVisited = countryList.filter(function (item) { return item.world; });
+    var continents = {};
+    worldVisited.forEach(function (item) { if (item.continent) continents[item.continent] = true; });
+    var continentNames = Object.keys(continents).sort();
+    var properStates = stateList.filter(function (item) { return item.postal !== "DC"; });
+
+    var crossings = 0;
+    var trips = (state.trips || []).slice().sort(function (a, b) {
+      return String(a.start || "").localeCompare(String(b.start || ""));
+    });
+    trips.forEach(function (trip) {
+      var prev = home.country || "";
+      var moved = false;
+      stopRanges(trip).forEach(function (range) {
+        var iso = range.stop.country || "";
+        var days = daysBetween(range.start, range.end).filter(function (day) { return inPeriod(day, period); });
+        if (!iso || (period && !days.length)) return;
+        moved = true;
+        if (iso !== prev) { crossings++; prev = iso; }
+      });
+      if (moved && prev && home.country && prev !== home.country) crossings++;
+    });
+
+    return {
+      countries: countryList,
+      states: stateList,
+      cities: cities,
+      countryCount: worldVisited.length,
+      worldCount: worldCount,
+      worldPercent: worldCount ? (worldVisited.length / worldCount) * 100 : 0,
+      continents: continentNames,
+      continentCount: continentNames.length,
+      stateCount: properStates.length,
+      travelDays: Object.keys(away).length,
+      crossings: crossings
+    };
+  }
+
+  function legs(state) {
+    var home = state.home || {};
+    var out = [];
+    var trips = (state.trips || []).slice().sort(function (a, b) {
+      return String(a.start || "").localeCompare(String(b.start || ""));
+    });
+    trips.forEach(function (trip) {
+      var prev = { name: home.name || "Home", country: home.country, lat: home.lat, lon: home.lon };
+      (trip.stops || []).forEach(function (stop) {
+        if (stop.lat == null || stop.lon == null || prev.lat == null) return;
+        var km = global.TravelGeo.haversine(prev, stop);
+        if (km >= 40) {
+          out.push({
+            from: { name: prev.name, country: prev.country, lat: prev.lat, lon: prev.lon },
+            to: { name: stop.city || "Stop", country: stop.country, lat: stop.lat, lon: stop.lon },
+            km: km
+          });
+        }
+        prev = { name: stop.city || prev.name, country: stop.country || prev.country, lat: stop.lat, lon: stop.lon };
+      });
+    });
+    return out;
+  }
+
+  global.TravelStats = { compute: compute, legs: legs, daysBetween: daysBetween };
+})(window);
