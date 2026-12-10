@@ -856,8 +856,8 @@
       }
       WdApi.request("recipes", "/api/photo", { method: "POST", body: { image: url } }).then(function (res) {
         if (res.status === 404 || res.status === 503 || (res.json && res.json.code === "vision")) {
-          message = "";
-          bad = false;
+          message = "Photo recipes need a cookbook update. Deploy wd-recipes, then try this photo again.";
+          bad = true;
           render();
           return;
         }
@@ -1150,15 +1150,12 @@
       if (draft.chapter == null) draft.chapter = "";
     } catch (e) { /* ignore a broken cache */ }
   }
-  function storeMissing(res) {
-    return !!(res && (res.status === 404 || res.status === 503));
-  }
   function pushBook() {
     if (preview() || !window.WdApi) return;
     var sent = updatedAt;
     WdApi.request("recipes", "/api/book", { method: "PUT", body: { updatedAt: updatedAt, recipes: packRecipes() } }).then(function (res) {
       if (!res.ok) {
-        if (!storeMissing(res)) syncNote = (res.json && res.json.error) || "Saved on this device. Sync will retry.";
+        syncNote = (res.json && res.json.error) || "Saved on this device. Sync will retry.";
         paintNote();
         return;
       }
@@ -1178,7 +1175,9 @@
     if (preview() || !window.WdApi) return;
     WdApi.request("recipes", "/api/book").then(function (res) {
       if (!res.ok) {
-        if (!storeMissing(res)) syncNote = (res.json && res.json.error) || "Saved on this device. Sync will retry.";
+        syncNote = res.status === 503
+          ? "Saved on this device. The worker needs a RECIPES store before it can sync."
+          : ((res.json && res.json.error) || "Saved on this device. Sync will retry.");
         paintNote();
         return;
       }

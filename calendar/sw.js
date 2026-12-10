@@ -1,4 +1,4 @@
-var CACHE = "wd-calendar-v5";
+var CACHE = "wd-calendar-v4";
 var STATIC = /\.(?:css|js|png|svg|webmanifest)$/;
 
 self.addEventListener("install", function (event) {
@@ -17,13 +17,15 @@ self.addEventListener("fetch", function (event) {
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.indexOf("/assistant/") === 0) return;
-  if (/\/sw\.js$/.test(url.pathname)) return;
   if (!STATIC.test(url.pathname)) return;
   event.respondWith(caches.open(CACHE).then(function (cache) {
-    return fetch(req).then(function (res) {
-      if (res && res.ok) cache.put(req, res.clone());
-      return res;
-    }).catch(function () { return cache.match(req); });
+    return cache.match(req).then(function (hit) {
+      var network = fetch(req).then(function (res) {
+        if (res && res.ok) cache.put(req, res.clone());
+        return res;
+      }).catch(function () { return hit; });
+      return hit || network;
+    });
   }));
 });
 self.addEventListener("push", function (event) {
