@@ -189,11 +189,28 @@ async function readBook(env) {
   return unpackBook(index, imageMap);
 }
 
-async function writeBook(env, input) {
+async function imageHash(url) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(url));
+  return [...new Uint8Array(digest).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* KV allows a limited number of writes a day. Only photos that are new or
+   changed are written; an unchanged photo keeps its stored copy. */
+export async function writeBook(env, input) {
   const packed = packBook(input);
   const prev = await env.RECIPES.get("book:index", "json");
   const previousRefs = new Set(prev && Array.isArray(prev.imgRefs) ? prev.imgRefs : []);
-  await Promise.all(Object.entries(packed.images).map(([id, url]) => env.RECIPES.put("book:img:" + id, url)));
+  const previousHash = prev && prev.imgHash && typeof prev.imgHash === "object" ? prev.imgHash : {};
+  const hashes = {};
+  const writes = [];
+  for (const [id, url] of Object.entries(packed.images)) {
+    const hash = await imageHash(url);
+    hashes[id] = hash;
+    if (previousRefs.has(id) && previousHash[id] === hash) continue;
+    writes.push(env.RECIPES.put("book:img:" + id, url));
+  }
+  await Promise.all(writes);
+  packed.index.imgHash = hashes;
   await env.RECIPES.put("book:index", JSON.stringify(packed.index));
   const keep = new Set(packed.index.imgRefs);
   await Promise.all([...previousRefs].filter((ref) => !keep.has(ref)).map((ref) => env.RECIPES.delete("book:img:" + ref)));
@@ -659,6 +676,8 @@ export default {
       try {
         return json(await writeBook(env, input), 200, origin);
       } catch (err) {
+        // Storage busy or over its daily limit: the book stays on the device and syncs later.
+        if (/limit|429|too many/i.test(String(err && err.message || ""))) return json({ error: "Not found." }, 503, origin);
         return json({ error: "Couldn’t save the cookbook." }, 502, origin);
       }
     }
