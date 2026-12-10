@@ -63,6 +63,7 @@
   var pointer = null;
   var swallowClick = false;
   var toastTimer = 0;
+  var edit = null;
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -359,10 +360,15 @@
       ? '<button type="button" class="text-btn add-page" data-ai="' + aiSlot + '"' + (added[aiSlot] ? " disabled" : "") + ">" +
         (added[aiSlot] ? "Added" : "Add page") + "</button>"
       : "";
+    var editLink = opts.saved
+      ? '<button type="button" class="ink-link edit-page" data-id="' + esc(recipe.id) + '" aria-label="Edit ' + esc(recipe.title) + '">Edit</button>'
+      : "";
+    var metaLine = bits.length ? '<p class="meta">' + esc(bits.join(" · ")) + "</p>" : "";
+    if (opts.saved) metaLine = '<div class="meta-row">' + metaLine + editLink + "</div>";
     return add + '<p class="folio">' + esc(folio) + "</p>" +
       (place ? '<p class="heat-label">' + esc(place) + "</p>" : "") +
       "<h2>" + esc(recipe.title) + "</h2>" +
-      (bits.length ? '<p class="meta">' + esc(bits.join(" · ")) + "</p>" : "") +
+      metaLine +
       photoHtml(recipe) +
       (recipe.summary ? '<p class="summary">' + esc(recipe.summary) + "</p>" : "") +
       fromList +
@@ -509,6 +515,7 @@
     if (item.kind === "form") return formArticle(index, which);
     if (item.kind === "chapters") return chaptersArticle(index, which);
     if (item.kind === "divider") return dividerArticle(item.chapter, index, which);
+    if (edit && edit.id === item.recipe.id) return editArticle(item.recipe, index, which);
     return article(recipeBody(item.recipe, "Page " + (index + 1), { saved: true }), "", which);
   }
   function designArticle(index) {
@@ -832,6 +839,49 @@
         render();
       });
     });
+    book.querySelectorAll(".edit-page").forEach(function (btn) {
+      btn.addEventListener("click", function () { startEdit(btn.getAttribute("data-id")); });
+    });
+    var editForm = document.getElementById("edit-form");
+    if (editForm) {
+      editForm.addEventListener("submit", function (event) { event.preventDefault(); saveEdit(); });
+      editForm.addEventListener("input", readEdit);
+      editForm.addEventListener("change", readEdit);
+      var eCancel = document.getElementById("e-cancel");
+      if (eCancel) eCancel.addEventListener("click", cancelEdit);
+      var eAddIng = document.getElementById("e-add-ing");
+      if (eAddIng) eAddIng.addEventListener("click", function () {
+        readEdit();
+        edit.ingredients.push({ amount: "", name: "", orig: "", was: false, est: false });
+        render();
+        var rowsNow = document.querySelectorAll("#edit-form [data-e-ing]");
+        if (rowsNow.length) rowsNow[rowsNow.length - 1].focus();
+      });
+      var eAddStep = document.getElementById("e-add-step");
+      if (eAddStep) eAddStep.addEventListener("click", function () {
+        readEdit();
+        edit.steps.push({ text: "", image: null });
+        render();
+        var stepsNow = document.querySelectorAll("#edit-form [data-e-step]");
+        if (stepsNow.length) stepsNow[stepsNow.length - 1].focus();
+      });
+      editForm.querySelectorAll("[data-e-drop-ing]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          readEdit();
+          if (edit.ingredients.length < 2) { edit.ingredients = [{ amount: "", name: "", orig: "", was: false, est: false }]; }
+          else edit.ingredients.splice(Number(btn.getAttribute("data-e-drop-ing")), 1);
+          render();
+        });
+      });
+      editForm.querySelectorAll("[data-e-drop-step]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          readEdit();
+          if (edit.steps.length < 2) { edit.steps = [{ text: "", image: null }]; }
+          else edit.steps.splice(Number(btn.getAttribute("data-e-drop-step")), 1);
+          render();
+        });
+      });
+    }
     book.querySelectorAll(".remove-page").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-id");
@@ -2085,6 +2135,128 @@
     }, function () {
       paint(fillRecipeParts(seed), "Couldn’t reach the recipe reader. A basic version is in the form.");
     });
+  }
+
+  /* Editing a saved page. The recipe object is changed in place when you save, so the id,
+     the photo and the page position stay put. Amounts that came back marked "(estimated)"
+     keep that label until you change the amount. */
+  function plainAmount(amount) {
+    return String(amount || "").replace(/\s*\(estimated\)\s*/ig, " ").replace(/\s+/g, " ").trim();
+  }
+  function startEdit(id) {
+    var recipe = recipes.filter(function (item) { return item.id === id; })[0];
+    if (!recipe) return;
+    readForm();
+    edit = {
+      id: id,
+      title: recipe.title || "",
+      chapter: recipe.chapter || assignChapter(recipe),
+      message: "",
+      ingredients: (recipe.ingredients || []).map(function (item) {
+        var shown = plainAmount(item.amount);
+        var was = /\(estimated\)/i.test(String(item.amount || ""));
+        return { amount: shown, name: item.name || "", orig: shown, was: was, est: was };
+      }),
+      steps: (recipe.steps || []).map(function (item) {
+        return { text: stepPlain(item), image: item && typeof item === "object" ? item.image || null : null };
+      })
+    };
+    if (!edit.ingredients.length) edit.ingredients.push({ amount: "", name: "", orig: "", was: false, est: false });
+    if (!edit.steps.length) edit.steps.push({ text: "", image: null });
+    render();
+    var field = document.querySelector("#edit-form [name=e-title]");
+    if (field) field.focus();
+  }
+  function readEdit() {
+    var form = document.getElementById("edit-form");
+    if (!form || !edit) return;
+    edit.title = (form.querySelector("[name=e-title]") || {}).value || "";
+    var chapter = form.querySelector("[name=e-chapter]");
+    if (chapter) edit.chapter = chapter.value;
+    edit.ingredients.forEach(function (row, i) {
+      var amt = form.querySelector('[data-e-amt="' + i + '"]');
+      var name = form.querySelector('[data-e-ing="' + i + '"]');
+      if (amt) row.amount = amt.value;
+      if (name) row.name = name.value;
+      row.est = row.was && row.amount.trim() === row.orig;
+      var tag = form.querySelector('[data-e-est="' + i + '"]');
+      if (tag) tag.hidden = !row.est;
+    });
+    edit.steps.forEach(function (row, i) {
+      var field = form.querySelector('[data-e-step="' + i + '"]');
+      if (field) row.text = field.value;
+    });
+  }
+  function editArticle(recipe, index, which) {
+    var rows = edit.ingredients.map(function (row, i) {
+      return '<div class="line-row"><input type="text" data-e-amt="' + i + '" placeholder="200 g" aria-label="Amount" value="' + esc(row.amount) + '"' + (row.est ? ' class="is-est"' : "") + ">" +
+        '<input type="text" data-e-ing="' + i + '" placeholder="chicken thighs" aria-label="Ingredient" maxlength="80" value="' + esc(row.name) + '">' +
+        '<button type="button" class="icon-x" data-e-drop-ing="' + i + '" aria-label="Remove ingredient">×</button>' +
+        '<i class="est-tag" data-e-est="' + i + '"' + (row.est ? "" : " hidden") + ">estimated, change it to make it yours</i></div>";
+    }).join("");
+    var steps = edit.steps.map(function (row, i) {
+      return '<div class="line-row step-row"><span class="n">' + (i + 1) + "</span>" +
+        '<textarea data-e-step="' + i + '" rows="2" maxlength="500" placeholder="What happens next" aria-label="Step ' + (i + 1) + '">' + esc(row.text) + "</textarea>" +
+        '<button type="button" class="icon-x" data-e-drop-step="' + i + '" aria-label="Remove step">×</button></div>';
+    }).join("");
+    var options = CHAPTERS.map(function (chapter) {
+      return '<option value="' + chapter.id + '"' + (edit.chapter === chapter.id ? " selected" : "") + ">" + esc(chapter.name) + "</option>";
+    }).join("");
+    var body = '<p class="folio">Page ' + (index + 1) + '</p><p class="heat-label">Editing</p><h2>Edit this page</h2>' +
+      '<form id="edit-form" class="edit-form">' +
+      '<label class="stack"><span>Title</span><input type="text" name="e-title" maxlength="120" value="' + esc(edit.title) + '"></label>' +
+      '<label class="stack"><span>Chapter</span><select name="e-chapter">' + options + "</select></label>" +
+      '<div class="stack"><span>Ingredients</span>' + rows + '<button type="button" class="ink-link" id="e-add-ing">Add an ingredient</button></div>' +
+      '<div class="stack"><span>Steps</span>' + steps + '<button type="button" class="ink-link" id="e-add-step">Add a step</button></div>' +
+      '<div class="row edit-actions"><button class="btn" type="submit" id="e-save">Save changes</button>' +
+      '<button type="button" class="ink-link" id="e-cancel">Cancel</button></div>' +
+      '<p class="status bad" id="e-status" role="status">' + esc(edit.message || "") + "</p></form>";
+    return article(body, " editing", which);
+  }
+  function cancelEdit() {
+    edit = null;
+    render();
+  }
+  function saveEdit() {
+    readEdit();
+    if (!edit) return;
+    var recipe = recipes.filter(function (item) { return item.id === edit.id; })[0];
+    if (!recipe) { edit = null; render(); return; }
+    var title = edit.title.trim();
+    var ingredients = edit.ingredients.map(function (row) {
+      var amount = row.amount.trim();
+      return { name: row.name.trim(), amount: row.est ? estimatedAmount(amount) : amount };
+    }).filter(function (row) { return row.name; });
+    var steps = [];
+    edit.steps.forEach(function (row) {
+      var text = row.text.trim();
+      if (!text) return;
+      steps.push(row.image ? { text: text, image: row.image } : text);
+    });
+    var problem = !title ? "Add a title." : (!ingredients.length && !steps.length) ? "Keep at least an ingredient or a step." : "";
+    if (problem) {
+      edit.message = problem;
+      var status = document.getElementById("e-status");
+      if (status) status.textContent = problem; else render();
+      return;
+    }
+    var before = JSON.stringify([recipe.title, recipe.ingredients, recipe.steps]);
+    recipe.title = title;
+    recipe.chapter = edit.chapter;
+    recipe.ingredients = ingredients;
+    recipe.steps = steps;
+    var gaps = sectionGaps(recipe);
+    if (!gaps.ingredients && !gaps.steps) recipe.partsError = "";
+    var changed = before !== JSON.stringify([recipe.title, recipe.ingredients, recipe.steps]);
+    var id = recipe.id;
+    edit = null;
+    updatedAt = Date.now();
+    page = clamp(pageIndexOfId(id));
+    saveLocal();
+    pushBook();
+    if (changed) queueSummary([id]);
+    toast("Saved your changes.");
+    render();
   }
 
   function addAi(index) {

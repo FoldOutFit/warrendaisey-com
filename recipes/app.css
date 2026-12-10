@@ -599,3 +599,20 @@ mark { background: rgba(231, 201, 138, 0.85); color: inherit; padding: 0 0.08em;
 .ings .amt .est { display: block; font-style: italic; font-weight: 500; font-size: 0.72rem; letter-spacing: 0.02em; }
 .section-gap { color: #8a6a45; font-family: var(--serif); font-style: italic; }
 .parts-note { margin: 0.35rem 0; color: #5c3d22; font-family: var(--serif); font-style: italic; }
+
+/* Edit a saved page */
+.meta-row { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.meta-row .meta { flex: 1; min-width: 0; }
+.meta-row:not(:has(.meta)) { min-height: 1.2rem; }
+.edit-page { flex: none; min-height: 2.5rem; padding: 0 0.1rem; margin: -0.6rem 0; font-size: 0.9rem; color: #7a4b28; }
+.edit-form .stack { display: block; margin-top: 0.7rem; }
+.edit-form .line-row { margin-bottom: 0.2rem; }
+.edit-form .step-row { align-items: start; }
+.edit-form .step-row .n { padding-top: 0.55rem; }
+.edit-form .step-row .icon-x { align-self: start; }
+.edit-form textarea { width: 100%; resize: vertical; font: inherit; line-height: 1.4; min-height: 3rem; }
+.edit-form input.is-est { font-style: italic; }
+.edit-form .est-tag { grid-column: 1 / -1; margin: -0.35rem 0 0.25rem; font-size: 0.72rem; font-style: italic; color: #8a6a45; }
+.edit-form .est-tag[hidden] { display: none; }
+.edit-actions { margin-top: 0.9rem; display: flex; align-items: center; gap: 1.1rem; }
+#e-status:empty { display: none; }
