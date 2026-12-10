@@ -4,6 +4,14 @@
   "compatibility_date": "2026-12-05",
   "workers_dev": true,
   "ai": { "binding": "AI" },
+  // KV binding RECIPES. Create it with: npx wrangler kv namespace create RECIPES
+  // Replace the id below. Do not change ASSISTANT_KEY_SHA256.
+  "kv_namespaces": [
+    {
+      "binding": "RECIPES",
+      "id": "REPLACE_WITH_RECIPES_KV_ID"
+    }
+  ],
   "vars": {
     "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com"
   }

@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { asRecipes, extractJson } from "../lib/jsontext.js";
 import { buildSlots, stillOpen } from "../wd-calendar/src/slots.js";
+import { assignChapter, packBook, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
@@ -109,6 +110,52 @@ test("scheduling slots skip busy time and honor notice", () => {
   ], [{ start: "2026-12-09T17:00:00.000Z", end: "2026-12-09T17:30:00.000Z" }], 0, now);
   assert.equal(held.length, 1);
   assert.equal(held[0].start, "2026-12-09T16:00:00.000Z");
+});
+
+test("asRecipes keeps a cook's note", () => {
+  const recipes = asRecipes({ recipes: [{ title: "Soup", notes: " Rest it. ", ingredients: [{ name: "rice", amount: "150 g" }], steps: ["Simmer."] }] });
+  assert.equal(recipes[0].notes, "Rest it.");
+});
+
+test("sanitizeBook stores a cookbook page and drops a bad photo", () => {
+  const book = sanitizeBook({
+    updatedAt: 10,
+    recipes: [
+      { id: "ok", title: "Soup", notes: "Tomorrow.", ingredients: [{ name: "rice", amount: "150 g" }], steps: ["Simmer."], image: { url: "https://example.com/soup.jpg", source: "url" } },
+      { id: "bad", title: "Nope", ingredients: [{ name: "rice", amount: "1" }], steps: ["Cook."], image: { url: "javascript:alert(1)" } },
+      { id: "ok", title: "Duplicate", ingredients: [{ name: "rice", amount: "1" }], steps: ["Cook."] },
+      { title: "No steps", ingredients: [{ name: "rice", amount: "1" }], steps: [] }
+    ]
+  });
+  assert.equal(book.recipes.length, 2);
+  assert.equal(book.recipes[0].notes, "Tomorrow.");
+  assert.equal(book.recipes[0].image.url, "https://example.com/soup.jpg");
+  assert.equal(book.recipes[1].image, null);
+});
+
+test("assignChapter files the food before the appliance", () => {
+  assert.equal(assignChapter({ title: "Crispy lime chicken", heat: "microwave", ingredients: [{ name: "chicken thighs" }], steps: ["Cook."] }), "chicken");
+  assert.equal(assignChapter({ title: "Pancakes", ingredients: [{ name: "flour" }], steps: ["Flip."] }), "breakfast");
+  assert.equal(assignChapter({ title: "Weeknight spaghetti", ingredients: [{ name: "pasta" }], steps: ["Boil."] }), "pasta");
+  assert.equal(assignChapter({ title: "Salmon", ingredients: [{ name: "salmon" }], steps: ["Roast."] }), "seafood");
+  assert.equal(assignChapter({ title: "Leftover bowl", heat: "microwave", ingredients: [{ name: "rice" }], steps: ["Heat."] }), "microwave");
+});
+
+test("sanitizeBook keeps the cooking method and fills a missing chapter", () => {
+  const book = sanitizeBook({ updatedAt: 5, recipes: [{ id: "a", title: "Cookies", heat: "oven", ingredients: [{ name: "flour", amount: "200 g" }], steps: ["Bake."] }] });
+  assert.equal(book.recipes[0].heat, "oven");
+  assert.equal(book.recipes[0].chapter, "desserts");
+});
+
+test("packBook round-trips a data-url photo through KV-shaped keys", () => {
+  const url = "data:image/jpeg;base64," + "a".repeat(80);
+  const packed = packBook({ updatedAt: 20, recipes: [{ id: "pic", title: "Pie", ingredients: [{ name: "flour", amount: "200 g" }], steps: ["Bake."], image: { url, source: "upload" } }] });
+  assert.equal(packed.index.recipes[0].image.url, "");
+  assert.equal(packed.index.imgRefs[0], "pic");
+  assert.equal(packed.images.pic, url);
+  const back = unpackBook(packed.index, packed.images);
+  assert.equal(back.recipes[0].image.url, url);
+  assert.equal(back.recipes[0].image.source, "upload");
 });
 
 test("authorize accepts only the assistant key hash", () => {

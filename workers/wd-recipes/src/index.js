@@ -1,5 +1,6 @@
 import { guard, json } from "../../lib/http.js";
 import { asRecipes, extractJson } from "../../lib/jsontext.js";
+import { packBook, unpackBook } from "../../lib/recipesbook.js";
 
 const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"];
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
@@ -13,13 +14,23 @@ function limited() {
   return false;
 }
 
-function systemPrompt(mode) {
+function heatName(heat) {
+  if (heat === "microwave") return "microwave";
+  if (heat === "oven") return "oven";
+  return "stovetop";
+}
+
+function systemPrompt(mode, heat) {
+  const appliance = heatName(heat);
   const shared = [
     "You write home-cooking recipes as JSON only. No markdown.",
     "Return {\"recipes\":[...]} with 3 recipes.",
-    "Each recipe has title, summary, cuisine, minutes, servings, tastes (array of short words), image_query, ingredients, steps.",
+    "Each recipe has title, summary, cuisine, minutes, servings, tastes (array of short words), image_query, ingredients, steps, notes, heat.",
     "ingredients is an array of {name, amount, from_list}. amount is an exact quantity such as \"200 g\" or \"2 tbsp\", never \"to taste\" or \"some\" for a listed ingredient.",
-    "steps is an array of short imperative sentences."
+    "steps is an array of short imperative sentences.",
+    "notes is one short cook's note, or an empty string.",
+    "Cook every recipe with a " + appliance + ". Every step must use that appliance. Do not switch to a different one.",
+    "Set heat to \"" + appliance + "\" on each recipe."
   ];
   if (mode === "describe") {
     shared.push("The person described a meal by taste, texture, or cuisine. Invent fitting recipes. from_list is false.");
@@ -30,14 +41,15 @@ function systemPrompt(mode) {
   return shared.join(" ");
 }
 
-async function complete(env, mode, text) {
+async function complete(env, mode, text, heat) {
   let last = "Workers AI did not answer.";
+  const appliance = heatName(heat);
   for (const model of [...TEXT_MODELS, ...TEXT_MODELS]) {
     try {
       const result = await env.AI.run(model, {
         messages: [
-          { role: "system", content: systemPrompt(mode) },
-          { role: "user", content: text.slice(0, 1500) }
+          { role: "system", content: systemPrompt(mode, appliance) },
+          { role: "user", content: text.slice(0, 1500) + "\nCooking method: " + appliance + "." }
         ],
         max_tokens: 1600,
         temperature: 0.4
@@ -147,6 +159,27 @@ async function drawn(env, title) {
   return "data:image/jpeg;base64," + btoa(binary);
 }
 
+async function readBook(env) {
+  const index = await env.RECIPES.get("book:index", "json");
+  const refs = index && Array.isArray(index.imgRefs) ? index.imgRefs : [];
+  const imageMap = {};
+  await Promise.all(refs.map(async (ref) => {
+    imageMap[ref] = (await env.RECIPES.get("book:img:" + ref)) || "";
+  }));
+  return unpackBook(index, imageMap);
+}
+
+async function writeBook(env, input) {
+  const packed = packBook(input);
+  const prev = await env.RECIPES.get("book:index", "json");
+  const previousRefs = new Set(prev && Array.isArray(prev.imgRefs) ? prev.imgRefs : []);
+  await Promise.all(Object.entries(packed.images).map(([id, url]) => env.RECIPES.put("book:img:" + id, url)));
+  await env.RECIPES.put("book:index", JSON.stringify(packed.index));
+  const keep = new Set(packed.index.imgRefs);
+  await Promise.all([...previousRefs].filter((ref) => !keep.has(ref)).map((ref) => env.RECIPES.delete("book:img:" + ref)));
+  return unpackBook(packed.index, packed.images);
+}
+
 async function withImage(env, recipe) {
   const found = await photo(recipe.image_query, recipe.title);
   if (found) return { ...recipe, image: found };
@@ -170,20 +203,41 @@ export default {
     const gated = guard(request, env);
     if (gated.response) return gated.response;
     const origin = gated.origin;
+    if (url.pathname === "/api/book" && request.method === "GET") {
+      if (!env.RECIPES) return json({ error: "Bind a KV namespace as RECIPES on wd-recipes." }, 503, origin);
+      try {
+        return json(await readBook(env), 200, origin);
+      } catch (err) {
+        return json({ error: "Couldn’t open the cookbook." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/book" && request.method === "PUT") {
+      if (!env.RECIPES) return json({ error: "Bind a KV namespace as RECIPES on wd-recipes." }, 503, origin);
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 9000000) return json({ error: "That cookbook is too large to store." }, 413, origin);
+      const input = await request.json().catch(() => null);
+      if (!input || typeof input !== "object") return json({ error: "Send the cookbook as JSON." }, 400, origin);
+      try {
+        return json(await writeBook(env, input), 200, origin);
+      } catch (err) {
+        return json({ error: "Couldn’t save the cookbook." }, 502, origin);
+      }
+    }
     if (url.pathname !== "/api/recipes" || request.method !== "POST") {
       return json({ error: "Not found." }, 404, origin);
     }
     if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
     const input = await request.json().catch(() => null);
     const mode = input && input.mode === "describe" ? "describe" : "ingredients";
+    const heat = input && ["microwave", "stovetop", "oven"].includes(input.heat) ? input.heat : "stovetop";
     const text = input && typeof input.text === "string" ? input.text.trim() : "";
     if (text.length < 3) return json({ error: "Tell it what you have, or what you want." }, 400, origin);
     if (text.length > 1500) return json({ error: "That note is too long." }, 400, origin);
     if (limited()) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
     try {
-      const recipes = await complete(env, mode, text);
+      const recipes = await complete(env, mode, text, heat);
       const withPhotos = await Promise.all(recipes.map((recipe) => withImage(env, recipe)));
-      return json({ mode, recipes: withPhotos }, 200, origin);
+      return json({ mode, heat, recipes: withPhotos }, 200, origin);
     } catch (err) {
       return json({ error: err.message || "Couldn’t write recipes." }, 502, origin);
     }
