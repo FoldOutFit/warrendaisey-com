@@ -38,6 +38,9 @@
   var photoBad = false;
   var photoFile = null;
   var photoUrl = "";
+  var photoShots = [];
+  var photoIndex = 1;
+  var photoTotal = 1;
   var photoRun = 0;
   var photoTimer = null;
   var draft = emptyDraft();
@@ -298,9 +301,10 @@
       '<label class="stack"><span>Chapter</span><select name="chapter">' + chapterOptions + "</select></label>" +
       '<label class="stack"><span>Photograph</span><div class="photo-row"><label class="ink-link file-label">Choose a photo<input type="file" id="photo-file" accept="image/*"></label>' +
       '<span>or</span></div><input type="url" name="photoUrl" placeholder="https://…" value="' + esc(draft.photoUrl) + '"></label>' +
-      '<div class="stack"><span>Read a recipe from a photo</span><div class="photo-read">' +
-      '<label class="ink-link file-label' + (photoBusy ? " is-off" : "") + '">Take a photo<input type="file" id="photo-camera" accept="image/*" capture="environment"' + (photoBusy ? " disabled" : "") + '></label>' +
-      '<label class="ink-link file-label' + (photoBusy ? " is-off" : "") + '">Choose a photo<input type="file" id="photo-read" accept="image/*"' + (photoBusy ? " disabled" : "") + '></label></div>' +
+      '<div class="stack"><span>Read a recipe from photos</span><p class="photo-hint">Add every page, in order. A card’s front and back, or the ingredients and the steps.</p><div class="photo-read">' +
+      '<label class="ink-link file-label' + (photoBusy ? " is-off" : "") + '">Take a photo<input type="file" id="photo-camera" accept="image/*" capture="environment" multiple' + (photoBusy ? " disabled" : "") + '></label>' +
+      '<label class="ink-link file-label' + (photoBusy ? " is-off" : "") + '">Choose a photo<input type="file" id="photo-read" accept="image/*" multiple' + (photoBusy ? " disabled" : "") + '></label></div>' +
+      photoShotsHtml() +
       photoStatusHtml() + '</div>' +
       preview +
       '<label class="stack"><span>Ingredients</span>' + ingredients +
@@ -312,15 +316,31 @@
       '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
       '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
   }
+  function photoShotsHtml() {
+    if (!photoShots.length) return "";
+    var count = photoShots.length === 1 ? "1 photo" : photoShots.length + " photos";
+    var items = photoShots.map(function (shot, i) {
+      var n = i + 1;
+      return '<li class="photo-shot" data-shot="' + esc(shot.id) + '">' +
+        '<img src="' + esc(shot.url) + '" alt="Photo ' + n + ' of ' + photoShots.length + '" draggable="false">' +
+        '<span class="photo-shot-tools">' +
+        '<button type="button" data-shot-up="' + i + '" aria-label="Move photo ' + n + ' earlier"' + (i === 0 || photoBusy ? " disabled" : "") + ">↑</button>" +
+        '<button type="button" data-shot-down="' + i + '" aria-label="Move photo ' + n + ' later"' + (i === photoShots.length - 1 || photoBusy ? " disabled" : "") + ">↓</button>" +
+        '<button type="button" data-shot-remove="' + i + '" aria-label="Remove photo ' + n + '"' + (photoBusy ? " disabled" : "") + ">Remove</button>" +
+        "</span></li>";
+    }).join("");
+    return '<div class="photo-shots"><p class="photo-count">' + count + "</p><ol>" + items + "</ol>" +
+      '<button type="button" class="btn" id="photo-read-go"' + (photoBusy ? " disabled" : "") + ">Read recipe</button></div>";
+  }
   function photoStatusHtml() {
     if (!photoBusy && !photoMsg) return '<div class="photo-status" id="photo-status" role="status" aria-live="polite" hidden></div>';
     var html = '<div class="photo-status' + (photoBad ? " bad" : "") + (photoBusy ? " busy" : "") + '" id="photo-status" role="status" aria-live="polite">';
     if (photoBusy) html += '<span class="spinner" aria-hidden="true"></span>';
     html += '<span id="photo-status-text">' + esc(photoMsg) + "</span>";
-    if (photoBad && (photoFile || photoUrl)) {
+    if (photoBad && photoShots.length) {
       html += '<span class="photo-actions">';
-      if (photoFile) html += '<button type="button" class="ink-link" id="photo-retry">Try again</button>';
-      if (photoUrl) html += '<button type="button" class="ink-link" id="photo-device">Read it on this phone instead</button>';
+      html += '<button type="button" class="ink-link" id="photo-retry">Try again</button>';
+      html += '<button type="button" class="ink-link" id="photo-device">Read it on this phone instead</button>';
       html += "</span>";
     }
     return html + "</div>";
@@ -512,7 +532,7 @@
     var addNew = document.getElementById("add-new");
     if (addNew) addNew.addEventListener("click", function () {
       draft = emptyDraft();
-      photoDraft = ""; photoMsg = ""; photoBad = false; photoBusy = false; photoFile = null; photoUrl = ""; photoRun++; stopPhotoTimer();
+      clearPhotoRead();
       message = "";
       bad = false;
       render();
@@ -571,18 +591,30 @@
         }, function () { toast("That photo didn’t load. Try a JPEG or PNG."); });
       });
       var retry = document.getElementById("photo-retry");
-      if (retry) retry.addEventListener("click", function () { if (photoFile) readPhoto(photoFile); });
+      if (retry) retry.addEventListener("click", function () { readShots(); });
       var onPhone = document.getElementById("photo-device");
-      if (onPhone) onPhone.addEventListener("click", function () { if (photoUrl) readOnDevice(photoUrl); });
+      if (onPhone) onPhone.addEventListener("click", function () { readShotsOnDevice(++photoRun); });
+      var readGo = document.getElementById("photo-read-go");
+      if (readGo) readGo.addEventListener("click", function () { readShots(); });
       ["photo-camera", "photo-read"].forEach(function (id) {
         var input = document.getElementById(id);
         if (!input) return;
         input.addEventListener("change", function () {
-          var picked = input.files && input.files[0];
+          var picked = Array.prototype.slice.call(input.files || []);
           input.value = "";
-          if (picked) readPhoto(picked);
+          if (picked.length) addShotFiles(picked);
         });
       });
+      form.querySelectorAll("[data-shot-up]").forEach(function (btn) {
+        btn.addEventListener("click", function () { moveShot(Number(btn.getAttribute("data-shot-up")), -1); });
+      });
+      form.querySelectorAll("[data-shot-down]").forEach(function (btn) {
+        btn.addEventListener("click", function () { moveShot(Number(btn.getAttribute("data-shot-down")), 1); });
+      });
+      form.querySelectorAll("[data-shot-remove]").forEach(function (btn) {
+        btn.addEventListener("click", function () { removeShot(Number(btn.getAttribute("data-shot-remove"))); });
+      });
+      bindShotDrag(form);
     }
     var addIng = document.getElementById("add-ing");
     if (addIng) addIng.addEventListener("click", function () {
@@ -830,7 +862,7 @@
   function onPointerDown(event) {
     if (flipJob && (flipJob.playing || flipJob.settling)) return;
     if (event.button != null && event.button !== 0) return;
-    if (event.target.closest("input, textarea, button, select, a, label")) return;
+    if (event.target.closest("input, textarea, button, select, a, label, .photo-shots")) return;
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, lx: event.clientX, lt: Date.now(), active: false };
   }
   function onPointerMove(event) {
@@ -980,15 +1012,29 @@
     photoTimer = setInterval(function () {
       if (run !== photoRun || !photoBusy) { stopPhotoTimer(); return; }
       var secs = Math.round((Date.now() - started) / 1000);
-      var text = local ? "Reading the photo on this phone… " + secs + " seconds. This can take about a minute."
-        : secs < 6 ? "Reading the photo…"
-        : secs < 20 ? "Reading the photo… about " + Math.max(3, 15 - secs) + " seconds left"
-        : secs < 45 ? "Still reading. Pages with a lot of writing take longer…"
-        : "Taking longer than usual. Hang on, or stop and try again.";
+      var total = photoTotal || 1;
+      var text;
+      if (local) {
+        text = total > 1
+          ? "Reading photo " + photoIndex + " of " + total + " on this phone… " + secs + " seconds."
+          : "Reading the photo on this phone… " + secs + " seconds. This can take about a minute.";
+      } else if (total > 1 && photoIndex >= total) {
+        text = "Putting the pages together…";
+      } else if (total > 1) {
+        var guess = Math.min(total, 1 + Math.floor(secs / 8));
+        text = guess < total ? "Reading photo " + guess + " of " + total : "Putting the pages together…";
+      } else if (secs < 6) text = "Reading the photo…";
+      else if (secs < 20) text = "Reading the photo… about " + Math.max(3, 15 - secs) + " seconds left";
+      else if (secs < 45) text = "Still reading. Pages with a lot of writing take longer…";
+      else text = "Taking longer than usual. Hang on, or stop and try again.";
       photoMsg = text;
       var node = document.getElementById("photo-status-text");
       if (node) node.textContent = text;
     }, 1000);
+  }
+  function paintPhotoText() {
+    var node = document.getElementById("photo-status-text");
+    if (node) node.textContent = photoMsg;
   }
   function failPhoto(run, text, url) {
     if (run !== photoRun) return;
@@ -998,23 +1044,191 @@
     render();
     showPhotoStatus();
   }
+  function clearPhotoRead() {
+    photoDraft = "";
+    photoMsg = "";
+    photoBad = false;
+    photoBusy = false;
+    photoFile = null;
+    photoUrl = "";
+    photoShots = [];
+    photoIndex = 1;
+    photoTotal = 1;
+    photoRun++;
+    stopPhotoTimer();
+  }
+  function shotId() {
+    return "p" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+  function moveShot(index, dir) {
+    var to = index + dir;
+    if (to < 0 || to >= photoShots.length) return;
+    readForm();
+    var next = photoShots.slice();
+    var item = next.splice(index, 1)[0];
+    next.splice(to, 0, item);
+    photoShots = next;
+    photoUrl = photoShots[0].url;
+    render();
+  }
+  function removeShot(index) {
+    readForm();
+    photoShots = photoShots.filter(function (_, i) { return i !== index; });
+    photoUrl = photoShots[0] ? photoShots[0].url : "";
+    render();
+  }
+  function bindShotDrag(form) {
+    var list = form.querySelector(".photo-shots");
+    if (!list) return;
+    var fromId = "";
+    list.addEventListener("pointerdown", function (event) {
+      var shot = event.target.closest(".photo-shot");
+      if (!shot || event.target.closest("button") || photoBusy) return;
+      event.stopPropagation();
+      fromId = shot.getAttribute("data-shot") || "";
+      try { list.setPointerCapture(event.pointerId); } catch (err) {}
+    });
+    list.addEventListener("pointerup", function (event) {
+      if (!fromId) return;
+      var over = document.elementFromPoint(event.clientX, event.clientY);
+      var target = over && over.closest ? over.closest(".photo-shot") : null;
+      var toId = target ? target.getAttribute("data-shot") : "";
+      var from = photoShots.findIndex(function (shot) { return shot.id === fromId; });
+      var to = photoShots.findIndex(function (shot) { return shot.id === toId; });
+      fromId = "";
+      if (from < 0 || to < 0 || from === to) return;
+      readForm();
+      var next = photoShots.slice();
+      var item = next.splice(from, 1)[0];
+      next.splice(to, 0, item);
+      photoShots = next;
+      photoUrl = photoShots[0].url;
+      render();
+    });
+  }
+  function addShotFiles(files) {
+    var room = 6 - photoShots.length;
+    if (room <= 0) { toast("Six photos is the limit for one recipe."); return; }
+    var batch = files.slice(0, room);
+    if (files.length > room) toast("Six photos is the limit. The extra ones were left out.");
+    var run = photoRun;
+    setPhoto("Getting the photo ready…", false, true);
+    render();
+    var chain = Promise.resolve();
+    batch.forEach(function (file, index) {
+      chain = chain.then(function () {
+        if (run !== photoRun) return;
+        photoMsg = batch.length > 1 ? "Getting photo " + (index + 1) + " of " + batch.length + " ready…" : "Getting the photo ready…";
+        paintPhotoText();
+        return compressFile(file, 1024).then(function (url) {
+          if (run !== photoRun) return;
+          photoShots = photoShots.concat([{ id: shotId(), url: url }]);
+          photoUrl = photoShots[0].url;
+          photoFile = file;
+        }, function (err) {
+          var heic = /heic|heif/i.test((file && (file.type || file.name)) || "");
+          toast(err && err.message === "large" ? "One photo was too large. Try a smaller one."
+            : heic ? "This browser can’t open a HEIC photo. Share it as a JPEG."
+            : "One photo didn’t load. Try a JPEG or PNG.");
+        });
+      });
+    });
+    chain.then(function () {
+      if (run !== photoRun) return;
+      setPhoto("", false, false);
+      render();
+    });
+  }
+  function mergePhotoReads(parts) {
+    var ingredients = [];
+    var seenIng = {};
+    var steps = [];
+    var seenStep = {};
+    var title = "";
+    var cardTitle = "";
+    var notes = [];
+    var seenNote = {};
+    var heat = "";
+    var chapter = "";
+    var kind = "dish";
+    parts.forEach(function (part) {
+      var recipe = part && part.recipe || {};
+      if (part && part.kind === "card") kind = "card";
+      if (part && part.kind === "card" && recipe.title && !cardTitle) cardTitle = recipe.title;
+      if (!title && recipe.title) title = recipe.title;
+      if (!heat && recipe.heat) heat = recipe.heat;
+      if (!chapter && recipe.chapter) chapter = recipe.chapter;
+      (recipe.ingredients || []).forEach(function (item) {
+        var key = String(item.name || "").trim().toLowerCase();
+        if (!key || seenIng[key]) return;
+        seenIng[key] = true;
+        ingredients.push({ name: item.name, amount: item.amount || "" });
+      });
+      (recipe.steps || []).forEach(function (step) {
+        var line = String(step || "").trim();
+        var key = line.toLowerCase();
+        if (!key || seenStep[key]) return;
+        seenStep[key] = true;
+        steps.push(line);
+      });
+      var note = String(recipe.notes || "").trim();
+      if (note && !seenNote[note]) { seenNote[note] = true; notes.push(note); }
+    });
+    return {
+      kind: kind,
+      recipe: {
+        title: cardTitle || title,
+        heat: heat || "stovetop",
+        chapter: chapter,
+        notes: notes.join(" "),
+        ingredients: ingredients,
+        steps: steps
+      }
+    };
+  }
+  function oldSingleWorker(res) {
+    return !!(res && res.status === 400 && res.json && res.json.error === "Send a JPEG photo.");
+  }
   function readOnDevice(url, run, why) {
-    var mine = run || ++photoRun;
+    photoShots = photoShots.length ? photoShots : [{ id: shotId(), url: url }];
     photoUrl = url;
-    setPhoto((why ? why + " " : "") + "Reading the photo on this phone. This can take about a minute…", false, true);
+    readShotsOnDevice(run, why);
+  }
+  function readShotsOnDevice(run, why) {
+    var mine = run || ++photoRun;
+    var shots = photoShots.slice();
+    if (!shots.length) return;
+    photoTotal = shots.length;
+    photoIndex = 1;
+    photoUrl = shots[0].url;
+    setPhoto((why ? why + " " : "") + (shots.length > 1 ? "Reading photo 1 of " + shots.length + " on this phone…" : "Reading the photo on this phone. This can take about a minute…"), false, true);
     render();
     showPhotoStatus();
     photoProgress(mine, Date.now(), true);
-    var ocr = loadTesseract().then(function (Tesseract) {
-      return Tesseract.recognize(url, "eng");
-    });
-    ocr.then(function (result) {
+    var texts = [];
+    loadTesseract().then(function (Tesseract) {
+      var chain = Promise.resolve();
+      shots.forEach(function (shot, index) {
+        chain = chain.then(function () {
+          if (mine !== photoRun) return;
+          photoIndex = index + 1;
+          photoMsg = shots.length > 1
+            ? "Reading photo " + photoIndex + " of " + shots.length + " on this phone…"
+            : "Reading the photo on this phone. This can take about a minute…";
+          paintPhotoText();
+          return Tesseract.recognize(shot.url, "eng").then(function (result) {
+            var text = result && result.data && result.data.text ? result.data.text.trim() : "";
+            if (text) texts.push(text);
+          });
+        });
+      });
+      return chain;
+    }).then(function () {
       if (mine !== photoRun) return;
       stopPhotoTimer();
-      var text = result && result.data && result.data.text ? result.data.text : "";
-      if (!text.replace(/\s+/g, "").length) throw new Error("empty");
+      if (!texts.length) throw new Error("empty");
       setPhoto("Read on this phone. Check every line, then tap Add page.", false, false);
-      applyPhotoDraft(draftFromOcr(text), url);
+      applyPhotoDraft(draftFromOcr(texts.join("\n\n")), shots[0].url);
     }).catch(function () {
       if (mine !== photoRun) return;
       stopPhotoTimer();
@@ -1022,13 +1236,13 @@
         kind: "dish",
         recipe: {
           title: "",
-          notes: "The photo is attached. Type the recipe, then tap Add page.",
+          notes: "The photos are attached. Type the recipe, then tap Add page.",
           ingredients: [{ name: "", amount: "" }],
           steps: [""]
         }
-      }, url);
+      }, shots[0].url);
       photoDraft = "";
-      setPhoto("This phone couldn’t read the words either. The photo is attached. Type the recipe, or try another photo.", true, false);
+      setPhoto("This phone couldn’t read the words either. The first photo is attached. Type the recipe, or try again.", true, false);
       render();
       showPhotoStatus();
     });
@@ -1042,63 +1256,100 @@
       promise.then(function (value) { clearTimeout(timer); resolve(value); }, function (err) { clearTimeout(timer); reject(err); });
     });
   }
-  function readPhoto(file) {
+  function finishPhoto(run, payload, url) {
+    if (run !== photoRun) return;
+    stopPhotoTimer();
+    setPhoto("", false, false);
+    applyPhotoDraft(payload, url);
+  }
+  function handlePhotoFailure(run, res, err, url) {
+    if (run !== photoRun) return;
+    if (res && res.status === 401) { failPhoto(run, "The recipe reader didn’t accept the unlock key. Lock and unlock the app, then try again.", url); return; }
+    if (res && res.status === 429) { failPhoto(run, (res.json && res.json.error) || "Too many photos this hour. Try again later.", url); return; }
+    if (photoRouteDown(res) || (err && err.message !== "timeout")) {
+      if (res && photoRouteDown(res)) { readShotsOnDevice(run, "The recipe reader isn’t available right now."); return; }
+    }
+    if (err && err.message === "timeout") { failPhoto(run, "The recipe reader took too long to answer.", url); return; }
+    if (!res) { failPhoto(run, "Couldn’t reach the recipe reader. Check your connection.", url); return; }
+    failPhoto(run, ((res.json && res.json.error) || "That photo didn’t come back as a recipe.") + " You can try again.", url);
+  }
+  function readShots() {
+    if (!photoShots.length || photoBusy) return;
     readForm();
     var run = ++photoRun;
-    photoFile = file;
-    photoUrl = "";
-    setPhoto("Getting the photo ready…", false, true);
+    var shots = photoShots.slice();
+    photoTotal = shots.length;
+    photoIndex = 1;
+    photoUrl = shots[0].url;
+    var label = shots.length > 1 ? "Reading photo 1 of " + shots.length : "Reading the photo…";
+    setPhoto(label, false, true);
     render();
     showPhotoStatus();
-    var started = Date.now();
-    photoProgress(run, started);
-    compressFile(file, 1024).then(function (url) {
-      if (run !== photoRun) return;
-      photoUrl = url;
-      if (preview()) {
-        stopPhotoTimer();
-        setPhoto("", false, false);
-        applyPhotoDraft({
-          kind: "dish",
-          recipe: {
-            title: "Skillet lime chicken",
-            summary: "A likely recipe from the photo.",
-            heat: "stovetop",
-            chapter: "chicken",
-            notes: "Check the amounts before you add the page.",
-            ingredients: [
-              { name: "chicken thighs", amount: "400 g" },
-              { name: "lime", amount: "1" }
-            ],
-            steps: ["Heat the pan.", "Cook the chicken.", "Finish with lime."]
-          }
-        }, url);
-        return;
-      }
-      photoMsg = "Reading the photo…";
-      withTimeout(WdApi.request("recipes", "/api/photo", { method: "POST", body: { image: url } }), 90000).then(function (res) {
-        if (run !== photoRun) return;
-        if (res.ok && res.json && res.json.recipe) {
-          stopPhotoTimer();
-          setPhoto("", false, false);
-          applyPhotoDraft(res.json, url);
-          return;
+    photoProgress(run, Date.now(), false);
+    if (preview()) {
+      stopPhotoTimer();
+      setPhoto("", false, false);
+      applyPhotoDraft({
+        kind: "dish",
+        recipe: {
+          title: "Skillet lime chicken",
+          summary: "A likely recipe from the photo.",
+          heat: "stovetop",
+          chapter: "chicken",
+          notes: "Check the amounts before you add the page.",
+          ingredients: [
+            { name: "chicken thighs", amount: "400 g" },
+            { name: "lime", amount: "1" }
+          ],
+          steps: ["Heat the pan.", "Cook the chicken.", "Finish with lime."]
         }
-        if (res.status === 401) { failPhoto(run, "The recipe reader didn’t accept the unlock key. Lock and unlock the app, then try again.", url); return; }
-        if (res.status === 429) { failPhoto(run, (res.json && res.json.error) || "Too many photos this hour. Try again later.", url); return; }
-        if (photoRouteDown(res)) { readOnDevice(url, run, "The recipe reader isn’t available right now."); return; }
-        failPhoto(run, ((res.json && res.json.error) || "That photo didn’t come back as a recipe.") + " You can try again.", url);
-      }, function (err) {
+      }, shots[0].url);
+      return;
+    }
+    if (shots.length === 1) {
+      askPhoto(run, { image: shots[0].url }, 90000).then(function (res) {
         if (run !== photoRun) return;
-        if (err && err.message === "timeout") failPhoto(run, "The recipe reader took too long to answer.", url);
-        else failPhoto(run, "Couldn’t reach the recipe reader. Check your connection.", url);
+        if (res.ok && res.json && res.json.recipe) { finishPhoto(run, res.json, shots[0].url); return; }
+        handlePhotoFailure(run, res, null, shots[0].url);
+      }, function (err) { handlePhotoFailure(run, null, err, shots[0].url); });
+      return;
+    }
+    askPhoto(run, { images: shots.map(function (shot) { return shot.url; }) }, Math.min(240000, 70000 * shots.length)).then(function (res) {
+      if (run !== photoRun) return;
+      if (res.ok && res.json && res.json.recipe) { finishPhoto(run, res.json, shots[0].url); return; }
+      if (oldSingleWorker(res)) { readOneByOne(shots, run); return; }
+      handlePhotoFailure(run, res, null, shots[0].url);
+    }, function (err) { handlePhotoFailure(run, null, err, shots[0].url); });
+  }
+  function askPhoto(run, body, ms) {
+    return withTimeout(WdApi.request("recipes", "/api/photo", { method: "POST", body: body }), ms);
+  }
+  function readOneByOne(shots, run) {
+    var parts = [];
+    var chain = Promise.resolve();
+    shots.forEach(function (shot, index) {
+      chain = chain.then(function () {
+        if (run !== photoRun) return;
+        photoIndex = index + 1;
+        photoMsg = "Reading photo " + photoIndex + " of " + shots.length;
+        paintPhotoText();
+        return askPhoto(run, { image: shot.url }, 90000).then(function (res) {
+          if (run !== photoRun) return;
+          if (res.ok && res.json && res.json.recipe) { parts.push(res.json); return; }
+          var err = new Error("photo");
+          err.res = res;
+          throw err;
+        });
       });
+    });
+    return chain.then(function () {
+      if (run !== photoRun || parts.length !== shots.length) return;
+      photoIndex = shots.length;
+      photoMsg = "Putting the pages together…";
+      paintPhotoText();
+      finishPhoto(run, mergePhotoReads(parts), shots[0].url);
     }, function (err) {
-      var big = err && err.message === "large";
-      var heic = /heic|heif/i.test((file && (file.type || file.name)) || "");
-      failPhoto(run, big ? "That photo is too large for this browser. Try a smaller photo or a screenshot."
-        : heic ? "This browser can’t open HEIC photos. In the Photos app, share it as a JPEG, or take a new photo."
-        : "That photo didn’t load. Try a JPEG or PNG.", "");
+      handlePhotoFailure(run, err && err.res, err && err.res ? null : err, shots[0].url);
     });
   }
   function applyPhotoDraft(payload, url) {
@@ -1218,7 +1469,7 @@
     made.chapter = draft.chapter || assignChapter(made);
     recipes.push(made);
     draft = emptyDraft();
-    photoDraft = ""; photoMsg = ""; photoBad = false; photoBusy = false; photoFile = null; photoUrl = ""; photoRun++; stopPhotoTimer();
+    clearPhotoRead();
     message = "";
     bad = false;
     updatedAt = Date.now();

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { buildSlots, stillOpen } from "../wd-calendar/src/slots.js";
 import { eventBody } from "../wd-calendar/src/index.js";
 import { assignChapter, packBook, photoRecipe, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
-import { modelNeedsAgreement, withAgreement } from "../wd-recipes/src/index.js";
+import { collectPhotoImages, combineReadings, modelNeedsAgreement, withAgreement } from "../wd-recipes/src/index.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
@@ -321,6 +321,26 @@ test("eventBody forwards guests, Meet, repeat, color, and reminders", () => {
   assert.equal(parsed.sendUpdates, "none");
   const listed = readFileSync(new URL("../wd-calendar/src/index.js", import.meta.url), "utf8");
   assert.match(listed, /events\?singleEvents=true&orderBy=startTime&maxResults=250&conferenceDataVersion=1/);
+});
+
+test("several photos of one recipe stay in page order", () => {
+  const jpeg = "data:image/jpeg;base64," + "a".repeat(40);
+  const one = collectPhotoImages({ image: jpeg });
+  assert.equal(one.images.length, 1);
+  assert.equal(collectPhotoImages({}).error, "Send a JPEG photo.");
+  assert.equal(collectPhotoImages({ images: [jpeg, jpeg, jpeg, jpeg, jpeg, jpeg, jpeg] }).error, "Send up to 6 photos of one recipe.");
+  const many = collectPhotoImages({ images: [jpeg, jpeg] });
+  assert.equal(many.images.length, 2);
+  const combined = combineReadings([
+    { kind: "card", text: "Title: Soup\nIngredients\n2 cups stock" },
+    { kind: "dish", text: "Looks like soup" },
+    { kind: "card", text: "Steps\nSimmer." }
+  ]);
+  assert.equal(combined.kind, "card");
+  assert.match(combined.text, /Page 1 \(written page\)/);
+  assert.match(combined.text, /Page 2 \(dish photo\)/);
+  assert.ok(combined.text.indexOf("Page 1") < combined.text.indexOf("Page 2"));
+  assert.ok(combined.text.indexOf("Page 2") < combined.text.indexOf("Page 3"));
 });
 
 test("the vision model agreement is accepted once, then the photo is retried", async () => {

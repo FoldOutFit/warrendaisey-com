@@ -293,9 +293,13 @@ const RECIPE_SCHEMA = {
   required: ["title", "ingredients", "steps"]
 };
 
-function structurePrompt(kind) {
+function structurePrompt(kind, merge) {
   const shape = "Return one JSON object: {title, summary, notes, heat, chapter, ingredients:[{name, amount}], steps:[...]}. " +
     "heat is microwave, stovetop or oven. chapter is one of " + CHAPTER_IDS.join(", ") + ". steps are short sentences in order, without numbers.";
+  if (merge) {
+    return "These notes are consecutive pages of one recipe, in page order. A written page is the recipe itself. A dish photo only helps name the dish. " +
+      "Combine them into one recipe. Keep ingredients and steps in the order they first appear. Do not repeat an ingredient or a step that is already included. " + shape;
+  }
   if (kind === "card") {
     return "You copy a written recipe into JSON. Keep the title, the ingredients and amounts, and the steps exactly as written. " +
       "Never invent an ingredient, amount, step, serving size or time. Use an empty amount when an ingredient line has no leading quantity and keep the whole line as its name. " +
@@ -328,14 +332,14 @@ export function parseRecipeText(text) {
   return { title, ingredients, steps };
 }
 
-async function structureRecipe(env, kind, text) {
+async function structureRecipe(env, kind, text, merge) {
   let last = "The photo model returned no usable recipe.";
   for (const model of STRUCT_MODELS) {
     try {
       const result = await env.AI.run(model, {
         messages: [
-          { role: "system", content: structurePrompt(kind) },
-          { role: "user", content: text.slice(0, 6000) }
+          { role: "system", content: structurePrompt(kind, merge) },
+          { role: "user", content: text.slice(0, 12000) }
         ],
         max_tokens: 1600,
         temperature: 0.2,
@@ -353,7 +357,40 @@ async function structureRecipe(env, kind, text) {
   throw new Error(last);
 }
 
-async function readPhoto(env, dataUrl) {
+const PHOTO_RE = /^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\s]+$/i;
+const MAX_PHOTOS = 6;
+
+/* A missing `images` array must keep the old "Send a JPEG photo." error.
+   The page uses that exact sentence to tell a single-image worker from this one. */
+export function collectPhotoImages(input) {
+  const source = input && typeof input === "object" ? input : {};
+  if (Array.isArray(source.images)) {
+    if (!source.images.length) return { error: "Send up to 6 JPEG photos." };
+    if (source.images.length > MAX_PHOTOS) return { error: "Send up to 6 photos of one recipe." };
+    const images = [];
+    for (const item of source.images) {
+      const image = typeof item === "string" ? item.trim() : "";
+      if (!PHOTO_RE.test(image) || image.length > 400000) return { error: "Send up to 6 JPEG photos." };
+      images.push(image);
+    }
+    return { images };
+  }
+  const image = typeof source.image === "string" ? source.image.trim() : "";
+  if (!PHOTO_RE.test(image) || image.length > 400000) return { error: "Send a JPEG photo." };
+  return { images: [image] };
+}
+
+export function combineReadings(readings) {
+  const list = (Array.isArray(readings) ? readings : []).filter((item) => item && item.text);
+  const kind = list.some((item) => item.kind === "card") ? "card" : "dish";
+  const text = list.map((item, index) => {
+    const label = item.kind === "card" ? "written page" : "dish photo";
+    return "Page " + (index + 1) + " (" + label + "):\n" + String(item.text);
+  }).join("\n\n");
+  return { kind, text };
+}
+
+async function readPhotoText(env, dataUrl) {
   let writtenAnswer = "";
   try {
     writtenAnswer = await visionAsk(env, dataUrl, VISION_ASK.classify, 6);
@@ -372,7 +409,20 @@ async function readPhoto(env, dataUrl) {
     error.status = 502;
     throw error;
   }
-  return structureRecipe(env, kind, text);
+  return { kind, text };
+}
+
+async function readPhoto(env, dataUrl) {
+  const reading = await readPhotoText(env, dataUrl);
+  return structureRecipe(env, reading.kind, reading.text, false);
+}
+
+async function readPhotoSet(env, dataUrls) {
+  if (dataUrls.length === 1) return readPhoto(env, dataUrls[0]);
+  const readings = [];
+  for (const url of dataUrls) readings.push(await readPhotoText(env, url));
+  const combined = combineReadings(readings);
+  return structureRecipe(env, combined.kind, combined.text, true);
 }
 
 async function withImage(env, recipe) {
@@ -421,15 +471,14 @@ export default {
     if (url.pathname === "/api/photo" && request.method === "POST") {
       if (!env.AI) return json({ error: "Photo reading needs the vision model on wd-recipes. Deploy the worker update, then try again.", code: "vision" }, 503, origin);
       const length = Number(request.headers.get("content-length") || 0);
-      if (length > 500000) return json({ error: "That photo is too large. Try a smaller one." }, 413, origin);
+      if (length > 2700000) return json({ error: "Those photos are too large. Try smaller ones." }, 413, origin);
       const input = await request.json().catch(() => null);
-      const image = input && typeof input.image === "string" ? input.image.trim() : "";
-      if (!/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\s]+$/i.test(image) || image.length > 400000) {
-        return json({ error: "Send a JPEG photo." }, 400, origin);
-      }
+      const collected = collectPhotoImages(input);
+      if (collected.error) return json({ error: collected.error }, 400, origin);
+      /* One recipe, however many pages, counts as one photo read. */
       if (limited(photoHits, 40)) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
       try {
-        const read = await readPhoto(env, image);
+        const read = await readPhotoSet(env, collected.images);
         return json(read, 200, origin);
       } catch (err) {
         const status = err.status === 503 ? 503 : 502;

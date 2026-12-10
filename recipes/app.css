@@ -541,3 +541,12 @@ html.standalone body { overscroll-behavior: none; }
 @keyframes photo-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .photo-status .spinner { animation-duration: 2.4s; } }
 .file-label.is-off { opacity: 0.45; pointer-events: none; }
+.photo-hint { margin: 0.15rem 0 0.45rem; color: #6d5844; font-size: 0.92rem; }
+.photo-shots { margin-top: 0.65rem; }
+.photo-count { margin: 0 0 0.35rem; letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.75rem; color: #7a5430; }
+.photo-shots ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.photo-shot { display: flex; gap: 0.55rem; align-items: center; touch-action: none; }
+.photo-shot img { width: 4.6rem; height: 3.4rem; object-fit: cover; border-radius: 0.35rem; background: #efe4d4; flex: none; }
+.photo-shot-tools { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.photo-shot-tools button { min-height: 2.5rem; min-width: 2.5rem; }
+.photo-shots > .btn { margin-top: 0.55rem; }
