@@ -2,6 +2,7 @@ import { guard, json } from "../../lib/http.js";
 import { asRecipes, extractJson } from "../../lib/jsontext.js";
 import { packBook, photoRecipe, unpackBook } from "../../lib/recipesbook.js";
 import { assignFrames, fetchVideo } from "./video.js";
+import { complete as completeTrip } from "./travel.js";
 
 const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"];
 const VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
@@ -9,6 +10,7 @@ const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const hits = [];
 const photoHits = [];
 const videoHits = [];
+const travelHits = [];
 
 function limited(list, max) {
   const log = list || hits;
@@ -558,6 +560,23 @@ export default {
       } catch (err) {
         const status = err.status === 400 || err.status === 422 ? err.status : 502;
         return json({ error: err.message || "Couldn’t read that video.", platform: err.platform || "" }, status, origin);
+      }
+    }
+    if (url.pathname === "/api/travel/health" && request.method === "GET") {
+      return json({ ok: true, ai: !!env.AI }, 200, origin);
+    }
+    if (url.pathname === "/api/travel/parse" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const input = await request.json().catch(() => null);
+      const text = input && typeof input.text === "string" ? input.text.trim() : "";
+      if (text.length < 20) return json({ error: "Paste a confirmation or a longer message." }, 400, origin);
+      if (text.length > 24000) return json({ error: "That text is too long to parse." }, 400, origin);
+      if (limited(travelHits, 20)) return json({ error: "Import limit for this hour. Try again later." }, 429, origin);
+      try {
+        const parsed = await completeTrip(env, text);
+        return json({ ok: true, source: parsed.source, trip: parsed.trip }, 200, origin);
+      } catch (err) {
+        return json({ error: err.message || "Couldn’t read that itinerary." }, 502, origin);
       }
     }
     if (url.pathname !== "/api/recipes" || request.method !== "POST") {

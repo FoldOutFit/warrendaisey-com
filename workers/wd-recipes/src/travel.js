@@ -1,4 +1,7 @@
+import { extractJson } from "../../lib/jsontext.js";
+
 const KINDS = ["flight", "stay", "activity", "reservation", "transport", "note"];
+const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"];
 
 export const SYSTEM = [
   "You turn travel confirmations and messages into one JSON object. No markdown.",
@@ -127,4 +130,37 @@ export function fallbackParse(text) {
   });
   if (!items.length && !stops.length) return null;
   return normalizeTrip({ title: (stops[0] && stops[0].city) || "Imported trip", stops, items });
+}
+
+async function ask(env, model, text, jsonMode) {
+  const payload = {
+    messages: [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: text }
+    ],
+    max_tokens: 1800,
+    temperature: 0.1
+  };
+  if (jsonMode) payload.response_format = { type: "json_object" };
+  const result = await env.AI.run(model, payload);
+  const reply = result.response || result.result || result.text || result;
+  return normalizeTrip(extractJson(reply));
+}
+
+export async function complete(env, text) {
+  let last = "Workers AI did not answer.";
+  for (const model of TEXT_MODELS) {
+    for (const jsonMode of [true, false]) {
+      try {
+        const trip = await ask(env, model, text, jsonMode);
+        if (trip.items.length || trip.stops.length) return { trip, source: "model" };
+        last = "The model returned no flights, stays, or places.";
+      } catch (err) {
+        last = err.message || last;
+      }
+    }
+  }
+  const fallback = fallbackParse(text);
+  if (fallback && (fallback.items.length || fallback.stops.length)) return { trip: fallback, source: "fallback" };
+  throw new Error(last);
 }

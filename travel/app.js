@@ -11,7 +11,7 @@
   };
   var view = "places";
   var keySecret = "";
-  var PARSE_URL = "https://wd-travel.wtdaisey.workers.dev/api/parse";
+  var PARSE_URL = "https://wd-recipes.wtdaisey.workers.dev/api/travel/parse";
   var importDraft = null;
   var selectedTripId = "";
   var fitNext = false;
@@ -765,7 +765,7 @@
         if (!res.ok) {
           var deployed = res.status === 0 || res.status === 404 || res.status === 503;
           var err = new Error(deployed && !json.error
-            ? "The travel parser isn’t deployed yet. Deploy workers/wd-travel, then try again."
+            ? "The travel parser isn’t on the recipes worker yet. Redeploy wd-recipes, then try again."
             : (json.error || "The parser answered " + res.status + "."));
           if (res.status === 503 || /not bound|no assistant key/i.test(err.message)) {
             err.message = "The travel parser isn’t ready yet. " + err.message;
@@ -776,7 +776,7 @@
         return json;
       });
     }, function () {
-      throw new Error("The travel parser isn’t deployed yet. Deploy workers/wd-travel, then try again.");
+      throw new Error("The travel parser isn’t on the recipes worker yet. Redeploy wd-recipes, then try again.");
     });
   }
   function loadPdfJs() {
