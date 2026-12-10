@@ -15,6 +15,7 @@ const summarizeHits = [];
 const completeHits = [];
 const travelHits = [];
 const scanHits = [];
+const recipePhotoHits = [];
 
 function limited(list, max) {
   const log = list || hits;
@@ -823,6 +824,27 @@ export default {
         return json({ ok: true, source: parsed.source, trip: parsed.trip, text: joined.slice(0, 4000) }, 200, origin);
       } catch (err) {
         return json({ error: err.message || "Couldn’t read those images." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/recipe-photo" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const input = await request.json().catch(() => null);
+      const title = input && typeof input.title === "string" ? input.title.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+      if (title.length < 2) return json({ error: "Give the recipe a title first." }, 400, origin);
+      if (limited(recipePhotoHits, 20)) return json({ error: "Photo limit for this hour. Try again later." }, 429, origin);
+      try {
+        let found = null;
+        if (input.draw === true) {
+          try {
+            const dataUrl = await drawn(env, title);
+            if (dataUrl) found = { source: "workers-ai", url: dataUrl, credit: "Cloudflare Workers AI", license: "", page: "" };
+          } catch (err) { /* fall back to the usual photo lookup */ }
+        }
+        if (!found) found = (await withImage(env, { title, image_query: title })).image;
+        if (!found) return json({ error: "Couldn’t find or draw a photo for that." }, 502, origin);
+        return json({ image: found }, 200, origin);
+      } catch (err) {
+        return json({ error: err.message || "Couldn’t make a photo." }, 502, origin);
       }
     }
     if (url.pathname !== "/api/recipes" || request.method !== "POST") {

@@ -616,3 +616,10 @@ mark { background: rgba(231, 201, 138, 0.85); color: inherit; padding: 0 0.08em;
 .edit-form .est-tag[hidden] { display: none; }
 .edit-actions { margin-top: 0.9rem; display: flex; align-items: center; gap: 1.1rem; }
 #e-status:empty { display: none; }
+.edit-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.2rem 1rem; }
+.edit-pair .est-tag { display: block; margin: 0.1rem 0 0; font-size: 0.72rem; font-style: italic; color: #8a6a45; }
+.edit-pair .est-tag[hidden] { display: none; }
+.edit-pair input { width: 100%; }
+.edit-form figure.edit-photo { margin: 0.2rem 0 0.4rem; width: 9.5rem; }
+.edit-form .edit-photo img, .edit-form .edit-photo .photo-ph { max-height: 6rem; }
+.edit-form .photo-row .ink-link[disabled], .edit-form .file-label.is-off { opacity: 0.5; }

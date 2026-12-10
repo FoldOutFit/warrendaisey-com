@@ -849,6 +849,22 @@
       editForm.addEventListener("submit", function (event) { event.preventDefault(); saveEdit(); });
       editForm.addEventListener("input", readEdit);
       editForm.addEventListener("change", readEdit);
+      var ePhoto = document.getElementById("e-photo-file");
+      if (ePhoto) ePhoto.addEventListener("change", function () {
+        var picked = ePhoto.files && ePhoto.files[0];
+        ePhoto.value = "";
+        if (picked) pickEditPhoto(picked);
+      });
+      var ePhotoRemove = document.getElementById("e-photo-remove");
+      if (ePhotoRemove) ePhotoRemove.addEventListener("click", function () {
+        readEdit();
+        edit.image = null;
+        edit.imageChanged = true;
+        editPhotoNote("Photo removed. Tap Save changes to keep that.", false);
+        render();
+      });
+      var ePhotoAi = document.getElementById("e-photo-ai");
+      if (ePhotoAi) ePhotoAi.addEventListener("click", aiEditPhoto);
       var eCancel = document.getElementById("e-cancel");
       if (eCancel) eCancel.addEventListener("click", cancelEdit);
       var eAddIng = document.getElementById("e-add-ing");
@@ -2154,6 +2170,17 @@
       title: recipe.title || "",
       chapter: recipe.chapter || assignChapter(recipe),
       message: "",
+      image: safeImage(recipe.image) ? recipe.image : null,
+      imageChanged: false,
+      photoBusy: false,
+      photoMsg: "",
+      photoBad: false,
+      minutes: recipe.minutes ? String(recipe.minutes) : "",
+      minutesOrig: recipe.minutes ? String(recipe.minutes) : "",
+      minutesWas: !!recipe.minutesEstimated,
+      servings: recipe.servings ? String(recipe.servings) : "",
+      servingsOrig: recipe.servings ? String(recipe.servings) : "",
+      servingsWas: !!recipe.servingsEstimated,
       ingredients: (recipe.ingredients || []).map(function (item) {
         var shown = plainAmount(item.amount);
         var was = /\(estimated\)/i.test(String(item.amount || ""));
@@ -2175,6 +2202,14 @@
     edit.title = (form.querySelector("[name=e-title]") || {}).value || "";
     var chapter = form.querySelector("[name=e-chapter]");
     if (chapter) edit.chapter = chapter.value;
+    var mins = form.querySelector("[name=e-minutes]");
+    var sers = form.querySelector("[name=e-servings]");
+    if (mins) edit.minutes = mins.value;
+    if (sers) edit.servings = sers.value;
+    var minTag = form.querySelector("[data-e-min-est]");
+    var serTag = form.querySelector("[data-e-ser-est]");
+    if (minTag) minTag.hidden = !(edit.minutesWas && edit.minutes.trim() === edit.minutesOrig);
+    if (serTag) serTag.hidden = !(edit.servingsWas && edit.servings.trim() === edit.servingsOrig);
     edit.ingredients.forEach(function (row, i) {
       var amt = form.querySelector('[data-e-amt="' + i + '"]');
       var name = form.querySelector('[data-e-ing="' + i + '"]');
@@ -2204,16 +2239,93 @@
     var options = CHAPTERS.map(function (chapter) {
       return '<option value="' + chapter.id + '"' + (edit.chapter === chapter.id ? " selected" : "") + ">" + esc(chapter.name) + "</option>";
     }).join("");
+    var minEst = edit.minutesWas && edit.minutes.trim() === edit.minutesOrig;
+    var serEst = edit.servingsWas && edit.servings.trim() === edit.servingsOrig;
     var body = '<p class="folio">Page ' + (index + 1) + '</p><p class="heat-label">Editing</p><h2>Edit this page</h2>' +
       '<form id="edit-form" class="edit-form">' +
       '<label class="stack"><span>Title</span><input type="text" name="e-title" maxlength="120" value="' + esc(edit.title) + '"></label>' +
       '<label class="stack"><span>Chapter</span><select name="e-chapter">' + options + "</select></label>" +
+      '<div class="edit-pair"><label class="stack"><span>Minutes</span><input type="text" inputmode="numeric" name="e-minutes" maxlength="3" placeholder="35" value="' + esc(edit.minutes) + '"' + (minEst ? ' class="is-est"' : "") + '><i class="est-tag" data-e-min-est' + (minEst ? "" : " hidden") + ">estimated</i></label>" +
+      '<label class="stack"><span>Serves</span><input type="text" inputmode="numeric" name="e-servings" maxlength="2" placeholder="4" value="' + esc(edit.servings) + '"' + (serEst ? ' class="is-est"' : "") + '><i class="est-tag" data-e-ser-est' + (serEst ? "" : " hidden") + ">estimated</i></label></div>" +
+      editPhotoHtml() +
       '<div class="stack"><span>Ingredients</span>' + rows + '<button type="button" class="ink-link" id="e-add-ing">Add an ingredient</button></div>' +
       '<div class="stack"><span>Steps</span>' + steps + '<button type="button" class="ink-link" id="e-add-step">Add a step</button></div>' +
       '<div class="row edit-actions"><button class="btn" type="submit" id="e-save">Save changes</button>' +
       '<button type="button" class="ink-link" id="e-cancel">Cancel</button></div>' +
       '<p class="status bad" id="e-status" role="status">' + esc(edit.message || "") + "</p></form>";
     return article(body, " editing", which);
+  }
+  function editPhotoHtml() {
+    var image = safeImage(edit.image);
+    var preview = image
+      ? '<figure class="edit-photo"><img id="e-photo-preview" src="' + esc(image.url) + '" alt="Photo for this recipe"></figure>'
+      : '<figure class="edit-photo"><div class="photo-ph"><span>No photo</span></div></figure>';
+    return '<div class="stack"><span>Photograph</span>' + preview +
+      '<div class="photo-row">' +
+      '<label class="ink-link file-label' + (edit.photoBusy ? " is-off" : "") + '">' + (image ? "Replace photo" : "Add a photo") + '<input type="file" id="e-photo-file" accept="image/*"' + (edit.photoBusy ? " disabled" : "") + "></label>" +
+      (image ? '<button type="button" class="ink-link" id="e-photo-remove"' + (edit.photoBusy ? " disabled" : "") + ">Remove photo</button>" : "") +
+      '<button type="button" class="ink-link" id="e-photo-ai"' + (edit.photoBusy ? " disabled" : "") + ">New photo with AI</button></div>" +
+      '<p class="status' + (edit.photoBad ? " bad" : "") + '" id="e-photo-status" role="status">' + esc(edit.photoBusy ? "Working on the photo…" : edit.photoMsg || "") + "</p></div>";
+  }
+  function editPhotoNote(text, bad) {
+    if (!edit) return;
+    edit.photoMsg = text || "";
+    edit.photoBad = !!bad;
+  }
+  function pickEditPhoto(file) {
+    if (!edit || !file) return;
+    var id = edit.id;
+    edit.photoBusy = true;
+    editPhotoNote("", false);
+    readEdit();
+    render();
+    compressFile(file, 1600).then(function (url) {
+      if (!edit || edit.id !== id) return;
+      edit.image = { source: "upload", url: url, credit: "", license: "", page: "" };
+      edit.imageChanged = true;
+      edit.photoBusy = false;
+      editPhotoNote("New photo ready. Tap Save changes to keep it.", false);
+      readEdit();
+      render();
+    }, function (err) {
+      if (!edit || edit.id !== id) return;
+      var heic = /heic|heif/i.test((file && (file.type || file.name)) || "");
+      edit.photoBusy = false;
+      editPhotoNote(heic ? "This browser can’t open a HEIC photo. Share it as a JPEG." : (err && err.message === "large" ? "That photo is too large even after shrinking. Try a smaller one." : "That photo didn’t load. Try a JPEG or PNG."), true);
+      readEdit();
+      render();
+    });
+  }
+  function aiEditPhoto() {
+    if (!edit) return;
+    readEdit();
+    var title = edit.title.trim();
+    if (title.length < 2) { editPhotoNote("Give the recipe a title first.", true); render(); return; }
+    var id = edit.id;
+    edit.photoBusy = true;
+    editPhotoNote("", false);
+    render();
+    var done = function (note, bad) {
+      if (!edit || edit.id !== id) return;
+      edit.photoBusy = false;
+      editPhotoNote(note, bad);
+      readEdit();
+      render();
+    };
+    if (preview()) { edit.image = { source: "preview", url: plateSvg("rice"), credit: "", license: "", page: "" }; edit.imageChanged = true; done("New photo ready. Tap Save changes to keep it.", false); return; }
+    withTimeout(WdApi.request("recipes", "/api/recipe-photo", { method: "POST", body: { title: title, draw: true } }), 90000).then(function (res) {
+      var image = res.ok && res.json && safeImage(res.json.image);
+      if (!image) {
+        done(res.status === 404 || res.status === 503 ? "New photos need the recipe worker update." : ((res.json && res.json.error) || "Couldn’t make a photo. Try again."), true);
+        return;
+      }
+      shrinkDataUrl(image.url).then(function (url) {
+        if (!edit || edit.id !== id) return;
+        edit.image = { source: image.source || "workers-ai", url: url, credit: image.credit || "", license: image.license || "", page: image.page || "" };
+        edit.imageChanged = true;
+        done("New photo ready. Tap Save changes to keep it.", false);
+      });
+    }, function () { done("Couldn’t reach the photo maker. Check your connection.", true); });
   }
   function cancelEdit() {
     edit = null;
@@ -2235,6 +2347,7 @@
       if (!text) return;
       steps.push(row.image ? { text: text, image: row.image } : text);
     });
+    if (edit.photoBusy) { edit.message = "Wait for the photo to finish."; var busyNote = document.getElementById("e-status"); if (busyNote) busyNote.textContent = edit.message; return; }
     var problem = !title ? "Add a title." : (!ingredients.length && !steps.length) ? "Keep at least an ingredient or a step." : "";
     if (problem) {
       edit.message = problem;
@@ -2243,6 +2356,15 @@
       return;
     }
     var before = JSON.stringify([recipe.title, recipe.ingredients, recipe.steps]);
+    var minutes = parseInt(edit.minutes, 10);
+    var servings = parseInt(edit.servings, 10);
+    minutes = isFinite(minutes) && minutes > 0 ? Math.min(600, minutes) : null;
+    servings = isFinite(servings) && servings > 0 ? Math.min(24, servings) : null;
+    recipe.minutesEstimated = !!(minutes && edit.minutesWas && edit.minutes.trim() === edit.minutesOrig);
+    recipe.servingsEstimated = !!(servings && edit.servingsWas && edit.servings.trim() === edit.servingsOrig);
+    recipe.minutes = minutes;
+    recipe.servings = servings;
+    if (edit.imageChanged) recipe.image = edit.image;
     recipe.title = title;
     recipe.chapter = edit.chapter;
     recipe.ingredients = ingredients;
