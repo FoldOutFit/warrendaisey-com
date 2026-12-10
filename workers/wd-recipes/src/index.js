@@ -6,12 +6,14 @@ const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-
 const VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const hits = [];
+const photoHits = [];
 
-function limited() {
+function limited(list, max) {
+  const log = list || hits;
   const now = Date.now();
-  while (hits.length && now - hits[0] > 60 * 60 * 1000) hits.shift();
-  if (hits.length >= 12) return true;
-  hits.push(now);
+  while (log.length && now - log[0] > 60 * 60 * 1000) log.shift();
+  if (log.length >= (max || 12)) return true;
+  log.push(now);
   return false;
 }
 
@@ -181,18 +183,6 @@ async function writeBook(env, input) {
   return unpackBook(packed.index, packed.images);
 }
 
-function visionPrompt() {
-  return [
-    "Look at the image and return JSON only. No markdown.",
-    "If it is a written recipe, cookbook page, or recipe card, set kind to \"card\" and transcribe the title, ingredients with amounts, and steps. Do not invent amounts that are not written.",
-    "If it is a photo of a cooked dish and there is no written recipe, set kind to \"dish\" and infer one likely home recipe.",
-    "Return {kind, title, summary, notes, heat, chapter, ingredients, steps}.",
-    "ingredients is an array of {name, amount}. steps is an array of short imperative sentences.",
-    "heat is one of microwave, stovetop, oven.",
-    "chapter is one of breakfast, appetizers, soups, pasta, chicken, beef, seafood, vegetarian, sides, desserts, drinks, microwave."
-  ].join(" ");
-}
-
 /* Meta's vision model answers 403 until the account sends prompt "agree" once.
    The message tells Warren to allow the license. Accept it here and retry. */
 export function modelNeedsAgreement(value) {
@@ -238,63 +228,151 @@ async function attempt(run, model, payload) {
   }
 }
 
-function visionText(result) {
+/* Workers AI answers in a few shapes: {response:"text"}, {response:{...}} in JSON mode,
+   or an OpenAI-style {choices:[{message:{content}}]}. Always hand back one string. */
+export function aiText(result) {
   if (!result) return "";
   if (typeof result === "string") return result;
-  if (typeof result.response === "string") return result.response;
+  const response = result.response;
+  if (typeof response === "string" && response.trim()) return response;
+  if (response && typeof response === "object") return JSON.stringify(response);
+  const choice = Array.isArray(result.choices) ? result.choices[0] : null;
+  if (choice && choice.message && typeof choice.message.content === "string" && choice.message.content.trim()) return choice.message.content;
+  if (choice && typeof choice.text === "string") return choice.text;
   if (typeof result.description === "string") return result.description;
-  if (result.result && typeof result.result === "string") return result.result;
-  if (result.result && typeof result.result.response === "string") return result.result.response;
+  if (typeof result.result === "string") return result.result;
+  if (result.result && typeof result.result === "object") return aiText(result.result);
   return "";
 }
 
-async function readPhoto(env, dataUrl) {
-  const messages = [
-    { role: "system", content: visionPrompt() },
-    {
-      role: "user",
-      content: [
-        { type: "text", text: "Read this photo and return the JSON." },
-        { type: "image_url", image_url: { url: dataUrl } }
-      ]
-    }
-  ];
-  let last = "Workers AI could not read that photo.";
+const STRUCT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"];
+const CHAPTER_IDS = ["breakfast", "appetizers", "soups", "pasta", "chicken", "beef", "seafood", "vegetarian", "sides", "desserts", "drinks", "microwave"];
+
+const VISION_ASK = {
+  classify: "Is there a written or printed recipe (an ingredients list or cooking steps) in this image? Answer with one word: YES or NO.",
+  transcribe: "Transcribe the recipe written in this image as plain text. Give the title, then the ingredients with their amounts exactly as written, one per line, then the steps in order. Do not add anything that is not written.",
+  dish: "What dish is this? Give a short title for it, then list the main ingredients you can see or would expect in it, one per line."
+};
+
+/* The vision model answers in prose and ignores "JSON only", so it only reads
+   the picture. A text model turns that reading into the recipe fields. */
+async function visionAsk(env, dataUrl, text, maxTokens) {
+  const run = env.AI.run.bind(env.AI);
   try {
-    const result = await withAgreement(env.AI.run.bind(env.AI), VISION_MODEL, { messages, max_tokens: 1400 });
-    const parsed = photoRecipe(extractJson(visionText(result)));
-    if (parsed) return parsed;
-    last = "The photo model returned no usable recipe.";
+    const result = await withAgreement(run, VISION_MODEL, {
+      messages: [{ role: "user", content: [{ type: "text", text }, { type: "image_url", image_url: { url: dataUrl } }] }],
+      max_tokens: maxTokens
+    });
+    const out = aiText(result).trim();
+    if (out) return out;
   } catch (err) {
-    last = err.message || last;
     if (err.status === 503) throw err;
   }
   const bare = dataUrl.replace(/^data:image\/\w+;base64,/, "");
-  let bytes;
-  try {
-    const binary = atob(bare);
-    bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  } catch (err) {
-    throw new Error(last);
+  const binary = atob(bare);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const result = await withAgreement(run, VISION_MODEL, { prompt: text, image: Array.from(bytes), max_tokens: maxTokens });
+  return aiText(result).trim();
+}
+
+const RECIPE_SCHEMA = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    summary: { type: "string" },
+    notes: { type: "string" },
+    heat: { type: "string", enum: ["microwave", "stovetop", "oven"] },
+    chapter: { type: "string", enum: CHAPTER_IDS },
+    ingredients: {
+      type: "array",
+      items: { type: "object", properties: { name: { type: "string" }, amount: { type: "string" } }, required: ["name", "amount"] }
+    },
+    steps: { type: "array", items: { type: "string" } }
+  },
+  required: ["title", "ingredients", "steps"]
+};
+
+function structurePrompt(kind) {
+  const shape = "Return one JSON object: {title, summary, notes, heat, chapter, ingredients:[{name, amount}], steps:[...]}. " +
+    "heat is microwave, stovetop or oven. chapter is one of " + CHAPTER_IDS.join(", ") + ". steps are short sentences in order, without numbers.";
+  if (kind === "card") {
+    return "You copy a written recipe into JSON. Keep the title, the ingredients and amounts, and the steps exactly as written. " +
+      "Never invent an ingredient, amount, step, serving size or time. Use an empty amount when an ingredient line has no leading quantity and keep the whole line as its name. " +
+      "Leave summary and notes as empty strings unless the text itself contains a note. " + shape;
   }
-  try {
-    const result = await withAgreement(env.AI.run.bind(env.AI), VISION_MODEL, {
-      prompt: visionPrompt(),
-      image: Array.from(bytes),
-      max_tokens: 1400
-    });
-    const parsed = photoRecipe(extractJson(visionText(result)));
-    if (parsed) return parsed;
-  } catch (err) {
-    last = err.message || last;
+  return "The text names a dish and its likely ingredients. Write one simple home recipe for it as JSON, using a sensible amount for every ingredient. " + shape;
+}
+
+export function parseRecipeText(text) {
+  const lines = String(text || "").split(/\r?\n/).map((line) => line.replace(/[*_#`]/g, "").trim()).filter(Boolean);
+  let title = "";
+  let mode = "";
+  const ingredients = [];
+  const steps = [];
+  for (const line of lines) {
+    const head = line.replace(/:$/, "");
+    if (/^(?:recipe\s+)?title\s*:/i.test(line)) { title = line.replace(/^[^:]*:/, "").trim(); continue; }
+    if (/^ingredients?$/i.test(head)) { mode = "ing"; continue; }
+    if (/^(?:method|steps?|directions?|instructions?)$/i.test(head)) { mode = "step"; continue; }
+    if (/^(?:summary|notes?|serves|servings|prep|cook)\b/i.test(line) && !mode) continue;
+    if (!title && !mode) { title = line.replace(/^recipe\s+(?:for\s+)?/i, "").replace(/^["“]|["”]$/g, ""); continue; }
+    const cleaned = line.replace(/^[-•]\s*/, "").replace(/^\d+[.)]\s*/, "");
+    if (!cleaned) continue;
+    if (mode === "step") steps.push(cleaned);
+    else if (mode === "ing") {
+      const match = cleaned.match(/^([\d./½¼¾\s-]+(?:cups?|tbsp|tablespoons?|tsp|teaspoons?|g|kg|ml|l|oz|lb|pounds?|cloves?|pinch(?:es)?)?\b)\s+(?:of\s+)?(.+)$/i);
+      ingredients.push(match ? { amount: match[1].trim(), name: match[2].trim() } : { amount: "", name: cleaned });
+    }
   }
-  const missing = /not found|no such model|invalid model|unknown model/i.test(last);
-  const error = new Error(missing
-    ? "Photo reading needs the vision model on wd-recipes. Deploy the worker update, then try again."
-    : last);
-  error.status = missing ? 503 : 502;
-  throw error;
+  return { title, ingredients, steps };
+}
+
+async function structureRecipe(env, kind, text) {
+  let last = "The photo model returned no usable recipe.";
+  for (const model of STRUCT_MODELS) {
+    try {
+      const result = await env.AI.run(model, {
+        messages: [
+          { role: "system", content: structurePrompt(kind) },
+          { role: "user", content: text.slice(0, 6000) }
+        ],
+        max_tokens: 1600,
+        temperature: 0.2,
+        response_format: { type: "json_schema", json_schema: RECIPE_SCHEMA }
+      });
+      const parsed = photoRecipe({ ...extractJson(aiText(result)), kind });
+      if (parsed) return parsed;
+    } catch (err) {
+      last = err.message || last;
+    }
+  }
+  const plain = parseRecipeText(text);
+  const parsed = photoRecipe({ ...plain, kind });
+  if (parsed) return parsed;
+  throw new Error(last);
+}
+
+async function readPhoto(env, dataUrl) {
+  let writtenAnswer = "";
+  try {
+    writtenAnswer = await visionAsk(env, dataUrl, VISION_ASK.classify, 6);
+  } catch (err) {
+    if (err.status === 503) throw err;
+    throw new Error("The photo reader didn’t answer. " + (err.message || ""));
+  }
+  let kind = /\byes\b/i.test(writtenAnswer) || !/\bno\b/i.test(writtenAnswer) ? "card" : "dish";
+  let text = await visionAsk(env, dataUrl, kind === "card" ? VISION_ASK.transcribe : VISION_ASK.dish, 1400);
+  if (kind === "card" && text.length < 40) {
+    kind = "dish";
+    text = await visionAsk(env, dataUrl, VISION_ASK.dish, 800);
+  }
+  if (text.length < 8) {
+    const error = new Error("The photo reader couldn’t make out anything in that photo.");
+    error.status = 502;
+    throw error;
+  }
+  return structureRecipe(env, kind, text);
 }
 
 async function withImage(env, recipe) {
@@ -349,7 +427,7 @@ export default {
       if (!/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\s]+$/i.test(image) || image.length > 400000) {
         return json({ error: "Send a JPEG photo." }, 400, origin);
       }
-      if (limited()) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
+      if (limited(photoHits, 40)) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
       try {
         const read = await readPhoto(env, image);
         return json(read, 200, origin);
