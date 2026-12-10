@@ -1,48 +1,33 @@
 {
-  "updated_at": "2026-12-05T22:00:00Z",
+  "updated_at": "2026-12-10T18:00:00Z",
   "source": "seed",
   "categories": {
     "new": [
       {
-        "id": "qwen4-35b-2026-12-04",
-        "title": "Qwen4 35B A3B",
-        "summary": "Alibaba released Qwen4 35B A3B on Dec. 4, 2026, an open-weights small model. Artificial Analysis lists it at Intelligence Index 25.",
-        "source": "The Boston Report, citing Artificial Analysis",
-        "url": "https://thebostonreport.com/ai-news/models/",
-        "date": "2026-12-04",
-        "why": "A new open-weights model this week."
+        "id": "nano-banana-3-search-2026-12-08",
+        "domain": "Image",
+        "title": "Nano Banana 3 in Google Search",
+        "summary": "Google’s Dec. 8, 2026 post says you can create and edit images in Search with Nano Banana 3, which Google calls its best image model yet.",
+        "source": "Google",
+        "url": "https://blog.google/products-and-platforms/products/search/nano-banana-3-search/",
+        "date": "2026-12-08",
+        "why": "The image model shows up inside Search, not only in a separate studio."
       },
       {
-        "id": "minimax-m4-2026-12-03",
-        "title": "MiniMax-M4",
-        "summary": "MiniMax released MiniMax-M4 on Dec. 3, 2026. Artificial Analysis scores it 47, at about $1.74 per benchmark task.",
-        "source": "The Boston Report, citing Artificial Analysis",
-        "url": "https://thebostonreport.com/ai-news/models/",
-        "date": "2026-12-03",
-        "why": "A newly released model, not a minor patch."
-      },
-      {
-        "id": "glm-5-4-2026-12-02",
-        "title": "GLM-5.4",
-        "summary": "Z AI released GLM-5.4 on Dec. 2, 2026. The Boston Report lists it at Intelligence Index 42 and $1.40 / $4.40 per million tokens.",
-        "source": "The Boston Report, citing Artificial Analysis",
-        "url": "https://thebostonreport.com/ai-news/models/",
-        "date": "2026-12-02",
-        "why": "New model release this week."
-      },
-      {
-        "id": "amazon-ergo-2026-12-01",
-        "title": "Amazon Ergo",
-        "summary": "Amazon released Ergo on Dec. 1, 2026 as open weights. Artificial Analysis scores it 38 and about 301 tokens per second.",
-        "source": "The Boston Report, citing Artificial Analysis",
-        "url": "https://thebostonreport.com/ai-news/models/",
-        "date": "2026-12-01",
-        "why": "A new open-weights model from Amazon this week."
+        "id": "datasette-local-llm-2026-12-09",
+        "domain": "Coding",
+        "title": "Local models inside Datasette",
+        "summary": "Simon Willison’s Dec. 9, 2026 note is about running a local model such as Qwen inside Datasette, so the model analyzes data and helps build an app on the machine.",
+        "source": "Simon Willison",
+        "url": "https://simonwillison.net/2026/Dec/9/running-local-llms/",
+        "date": "2026-12-09",
+        "why": "The model sits in the data app, instead of a chat tab in the cloud."
       }
     ],
     "major": [
       {
         "id": "claude-fable-5-2",
+        "domain": "Models",
         "title": "Claude Fable 5.2 and Mythos 5.2",
         "summary": "On Nov. 9, 2026 Anthropic shipped Fable 5.2 and Mythos 5.2. They run up to 30% faster than 5.1, list at $8 / $40 per million tokens, and Fable 5.2 leads the Artificial Analysis Intelligence Index at 65 as of Dec. 5. Anthropic still points most daily work at Opus 5.5, with Fable for the hardest technical jobs.",
         "source": "Anthropic",
@@ -52,6 +37,7 @@
       },
       {
         "id": "gpt-6-2-astra-sol",
+        "domain": "Models",
         "title": "GPT-6.2 Astra and Sol",
         "summary": "OpenAI introduced GPT-6.2 Astra and Sol on Nov. 17, 2026. Astra is $8 / $40 per million tokens, a 20% cut from GPT-6 Astra, and scores 62 on the Intelligence Index. Sol is the cheaper 6.2 model and became ChatGPT’s default chat model on Nov. 24.",
         "source": "OpenAI",
@@ -61,6 +47,7 @@
       },
       {
         "id": "gemini-4-neon",
+        "domain": "Models",
         "title": "Gemini 4 Neon, Carbon, and Hydrogen",
         "summary": "Google’s November 2026 recap, published Dec. 3, covers Gemini 4 Neon (now the Gemini app default, $3 / $15 per million tokens, 1 million-token context, index 62), Gemini 4 Carbon for the longest projects, and Gemini 4 Hydrogen in Search. The same post opens Genie 4 and Gemini Omni 1.2 Flash for longer video.",
         "source": "Google",
@@ -72,82 +59,248 @@
     "leaders": [
       {
         "id": "leader-claude",
+        "domain": "Leader",
         "title": "Claude",
-        "summary": "Fable 5.2 is first on the Artificial Analysis Intelligence Index at 65 as of Dec. 5, 2026. Opus 5.5 is still the model Anthropic recommends for everyday coding and knowledge work, with Sonnet 5.5 and Haiku 5.5 below it.",
+        "summary": "Fable 5.2 is first on the Artificial Analysis Intelligence Index at 65 as of Dec. 5, 2026. Opus 5.5 is still the model Anthropic recommends for everyday coding and knowledge work, with Sonnet 5.5 and Haiku 5.5 below it. On the plans page, Dec. 10, Pro is $20 a month, or $17 a month when you pay $200 for the year. Max is $100 a month. Ultra is $200 a month.",
         "source": "Anthropic",
         "url": "https://www.anthropic.com/claude/fable",
-        "date": "2026-12-05",
-        "why": "Current Anthropic lineup."
+        "date": "2026-12-10",
+        "why": "Standing Anthropic lineup. Change this card for a new flagship, not a small feature."
       },
       {
         "id": "leader-chatgpt",
+        "domain": "Leader",
         "title": "ChatGPT",
-        "summary": "GPT-6.2 Sol is the default chat model. GPT-6.2 Astra is the stronger work model, scored 62, at $8 / $40 per million tokens.",
+        "summary": "GPT-6.2 Sol is the default chat model. GPT-6.2 Astra is the stronger work model, scored 62, at $8 / $40 per million tokens. The Codex page, read Dec. 10, says Codex is included in ChatGPT Plus at $20 a month and Pro at $100 a month.",
         "source": "OpenAI",
         "url": "https://openai.com/index/introducing-gpt-6-2-astra-sol",
-        "date": "2026-12-05",
-        "why": "Current ChatGPT lineup."
+        "date": "2026-12-10",
+        "why": "Standing ChatGPT lineup."
       },
       {
         "id": "leader-gemini",
+        "domain": "Leader",
         "title": "Gemini",
-        "summary": "Gemini 4 Neon is the app default and scores 62. Carbon is the long-horizon model. Hydrogen is the fast model in Search. All three were part of the Gemini 4 wave in November 2026.",
+        "summary": "Gemini 4 Neon is the app default and scores 62. Carbon is the long-horizon model. Hydrogen is the fast model in Search. All three were part of the Gemini 4 wave in November 2026. US plan prices on Dec. 10: Plus $4.99 a month, Pro $19.99 a month, Ultra from $99.99 a month.",
         "source": "Google",
         "url": "https://blog.google/innovation-and-ai/technology/ai/google-ai-updates-november-2026/",
-        "date": "2026-12-05",
-        "why": "Current Gemini lineup."
+        "date": "2026-12-10",
+        "why": "Standing Gemini lineup."
       },
       {
         "id": "leader-grok",
+        "domain": "Leader",
         "title": "Grok",
-        "summary": "Grok 4.7, out since Sept. 21, 2026, is still xAI’s model for coding and knowledge work. List price is $2 / $6 per million tokens under 200k, with a 500k context window. It is not in the top three of the Dec. 5 Intelligence Index.",
+        "summary": "Grok 4.7, out since September 2026, is still the model page’s current model for coding and knowledge work. That page lists a 500k context window and API input from $2 per million tokens, and says it is twice as fast at half the price of comparable models.",
         "source": "xAI",
         "url": "https://grok.com/model",
-        "date": "2026-12-05",
-        "why": "Current Grok model."
+        "date": "2026-12-10",
+        "why": "Standing Grok model. No newer flagship was on the model page."
       },
       {
         "id": "leader-perplexity",
+        "domain": "Leader",
         "title": "Perplexity",
-        "summary": "Perplexity’s answer product now has Multiagent: one lead agent can split a job across up to 16 agents on different frontier models. That shipped Nov. 24, 2026 for Max subscribers, including the phone apps.",
+        "summary": "Perplexity is the cited-answer product. The docs also cover Perplexity Computer. On Dec. 10 the consumer pricing page answered with a bot check, so this card does not quote a consumer price.",
         "source": "Perplexity",
-        "url": "https://www.perplexity.ai/changelog/multiagent-teammates-on-mobile-and-chrome-extension",
-        "date": "2026-12-05",
-        "why": "Current Perplexity product, not a single in-house model."
+        "url": "https://docs.perplexity.ai/docs/getting-started/overview",
+        "date": "2026-12-10",
+        "why": "Standing product. A consumer price is omitted until the pricing page can be read."
       }
     ],
     "tools": [
       {
+        "id": "remotion",
+        "domain": "Video",
+        "title": "Remotion",
+        "summary": "You write a video in React, then render it in bulk or hand the project to a coding agent. The picture is a component, with props, not a one-shot clip.",
+        "source": "Remotion",
+        "url": "https://www.remotion.dev/",
+        "date": "",
+        "why": "Programmatic motion graphics. Individuals and companies of up to three people use it free. Larger companies pay a license.",
+        "price": "Free up to 3 people. Creators $25 a seat a month. Automators $0.01 a render, $100 a month minimum."
+      },
+      {
+        "id": "opus-clip",
+        "domain": "Social",
+        "title": "Opus Clip",
+        "summary": "It takes a long video and cuts short clips with captions, reframing, and posting to Shorts, TikTok, Reels, or a download.",
+        "source": "Opus Clip",
+        "url": "https://www.opus.pro/pricing",
+        "date": "",
+        "why": "Built to publish clips from footage you already have, not to direct a film or generate one from a sentence.",
+        "price": "Starter $15 a month. Pro $29 a month, or $14.50 a month billed annually."
+      },
+      {
         "id": "wemotion",
+        "domain": "Video",
         "title": "WeMotion",
-        "summary": "A free Mac app that turns a sentence into a motion film, then lets you pause, point at a frame, and ask for a change. It runs on Claude. Apple silicon, macOS 13 or later.",
+        "summary": "A free Mac app. You describe a film, then pause and point at a frame to change it. It needs an Anthropic API key, or Claude Pro or Max through Claude Code.",
         "source": "WeMotion",
         "url": "https://wemotion.ai/",
-        "date": "2026-11-15",
-        "why": "Directs a film on a timeline instead of chatting."
+        "date": "",
+        "why": "You direct on the timeline by pointing, instead of rewriting a prompt.",
+        "price": "The app is free. No WeMotion subscription. Apple silicon, macOS 13 or later."
       },
       {
-        "id": "genie-4",
-        "title": "Project Genie / Genie 4",
-        "summary": "Google’s Genie 4 generates a world you can steer in real time: change the weather, add characters, and hear adaptive audio. Ultra subscribers get it in Project Genie; the API can generate continuous 720p at 24 frames per second.",
+        "id": "descript",
+        "domain": "Video",
+        "title": "Descript",
+        "summary": "You edit the video by editing the transcript: cut filler, clone a voice, and use Underlord as a co-editor. It also makes clips.",
+        "source": "Descript",
+        "url": "https://www.descript.com/pricing",
+        "date": "",
+        "why": "The timeline follows the words. Deleting a sentence deletes that piece of the video.",
+        "price": "Hobbyist is listed at $16 and $24 per person a month. Creator is $24 and $35. Those are the monthly and annual figures on the page."
+      },
+      {
+        "id": "runway",
+        "domain": "Video",
+        "title": "Runway",
+        "summary": "Generates and edits video, and the Standard plan also includes an agent that collaborates on the creative work plus App Studio for small creative apps.",
+        "source": "Runway",
+        "url": "https://runway.com/pricing",
+        "date": "",
+        "why": "A generation studio with an agent in the same plan, not a clipper and not a React renderer.",
+        "price": "Free is $0, with 125 one-time credits. Standard is $15 a month, or $12 a month billed annually."
+      },
+      {
+        "id": "pillowfort",
+        "domain": "Games",
+        "title": "Pillowfort",
+        "summary": "Google Labs’ experimental canvas for making playable 2D and 3D games. You start from an idea, a sketch, or a remix, then mark the live game to ask for a change, and you can export the project.",
         "source": "Google",
-        "url": "https://blog.google/innovation-and-ai/technology/ai/google-ai-updates-november-2026/",
-        "date": "2026-11-30",
-        "why": "Builds a playable world, not a chat reply."
+        "url": "https://blog.google/innovation-and-ai/models-and-research/google-labs/try-pillowfort/",
+        "date": "2026-12-03",
+        "why": "It builds a game you can play and point at, not a chat answer about a game.",
+        "price": "The announcement does not list a separate price."
       },
       {
-        "id": "perplexity-computer",
-        "title": "Perplexity Computer",
-        "summary": "Multiagent runs a team of frontier models on one task, and the Chrome extension lets Computer act in the browser you’re already signed into. Teammates can be called from iPhone, Android, and CarPlay.",
-        "source": "Perplexity",
-        "url": "https://www.perplexity.ai/changelog/multiagent-teammates-on-mobile-and-chrome-extension",
-        "date": "2026-11-24",
-        "why": "A team of models plus your own browser, not another chatbot tab."
+        "id": "spline",
+        "domain": "3D",
+        "title": "Spline",
+        "summary": "A browser tool for 3D and 2D files you can export to the web, Apple, and Android. Paid plans add MCP calls so an agent can work on the file.",
+        "source": "Spline",
+        "url": "https://spline.design/pricing",
+        "date": "",
+        "why": "The result is an editable 3D scene, not a frozen mesh from a prompt.",
+        "price": "Free to start. Hobby is $144 a year per seat after a new-subscriber first year at $72. Pro is $300 a year per seat, first year $150."
+      },
+      {
+        "id": "krea",
+        "domain": "Image",
+        "title": "Krea",
+        "summary": "One app for image, video, 3D, and voice, including a realtime mode that renders as you draw and an agent that builds from a description.",
+        "source": "Krea",
+        "url": "https://www.krea.ai/pricing",
+        "date": "",
+        "why": "Realtime drawing is the odd part: the picture updates while the pen is still moving.",
+        "price": "Free is $0. Basic is $9 a month, or $5 a month billed yearly."
+      },
+      {
+        "id": "suno",
+        "domain": "Music",
+        "title": "Suno",
+        "summary": "Turns an idea into a song, with downloads and commercial rights on paid plans. Premier adds Suno Studio, with MIDI, effects, and automation.",
+        "source": "Suno",
+        "url": "https://suno.com/pricing",
+        "date": "",
+        "why": "It writes a full song, including a studio for the paid tier, rather than a spoken voice.",
+        "price": "Free is $0. Pro is $10 a month, or $8 a month billed annually. Premier is $30 a month, or $24 a month billed annually."
+      },
+      {
+        "id": "elevenlabs",
+        "domain": "Voice",
+        "title": "ElevenLabs",
+        "summary": "Text to speech, speech to text, sound effects, voice design, and music, with cloning on paid plans.",
+        "source": "ElevenLabs",
+        "url": "https://elevenlabs.io/pricing",
+        "date": "",
+        "why": "A voice studio: design a voice, clone one, and also make music. Not a phone agent by itself.",
+        "price": "Free is $0. Starter is $6 a month. Creator is $22 a month. Pro is $99 a month. A first-month discount was on the page through Dec. 15, 2026."
+      },
+      {
+        "id": "cartesia",
+        "domain": "Voice",
+        "title": "Cartesia",
+        "summary": "Text to speech, speech to text, and voice agents, sold as credits plus a small monthly plan. Pro adds a commercial license and instant voice cloning.",
+        "source": "Cartesia",
+        "url": "https://cartesia.ai/pricing",
+        "date": "",
+        "why": "Priced for shipping a voice agent, not for a creator studio.",
+        "price": "Free is $0. Pro is $5 a month. Startup is $49 a month. Scale is $299 a month."
+      },
+      {
+        "id": "granola",
+        "domain": "Productivity",
+        "title": "Granola",
+        "summary": "An AI notepad for back-to-back meetings. It writes notes, chats across them, and can hand that context to other tools through MCP. Voice typing works in other apps.",
+        "source": "Granola",
+        "url": "https://www.granola.ai/pricing",
+        "date": "",
+        "why": "Notes for the meetings you are already in, then the notes become context for your other agents.",
+        "price": "Basic is $0. Business is $14 per user a month. Enterprise starts at $35 per user a month."
+      },
+      {
+        "id": "gemini-notebook",
+        "domain": "Research",
+        "title": "Gemini Notebook",
+        "summary": "A research notebook grounded in sources you give it. It can read them back as an Audio Overview. The page says organization data is not used to train Gemini.",
+        "source": "Google",
+        "url": "https://notebook.google/",
+        "date": "",
+        "why": "Answers stay tied to your sources. This is the product that had been called NotebookLM.",
+        "price": "No dollar figure was on the product page."
+      },
+      {
+        "id": "consensus",
+        "domain": "Research",
+        "title": "Consensus",
+        "summary": "Searches a catalog the page puts at 400 million peer-reviewed papers. Agents read the papers, pull out the data, and cite each claim.",
+        "source": "Consensus",
+        "url": "https://consensus.app/pricing/",
+        "date": "",
+        "why": "It reads the papers and cites them. It is not a general web answer.",
+        "price": "No dollar figure was in the pricing page text."
+      },
+      {
+        "id": "cursor",
+        "domain": "Coding",
+        "title": "Cursor",
+        "summary": "A coding agent in the editor: it writes in the project, can run in the terminal, and reviews pull requests. The homepage also points at cloud agents.",
+        "source": "Cursor",
+        "url": "https://cursor.com/",
+        "date": "",
+        "why": "The agent works inside the codebase and the editor, not in a blank chat.",
+        "price": "cursor.com/pricing currently redirects to grok.com/pricing, so a separate Cursor price is not listed."
+      },
+      {
+        "id": "devin",
+        "domain": "Agents",
+        "title": "Devin",
+        "summary": "A coding agent with a desktop and cloud sessions, including Devin Bots. The pricing page says you can use your ChatGPT plan.",
+        "source": "Devin",
+        "url": "https://devin.ai/pricing",
+        "date": "",
+        "why": "It runs sessions and bots on the work, including more than one at a time on paid plans, instead of only sitting in your terminal.",
+        "price": "Free is $0 a month. Pro is $20 a month. Max is $200 a month. Teams is $80 a month."
+      },
+      {
+        "id": "manus",
+        "domain": "Agents",
+        "title": "Manus",
+        "summary": "An agent for a whole task: research, a website, slides, or a short video. Manus 2.0 is the version on the pricing page. Pro adds wide research across many sources.",
+        "source": "Manus",
+        "url": "https://manus.im/pricing",
+        "date": "",
+        "why": "One assignment can come back as a site, a deck, or research, not as a chat reply.",
+        "price": "Free includes 300 credits a day. Pro lists 4,000 credits a month and Max lists 40,000. The dollar amounts are drawn one digit at a time, so they are not copied here."
       }
     ],
     "research": [
       {
         "id": "openai-anthropic-crypto-2026-12-05",
+        "domain": "Research",
         "title": "OpenAI and Anthropic on cryptography",
         "summary": "On Dec. 5, 2026 OpenAI and Anthropic published a joint statement on recent advances in cryptography.",
         "source": "OpenAI",
@@ -157,6 +310,7 @@
       },
       {
         "id": "gpt-6-protein-2026-11-24",
+        "domain": "Research",
         "title": "GPT-6 and protein design",
         "summary": "OpenAI reported on Nov. 24, 2026 that GPT-6 models show intrinsic protein-design capabilities.",
         "source": "OpenAI",

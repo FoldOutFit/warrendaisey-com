@@ -78,7 +78,7 @@ npx wrangler secret put ASSISTANT_KEY_SHA256
 
 ## wd-ai-news
 
-A cron at 12:15 UTC pulls public RSS feeds, asks Workers AI (`@cf/meta/llama-3.2-3b-instruct`) to file only new launches, massive updates, standout tools, and research, and stores the result in KV. Minor product news is dropped. The “Top AIs” list is the starter list until you edit it; the cron does not replace those entries. The page also has Update now, which no-ops if a refresh already ran in the last 6 hours.
+A cron at 12:15 UTC pulls public RSS feeds, asks Workers AI (`@cf/meta/llama-3.2-3b-instruct`) to file only new launches, massive updates, standout tools, and research, and stores the result in KV. The filing prompt asks for tools that do something a normal chatbot does not, across coding, image, voice, music, 3D, games, agents, productivity, and research, not only video. It must not invent a price. Minor product news is dropped. The “Top AIs” list on the page is the curated list in `ai/seed.json`; the cron does not replace those entries, and the page keeps that curated list even when KV has an older copy. The page also has Update now, which says so if a refresh already ran in the last 6 hours.
 
 The NEWS KV namespace is already set in `wrangler.jsonc` (`7062ecd66d4444b08348a6af7dc75ea4`). Leave that id in place when you redeploy.
 
@@ -88,7 +88,7 @@ npx wrangler secret put ASSISTANT_KEY_SHA256
 npx wrangler deploy
 ```
 
-Until that deploy exists, [/ai/](https://warrendaisey.com/ai/) still opens and shows `ai/seed.json`, a starter list dated Dec. 5, 2026.
+The Dec 10, 2026 prompt and the catalog bundled into `/api/chat` go live only after the deploy below. Until then, [/ai/](https://warrendaisey.com/ai/) still shows the curated list in `ai/seed.json` and `ai/catalog.json` from GitHub Pages. Do not run `wrangler secret put` for this change. `ASSISTANT_KEY_SHA256` is already set.
 
 If the free plan rejects the cron on deploy, delete the `triggers` block, deploy again, and use Update now on the page. That button calls the same refresh.
 

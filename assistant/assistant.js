@@ -870,6 +870,7 @@
 
   function collect(kind) {
     var out = [];
+    if (!briefing) return out;
     briefing.tasks.forEach(function (item) {
       if (classify("task", item.id) === kind) out.push({ type: "task", item: item });
     });

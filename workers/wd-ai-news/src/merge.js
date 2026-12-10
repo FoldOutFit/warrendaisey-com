@@ -14,7 +14,9 @@ function cleanItem(item) {
     source: String(item.source || "").slice(0, 80),
     url: item.url,
     date: String(item.date || "").slice(0, 40),
-    why: String(item.why || "").slice(0, 200)
+    why: String(item.why || "").slice(0, 240),
+    domain: String(item.domain || "").slice(0, 40),
+    price: String(item.price || "").slice(0, 240)
   };
 }
 

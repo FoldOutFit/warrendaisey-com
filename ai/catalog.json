@@ -1,68 +1,268 @@
 {
-  "as_of": "2026-12-06",
+  "as_of": "2026-12-10",
   "categories": [
-    { "id": "image", "title": "Image and photo", "blurb": "Tools people open when the job is a picture." },
-    { "id": "coding", "title": "Coding", "blurb": "Models and apps aimed at writing and fixing software." },
-    { "id": "computer", "title": "Computer use", "blurb": "Agents that work on a computer or in the browser, the way a person would click through a task." },
-    { "id": "video", "title": "Video and animation", "blurb": "Longer motion, not a single still. WeMotion is the one built for directing a film." },
-    { "id": "research", "title": "Research", "blurb": "Cited answers and long digging." },
-    { "id": "social", "title": "Social media", "blurb": "Turning a longer video into posts people can publish." },
+    { "id": "image", "title": "Image", "blurb": "Pictures, including models that render text cleanly or update while you draw." },
+    { "id": "coding", "title": "Coding", "blurb": "Agents that work in a repo, an editor, or a cloud session." },
+    { "id": "computer", "title": "Computer use", "blurb": "Agents that carry a task on a computer, not only in a chat box." },
+    { "id": "video", "title": "Video", "blurb": "Motion, from React code to a finished clip. Remotion writes the video. Opus Clip cuts one you already have." },
+    { "id": "voice", "title": "Voice", "blurb": "Spoken audio, cloning, and voice agents." },
+    { "id": "music", "title": "Music", "blurb": "Songs and scores, not a voiceover." },
+    { "id": "3d", "title": "3D", "blurb": "Scenes you can keep editing, not a one-time mesh." },
+    { "id": "games", "title": "Games", "blurb": "Playable games, not a description of a game." },
+    { "id": "research", "title": "Research", "blurb": "Answers tied to papers or to sources you supply." },
+    { "id": "social", "title": "Social media", "blurb": "Turning a longer video into posts you can publish." },
+    { "id": "productivity", "title": "Productivity", "blurb": "Meetings, notes, and a finished artifact from one assignment." },
     { "id": "chat", "title": "Everyday chat", "blurb": "The general assistant most people keep open." }
   ],
   "tools": [
     {
-      "name": "Claude",
-      "features": ["chat", "coding", "research", "computer"],
-      "summary": "Anthropic’s assistant. Pro adds Claude Code and Claude in Chrome. Fable is the flagship technical model; Opus is the everyday one they still point people to.",
-      "price": "Free is $0. Pro is $20 a month, or $17 a month when you pay $200 for the year. Max is $100 a month. Ultra is $200 a month.",
-      "price_note": "US list prices from claude.com/pricing, before tax. As of Dec 6, 2026.",
-      "source": "https://claude.com/pricing",
-      "url": "https://claude.com/pricing"
-    },
-    {
-      "name": "ChatGPT",
-      "features": ["chat", "coding", "image"],
-      "summary": "OpenAI’s app. The pricing page lists a free plan plus Go, Plus, and Pro. Plus adds GPT-6.2, more image creation, and Codex. Pro adds a choice of three usage tiers and faster image creation. The page text did not include dollar amounts.",
-      "price": "",
-      "price_note": "No dollar figure was printed in the pricing page text read on Dec 6, 2026, so none is shown.",
-      "source": "https://chatgpt.com/pricing",
-      "url": "https://chatgpt.com/pricing"
-    },
-    {
-      "name": "Gemini",
-      "features": ["chat", "research"],
-      "summary": "Google’s assistant. Paid Google AI plans add higher Gemini limits. Pro and Ultra list access to Gemini 4 Neon, Carbon, and Hydrogen.",
-      "price": "Google AI Plus is $4.99 a month. Pro is $19.99 a month. Ultra is $99.99 a month (5x) or $199.99 a month (20x).",
-      "price_note": "From Google’s AI plans page, before tax. As of Dec 6, 2026.",
-      "source": "https://one.google.com/about/google-ai-plans/",
-      "url": "https://one.google.com/about/google-ai-plans/"
-    },
-    {
-      "name": "Perplexity",
-      "features": ["research", "computer", "chat"],
-      "summary": "Cited answers, plus Perplexity Computer on the paid plan. The Pro page describes expanded Computer access: agents that can carry a task, including in the browser.",
-      "price": "Pro is $17 a month when billed annually. Max is $167 a month when billed annually.",
-      "price_note": "Those are the annual prices on perplexity.ai/pro as read Dec 6, 2026. A separate monthly price was not on that page, so it is not shown.",
-      "source": "https://www.perplexity.ai/pro",
-      "url": "https://www.perplexity.ai/pro"
-    },
-    {
-      "name": "WeMotion",
-      "features": ["video"],
-      "summary": "A Mac app for motion films. You describe the film, then pause and point at a frame to change it. It exports up to 4K at 60 fps on the Mac. It is especially good when the piece is long enough to direct, not just a one-off clip.",
-      "price": "The app is free. There is no WeMotion subscription. You bring an Anthropic API key, or a Claude Pro or Max plan through Claude Code. The free Claude plan is not supported.",
-      "price_note": "From wemotion.ai, as of Dec 6, 2026. Claude’s own plan prices are listed under Claude.",
-      "source": "https://wemotion.ai/",
-      "url": "https://wemotion.ai/"
+      "name": "Remotion",
+      "features": ["video", "coding"],
+      "summary": "Make videos and motion graphics in React, then render them in bulk or with an agent.",
+      "different": "The video is code. You change a prop and render again, instead of prompting a clip generator.",
+      "price": "Free for individuals and companies of up to 3 people. Creators is $25 a month per seat. Automators is $0.01 per render with a $100 a month minimum.",
+      "price_note": "From remotion.dev/pricing, read Dec 10, 2026. Rendering on your own cloud is a separate bill.",
+      "source": "https://www.remotion.dev/pricing",
+      "url": "https://www.remotion.dev/"
     },
     {
       "name": "Opus Clip",
       "features": ["social", "video"],
-      "summary": "Turns a longer video into short clips with captions, reframing, and posting to social accounts. This is the one aimed at publishing, rather than at directing a film.",
-      "price": "Free is $0. Starter is $15 a month. Pro is $29 a month. Business is custom.",
-      "price_note": "From opus.pro/pricing, as of Dec 6, 2026.",
+      "summary": "Turns a longer video into short clips with captions, reframing, and posting to YouTube Shorts, TikTok, Instagram Reels, or a download.",
+      "different": "This is the publishing tool. It starts from footage you already have.",
+      "price": "Starter is $15 a month. Pro is $29 a month, or $14.50 a month when billed annually ($174 a year).",
+      "price_note": "From opus.pro/pricing, read Dec 10, 2026. Starter is monthly only. Both plans offer a free trial and say no card is required to start it. A permanent $0 plan was not listed.",
       "source": "https://www.opus.pro/pricing",
       "url": "https://www.opus.pro/pricing"
+    },
+    {
+      "name": "WeMotion",
+      "features": ["video"],
+      "summary": "A Mac app that makes a first cut from a sentence, then lets you point at a frame to change it.",
+      "different": "You direct by pointing at the frame. It is not a timeline of generated clips.",
+      "price": "The app is free. There is no WeMotion subscription. You bring an Anthropic API key, or Claude Pro or Max through Claude Code.",
+      "price_note": "From wemotion.ai, read Dec 10, 2026. Apple silicon, macOS 13 or later. The free Claude plan is not supported.",
+      "source": "https://wemotion.ai/",
+      "url": "https://wemotion.ai/"
+    },
+    {
+      "name": "Descript",
+      "features": ["video", "productivity"],
+      "summary": "Edit video and audio by editing the transcript, with filler-word removal, voice clone, and the Underlord co-editor.",
+      "different": "Deleting a sentence in the transcript deletes that part of the video.",
+      "price": "Hobbyist is listed at $16 and $24 per person a month. Creator is listed at $24 and $35 per person a month.",
+      "price_note": "From descript.com/pricing, read Dec 10, 2026. The page title says free to start. The two numbers are the monthly and annual choices. The page did not label which number was which in the text that was read.",
+      "source": "https://www.descript.com/pricing",
+      "url": "https://www.descript.com/pricing"
+    },
+    {
+      "name": "Runway",
+      "features": ["video", "image"],
+      "summary": "Generates and edits video and images. Standard adds an agentic collaborator and App Studio.",
+      "different": "A generation studio. It does not start from a React project, and it is not a clip cutter.",
+      "price": "Free is $0, with 125 one-time credits. Standard is $15 a month, or $12 a month billed annually.",
+      "price_note": "From runway.com/pricing, read Dec 10, 2026. Higher tiers are on the same page.",
+      "source": "https://runway.com/pricing",
+      "url": "https://runway.com/pricing"
+    },
+    {
+      "name": "Pillowfort",
+      "features": ["games"],
+      "summary": "Google Labs’ experimental canvas for building, remixing, and exporting playable 2D and 3D games. You can mark the live game to ask for a change.",
+      "different": "The output is a game you can play, not an image of a game.",
+      "price": "",
+      "price_note": "The Dec 3, 2026 announcement does not list a separate price.",
+      "source": "https://blog.google/innovation-and-ai/models-and-research/google-labs/try-pillowfort/",
+      "url": "https://blog.google/innovation-and-ai/models-and-research/google-labs/try-pillowfort/"
+    },
+    {
+      "name": "Spline",
+      "features": ["3d"],
+      "summary": "Design 3D and 2D scenes in the browser and export them. Paid plans include MCP calls so an agent can edit the file.",
+      "different": "You keep an editable scene. A generated mesh you cannot open again is a different job.",
+      "price": "Free to start. Hobby is $144 a year per seat, with a new-subscriber first year at $72. Pro is $300 a year per seat, with a first year at $150.",
+      "price_note": "From spline.design/pricing, read Dec 10, 2026. The first-year cut is a new-subscriber offer on that page.",
+      "source": "https://spline.design/pricing",
+      "url": "https://spline.design/pricing"
+    },
+    {
+      "name": "Krea",
+      "features": ["image", "video", "3d", "voice"],
+      "summary": "Image, video, 3D, and voice in one app, with a realtime mode that renders as you draw and an agent that builds from a description.",
+      "different": "Realtime drawing updates the image while you are still drawing.",
+      "price": "Free is $0 a month. Basic is $9 a month, or $5 a month billed yearly.",
+      "price_note": "From krea.ai/pricing, read Dec 10, 2026. The yearly Basic price is the one marked as saving $48 against monthly.",
+      "source": "https://www.krea.ai/pricing",
+      "url": "https://www.krea.ai/"
+    },
+    {
+      "name": "Ideogram",
+      "features": ["image"],
+      "summary": "Image generation and editing, with Ideogram 4.6 and other models on the same pricing page. Plans include private generations.",
+      "different": "A dedicated image product, including a pay-as-you-go credit pack with no subscription.",
+      "price": "Pay-as-you-go packs are $10, $25, $50, and $100. Plus, Pro, and Max include $24, $75, and $160 in credits a month.",
+      "price_note": "From ideogram.ai/pricing, read Dec 10, 2026. US dollars, tax extra. Those Plus, Pro, and Max figures are the credits included per month.",
+      "source": "https://ideogram.ai/pricing/",
+      "url": "https://ideogram.ai/"
+    },
+    {
+      "name": "Recraft",
+      "features": ["image"],
+      "summary": "Image generation with a style library, editing tools, and an MCP server for Claude, ChatGPT, and Cursor. Pro adds video models.",
+      "different": "Styles and an MCP hook, so an agent can call the same image tool. Free images are public and not for commercial use.",
+      "price": "Free is $0. Basic is $10 a month billed annually ($120 a year). Pro is $16 a month billed annually ($192 a year).",
+      "price_note": "From recraft.ai/pricing, read Dec 10, 2026, on the annual toggle. Basic includes 1,000 credits a month. Pro includes 2,000.",
+      "source": "https://www.recraft.ai/pricing",
+      "url": "https://www.recraft.ai/"
+    },
+    {
+      "name": "FLUX",
+      "features": ["image", "video"],
+      "summary": "Black Forest Labs’ image and video models, billed per generation with no seat fee. The pricing page also has an open-weights license.",
+      "different": "You pay for the generation, or you license the weights and run them yourself. It is not a chat subscription.",
+      "price": "No subscription. FLUX 3.1 Video Fast, text or image to HD video, is $0.10 a second, marked $0.05 a second until Dec 23, 2026.",
+      "price_note": "From bfl.ai/pricing, read Dec 10, 2026. Other resolutions cost more on that page.",
+      "source": "https://bfl.ai/pricing",
+      "url": "https://bfl.ai/"
+    },
+    {
+      "name": "Suno",
+      "features": ["music"],
+      "summary": "Turns an idea into a song. Paid plans add downloads, commercial rights, and, on Premier, Suno Studio with MIDI and effects.",
+      "different": "A full song, not a voiceover and not a soundtrack clipped from a video.",
+      "price": "Free is $0 a month. Pro is $10 a month, or $8 a month billed annually ($96 a year). Premier is $30 a month, or $24 a month billed annually ($288 a year).",
+      "price_note": "From suno.com/pricing, read Dec 10, 2026. The free plan has no commercial rights.",
+      "source": "https://suno.com/pricing",
+      "url": "https://suno.com/"
+    },
+    {
+      "name": "ElevenLabs",
+      "features": ["voice", "music"],
+      "summary": "Text to speech, speech to text, sound effects, voice design, music, and voice cloning on paid plans.",
+      "different": "A voice studio, including cloning and music. Cartesia is the cheaper one aimed at shipping a voice agent.",
+      "price": "Free is $0. Starter is $6 a month. Creator is $22 a month. Pro is $99 a month.",
+      "price_note": "From elevenlabs.io/pricing, read Dec 10, 2026. A first-month price of $1 for Starter and $11 for Creator was on the page through Dec 15, 2026. Scale is $299 a month and Business is $990 a month.",
+      "source": "https://elevenlabs.io/pricing",
+      "url": "https://elevenlabs.io/"
+    },
+    {
+      "name": "Cartesia",
+      "features": ["voice", "computer"],
+      "summary": "Text to speech, speech to text, and voice agents, with credits and a commercial license from the Pro plan.",
+      "different": "Built to put a voice on an agent. The entry plan is a few dollars, not a creator studio.",
+      "price": "Free is $0 a month. Pro is $5 a month. Startup is $49 a month. Scale is $299 a month.",
+      "price_note": "From cartesia.ai/pricing, read Dec 10, 2026.",
+      "source": "https://cartesia.ai/pricing",
+      "url": "https://cartesia.ai/"
+    },
+    {
+      "name": "Granola",
+      "features": ["productivity"],
+      "summary": "Meeting notes for back-to-back calls, chat across those notes, and MCP so other agents can use the context. Voice typing works in other apps.",
+      "different": "The notes are the product, and they can be handed to the agents you already use.",
+      "price": "Basic is $0. Business is $14 per user a month. Enterprise starts at $35 per user a month.",
+      "price_note": "From granola.ai/pricing, read Dec 10, 2026.",
+      "source": "https://www.granola.ai/pricing",
+      "url": "https://www.granola.ai/"
+    },
+    {
+      "name": "Gemini Notebook",
+      "features": ["research", "productivity"],
+      "summary": "A research notebook. Answers stay grounded in sources you provide, and it can read them back as an Audio Overview.",
+      "different": "It answers from your sources. The page is the product formerly called NotebookLM.",
+      "price": "",
+      "price_note": "No dollar figure was on notebook.google on Dec 10, 2026.",
+      "source": "https://notebook.google/",
+      "url": "https://notebook.google/"
+    },
+    {
+      "name": "Consensus",
+      "features": ["research"],
+      "summary": "Searches peer-reviewed papers. The page says agents read the papers, pull the data, and cite every claim, over a catalog of 400 million works.",
+      "different": "The sources are papers, and the citation is the point.",
+      "price": "",
+      "price_note": "No dollar figure was in the text of consensus.app/pricing on Dec 10, 2026.",
+      "source": "https://consensus.app/pricing/",
+      "url": "https://consensus.app/pricing/"
+    },
+    {
+      "name": "Claude",
+      "features": ["chat", "coding", "research", "computer"],
+      "summary": "Anthropic’s assistant. Pro and above include Claude Code. Fable is available on paid plans, with limits that depend on the plan.",
+      "different": "Claude Code is the coding agent in the terminal and the repo. The chat app is the same account.",
+      "price": "Free is $0. Pro is $20 a month, or $17 a month when you pay $200 for the year. Max is $100 a month. Ultra is $200 a month.",
+      "price_note": "US list prices from claude.com/pricing, read Dec 10, 2026, before tax.",
+      "source": "https://claude.com/pricing",
+      "url": "https://claude.com/product/claude-code"
+    },
+    {
+      "name": "ChatGPT and Codex",
+      "features": ["chat", "coding", "image"],
+      "summary": "ChatGPT is the general app. Codex is OpenAI’s coding agent, and the Codex page says it is included in the ChatGPT plan.",
+      "different": "Codex is the coding product. The chat app is ChatGPT. They share a plan.",
+      "price": "Plus is $20 a month. Pro is $100 a month. Business is $20 per user a month.",
+      "price_note": "From openai.com/codex, read Dec 10, 2026. The ChatGPT pricing page itself did not return readable text that day. The Business line on the Codex page says $20 per user a month for 2 or more seats.",
+      "source": "https://openai.com/codex/",
+      "url": "https://openai.com/codex/"
+    },
+    {
+      "name": "Cursor",
+      "features": ["coding", "computer"],
+      "summary": "A coding agent for the editor and the repo. It can run in the terminal and review pull requests.",
+      "different": "The work happens in the project. It is not a separate chat website.",
+      "price": "",
+      "price_note": "cursor.com/pricing returned a redirect to grok.com/pricing on Dec 10, 2026, so a separate Cursor dollar price is not shown.",
+      "source": "https://cursor.com/",
+      "url": "https://cursor.com/"
+    },
+    {
+      "name": "Devin",
+      "features": ["coding", "computer"],
+      "summary": "A coding agent with a desktop app and cloud sessions, including Devin Bots. The page says you can use a ChatGPT plan.",
+      "different": "Cloud sessions and bots, including concurrent sessions on paid plans, rather than only a terminal on your machine.",
+      "price": "Free is $0 a month. Pro is $20 a month. Max is $200 a month. Teams is $80 a month.",
+      "price_note": "From devin.ai/pricing, read Dec 10, 2026. Teams is the shared plan for up to 100 members.",
+      "source": "https://devin.ai/pricing",
+      "url": "https://devin.ai/"
+    },
+    {
+      "name": "Manus",
+      "features": ["computer", "productivity", "research"],
+      "summary": "An agent that can return research, a website, slides, or a short video from one assignment. Pro adds wide research.",
+      "different": "The result is the artifact, a site or a deck, not a paragraph.",
+      "price": "Free includes 300 credits a day. Pro lists 4,000 credits a month. Max lists 40,000 credits a month.",
+      "price_note": "From manus.im/pricing, read Dec 10, 2026. Dollar amounts on that page are drawn one digit at a time, so they are not copied here.",
+      "source": "https://manus.im/pricing",
+      "url": "https://manus.im/"
+    },
+    {
+      "name": "Gemini",
+      "features": ["chat", "research"],
+      "summary": "Google’s assistant. Paid Google AI plans add higher limits. Plus lists Gemini 4 Hydrogen, Pro lists Neon, and Ultra lists Carbon.",
+      "price": "Google AI Plus is $4.99 a month. Pro is $19.99 a month. Ultra starts at $99.99 a month.",
+      "price_note": "US prices from Google’s AI plans page, read Dec 10, 2026, before tax. Ultra is shown as a starting price.",
+      "source": "https://one.google.com/about/google-ai-plans/",
+      "url": "https://one.google.com/about/google-ai-plans/"
+    },
+    {
+      "name": "Grok",
+      "features": ["chat", "coding"],
+      "summary": "xAI’s assistant. Grok 4.7 is the model page’s current model for coding and knowledge work, with a 500k context window.",
+      "different": "The model page, not a separate coding app. It also has Grok Voice.",
+      "price": "API input from $2 per million tokens.",
+      "price_note": "From grok.com/model, read Dec 10, 2026. An output price was not in the text that was read. The page says it is free to try on the web, iOS, and Android.",
+      "source": "https://grok.com/model",
+      "url": "https://grok.com/model"
+    },
+    {
+      "name": "Perplexity",
+      "features": ["research", "computer", "chat"],
+      "summary": "Cited answers. The docs also cover Perplexity Computer, an agent product, separately from the API.",
+      "different": "The answer is supposed to come with sources. It is not an in-house model lineup.",
+      "price": "",
+      "price_note": "The consumer pricing page did not open on Dec 10, 2026. It returned a bot check, so no consumer price is shown. API rates are a different bill.",
+      "source": "https://docs.perplexity.ai/docs/getting-started/overview",
+      "url": "https://docs.perplexity.ai/docs/getting-started/overview"
     }
   ]
 }

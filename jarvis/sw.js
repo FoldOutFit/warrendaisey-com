@@ -1,9 +1,82 @@
-self.addEventListener("install", function () { self.skipWaiting(); });
-self.addEventListener("activate", function (event) { event.waitUntil(self.clients.claim()); });
-self.addEventListener("fetch", function (event) {
-  if (event.request.method !== "GET") return;
-  event.respondWith(fetch(event.request));
+var CACHE = "wd-jarvis-v5";
+var SHELL = [
+  "./",
+  "./index.html",
+  "./jarvis.css",
+  "./jarvis.js",
+  "./manifest.webmanifest",
+  "./favicon.svg",
+  "./apple-touch-icon.png",
+  "./icon-192.png",
+  "./icon-512.png",
+  "/private/theme.css",
+  "/private/gate.css",
+  "/private/app.css",
+  "/private/gate.js",
+  "/private/api.js",
+  "/private/pwa.js",
+  "/private/push.js",
+  "/assistant/crypto.js",
+  "/assistant/actions.js",
+  "/assistant/pollinations.js",
+  "/assistant/assistant.js"
+];
+
+function cacheable(url) {
+  if (url.pathname.indexOf("/jarvis/") === 0) return !/\/sw\.js$/.test(url.pathname);
+  return SHELL.some(function (path) {
+    return path.charAt(0) === "/" && url.pathname === path;
+  });
+}
+
+self.addEventListener("install", function (event) {
+  event.waitUntil(caches.open(CACHE).then(function (cache) {
+    return cache.addAll(SHELL);
+  }).then(function () { return self.skipWaiting(); }));
 });
+
+self.addEventListener("activate", function (event) {
+  event.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (key) {
+      return key.indexOf("wd-jarvis-") === 0 && key !== CACHE;
+    }).map(function (key) { return caches.delete(key); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+
+self.addEventListener("fetch", function (event) {
+  var req = event.request;
+  if (req.method !== "GET") return;
+  var url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf("/assistant/data.enc") === 0) return;
+  if (url.pathname.indexOf("/assistant/sample") === 0) return;
+  if (!cacheable(url)) return;
+  event.respondWith(caches.open(CACHE).then(function (cache) {
+    function shell() {
+      return cache.match(req, { ignoreSearch: true }).then(function (hit) {
+        if (hit) return hit;
+        if (req.mode === "navigate") {
+          return cache.match("./index.html").then(function (page) {
+            if (page) return page;
+            return new Response("<!doctype html><meta charset=utf-8><title>Jarvis</title><p>Jarvis is offline. Reconnect, then open it again.</p>", {
+              status: 200,
+              headers: { "Content-Type": "text/html; charset=utf-8" }
+            });
+          });
+        }
+        return new Response("Offline.", { status: 503, headers: { "Content-Type": "text/plain" } });
+      });
+    }
+    return fetch(req).then(function (res) {
+      if (res && res.ok) {
+        cache.put(req, res.clone());
+        return res;
+      }
+      return shell().then(function (hit) { return hit || res; });
+    }).catch(shell);
+  }));
+});
+
 self.addEventListener("push", function (event) {
   var msg = {};
   try { msg = event.data ? event.data.json() : {}; } catch (e) { msg = { body: event.data ? event.data.text() : "" }; }
@@ -13,7 +86,14 @@ self.addEventListener("push", function (event) {
     data: { url: msg.url || "/jarvis/" }
   }));
 });
+
 self.addEventListener("notificationclick", function (event) {
   event.notification.close();
-  event.waitUntil(self.clients.openWindow((event.notification.data && event.notification.data.url) || "/jarvis/"));
+  var url = (event.notification.data && event.notification.data.url) || "/jarvis/";
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(function (clients) {
+    for (var i = 0; i < clients.length; i++) {
+      if (clients[i].url.indexOf("/jarvis/") !== -1 && clients[i].focus) return clients[i].focus();
+    }
+    return self.clients.openWindow(url);
+  }));
 });

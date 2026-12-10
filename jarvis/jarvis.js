@@ -7,6 +7,7 @@
   var busy = false;
   var live = false;
   var wired = false;
+  var listRetry = false;
 
   var VIEWS = {
     "sent-note": { kind: "sent_note", title: "Sent note to" },
@@ -32,7 +33,13 @@
   }
 
   function openCount() {
-    return tasks.filter(function (task) { return !task.done && !forbidden(task.title) && !forbidden(task.notes); }).length;
+    var own = tasks.filter(function (task) { return !task.done && !forbidden(task.title) && !forbidden(task.notes); }).length;
+    var brief = 0;
+    if (window.AssistantBriefing) {
+      var counts = window.AssistantBriefing.counts();
+      brief = (counts.openTasks || 0) + (counts.openEmails || 0);
+    }
+    return own + brief;
   }
 
   function activeHash() {
@@ -118,7 +125,7 @@
         : "") +
       (item.allow.note ? '<label class="stack"><span>Note for my assistant</span><textarea class="note">' + esc(fields.note) + "</textarea></label>" : "") +
       '<div class="row">' + links + buttons + "</div>" +
-      '<p class="status card-status"></p></div>' +
+      '<div class="status card-status" role="status"></div></div>' +
       '<div class="task-actions"></div></article>';
   }
 
@@ -162,11 +169,13 @@
   function summaryBlock() {
     var summaryText = forbidden(summary) ? "Summary hidden." : summary;
     return '<section class="card summary"><h2>Summary</h2><p>' + esc(summaryText) + "</p>" +
-      '<button type="button" class="btn" id="summarize"' + (busy || !live ? " disabled" : "") + ">Write today’s summary</button></section>" +
+      '<button type="button" class="btn" id="summarize"' + (busy || !live ? " disabled" : "") + ">" +
+      (busy ? "Writing…" : "Write today’s summary") + "</button></section>" +
       '<div class="switches"><button type="button" class="text-btn" id="push-on">Due reminders on</button>' +
       '<button type="button" class="text-btn" id="push-morning">Morning summary on</button>' +
       '<button type="button" class="text-btn" id="push-off">Notifications off</button></div>' +
-      '<p class="status' + (bad ? " bad" : "") + '" id="note">' + esc(status) + "</p>";
+      '<p class="status' + (bad ? " bad" : "") + '" id="note">' + esc(status) + "</p>" +
+      (listRetry ? '<button type="button" class="text-btn" id="retry-status">Retry</button>' : "");
   }
 
   function composer() {
@@ -199,7 +208,10 @@
     var lock = document.getElementById("lock");
     if (lock) lock.addEventListener("click", function () { WdGate.lock(); });
     var back = document.getElementById("back");
-    if (back) back.addEventListener("click", function () { history.back(); });
+    if (back) back.addEventListener("click", function () {
+      if (location.hash) location.hash = "";
+      else history.back();
+    });
     var summarizeBtn = document.getElementById("summarize");
     if (summarizeBtn) summarizeBtn.addEventListener("click", summarize);
     var form = document.getElementById("form");
@@ -222,17 +234,52 @@
     };
   }
 
-  function setCardStatus(card, message, failed) {
+  function setCardStatus(card, message, failed, retryAction) {
     var node = card.querySelector(".card-status");
     if (!node) return;
     node.textContent = message || "";
     node.classList.toggle("bad", !!failed);
+    if (failed && retryAction) {
+      var retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "text-btn retry";
+      retry.dataset.act = "retry";
+      retry.dataset.retry = retryAction;
+      retry.textContent = "Retry";
+      node.appendChild(retry);
+    }
+  }
+
+  function writeClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text).catch(function () { return legacyCopy(text); });
+    }
+    return legacyCopy(text);
+  }
+
+  function legacyCopy(text) {
+    return new Promise(function (resolve, reject) {
+      var area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+      area.remove();
+      if (ok) resolve();
+      else reject(new Error("copy"));
+    });
   }
 
   function runBriefing(card, action, button) {
     var type = card.dataset.type;
     var id = card.dataset.id;
     var fields = cardFields(card);
+    if (action === "retry") action = button && button.dataset.retry;
+    if (!action) return;
     if (action === "open") {
       if (button && button.dataset.url) window.open(button.dataset.url, "_blank", "noopener");
       return;
@@ -244,21 +291,21 @@
     }
     if (action === "copy") {
       var text = window.AssistantBriefing.copyText(type, id, fields);
-      var done = navigator.clipboard && navigator.clipboard.writeText
-        ? navigator.clipboard.writeText(text)
-        : Promise.reject(new Error("copy"));
-      done.then(function () { toast("Copied."); }, function () { toast("Couldn’t copy from this browser."); });
+      writeClipboard(text).then(function () { toast("Copied."); }, function () { toast("Couldn’t copy from this browser."); });
       return;
     }
+    if (card.dataset.inflight === "1") return;
     if (action === "proof") {
       if (!fields.body.trim()) {
-        setCardStatus(card, "Write a draft first, then proofread it.", true);
+        setCardStatus(card, "Write a draft first, then proofread it.", true, "");
         return;
       }
+      card.dataset.inflight = "1";
       setCardStatus(card, "Proofreading…", false);
       window.AssistantBriefing.proof(fields).then(function (text) {
+        card.dataset.inflight = "0";
         if (!text) {
-          setCardStatus(card, "Proofread didn’t come back. Try again shortly.", true);
+          setCardStatus(card, "Proofread didn’t come back. The free assistant allows about one reply a minute.", true, "proof");
           return;
         }
         var body = card.querySelector(".draft-body");
@@ -266,16 +313,21 @@
         window.AssistantBriefing.remember(type, id, cardFields(card));
         setCardStatus(card, "Proofread finished. Read it before you send.", false);
       }, function () {
-        setCardStatus(card, "Proofread didn’t come back. Try again shortly.", true);
+        card.dataset.inflight = "0";
+        setCardStatus(card, "Proofread didn’t come back. The free assistant allows about one reply a minute.", true, "proof");
       });
       return;
     }
+    card.dataset.inflight = "1";
     setCardStatus(card, "Sending to your assistant…", false);
     window.AssistantBriefing.act(action, type, id, fields).then(function (result) {
+      card.dataset.inflight = "0";
       toast(result.message);
       render();
     }, function (err) {
-      setCardStatus(card, window.AssistantBriefing.failure(err), true);
+      card.dataset.inflight = "0";
+      var quiet = err && err.code === "no-endpoint";
+      setCardStatus(card, window.AssistantBriefing.failure(err), true, quiet ? "" : action);
     });
   }
 
@@ -296,7 +348,7 @@
     if (!own) return;
     var task = tasks.filter(function (item) { return item.id === own.dataset.id; })[0];
     if (!task) return;
-    if (button.dataset.act === "toggle") { task.done = !task.done; persist(task); }
+    if (button.dataset.act === "toggle") toggleTask(task);
     else if (button.dataset.act === "edit") { editing = task; render(); }
     else if (button.dataset.act === "delete") remove(task);
   }
@@ -331,43 +383,78 @@
 
   function notify(prefs) {
     var note = window.WdPush.readyNote();
-    if (note) { status = note; bad = true; render(); return; }
+    if (note) { failList(note, false); return; }
+    status = "Asking this browser for notification permission…";
+    bad = false;
+    listRetry = false;
+    render();
+    var timer = window.setTimeout(function () {
+      failList("The browser didn’t answer the notification prompt. Try again.", false);
+    }, 20000);
     window.WdPush.toggle("jarvis", prefs).then(function () {
+      window.clearTimeout(timer);
       status = prefs.morning ? "Morning summary and due reminders are on for this device." : "Due reminders are on for this device.";
       bad = false;
       render();
-    }, function (err) { status = err.message; bad = true; render(); });
-  }
-
-  function persist(task) {
-    return WdApi.request("jarvis", "/api/tasks", { method: "PATCH", body: task }).then(load, function (err) {
-      status = err.message || "Couldn’t save.";
-      bad = true;
-      render();
+    }, function (err) {
+      window.clearTimeout(timer);
+      failList((err && err.message) || "Notifications couldn’t be turned on.", false);
     });
   }
 
+  function failList(message, offerRetry) {
+    status = message;
+    bad = true;
+    listRetry = offerRetry !== false;
+    render();
+  }
+
+  function persist(task, rollback) {
+    return WdApi.request("jarvis", "/api/tasks", { method: "PATCH", body: task }).then(function (res) {
+      if (!res.ok) {
+        if (rollback) rollback();
+        failList((res.json && res.json.error) || "Couldn’t save that. Try again.");
+        return;
+      }
+      return load().catch(function (err) {
+        failList("Saved, but the list didn’t reload. " + (err.message || "Try again."));
+      });
+    }, function (err) {
+      if (rollback) rollback();
+      failList((err && err.message) || "Couldn’t reach Jarvis. Try again.");
+    });
+  }
+
+  function toggleTask(task) {
+    var previous = !!task.done;
+    task.done = !previous;
+    render();
+    persist(task, function () { task.done = previous; });
+  }
+
   function remove(task) {
-    WdApi.request("jarvis", "/api/tasks", { method: "DELETE", body: { id: task.id } }).then(load, function () {
-      status = "Couldn’t delete that.";
-      bad = true;
-      render();
+    WdApi.request("jarvis", "/api/tasks", { method: "DELETE", body: { id: task.id } }).then(function (res) {
+      if (!res.ok) throw new Error((res.json && res.json.error) || "Couldn’t delete that.");
+      return load();
+    }).catch(function (err) {
+      failList(err.message || "Couldn’t delete that. Try again.");
     });
   }
 
   function save(event) {
     event.preventDefault();
-    if (!live) {
-      status = "Your list saves after Jarvis is unlocked on the live page.";
-      bad = true;
-      render();
-      return;
-    }
     var data = new FormData(event.target);
     var title = String(data.get("title") || "").trim();
-    if (!title || forbidden(title)) return;
     var notes = String(data.get("notes") || "").trim();
-    if (forbidden(notes)) return;
+    if (!title) return;
+    if (forbidden(title) || forbidden(notes)) {
+      failList("That isn’t saved in Jarvis.", false);
+      return;
+    }
+    if (!live) {
+      failList("Your list saves after Jarvis is unlocked on the live page.", false);
+      return;
+    }
     var dueRaw = String(data.get("due") || "");
     var body = {
       id: editing ? editing.id : "",
@@ -377,10 +464,11 @@
     };
     var method = editing ? "PATCH" : "POST";
     editing = null;
-    WdApi.request("jarvis", "/api/tasks", { method: method, body: body }).then(load, function () {
-      status = "The list couldn’t be saved. Deploy wd-jarvis first.";
-      bad = true;
-      render();
+    WdApi.request("jarvis", "/api/tasks", { method: method, body: body }).then(function (res) {
+      if (!res.ok) throw new Error((res.json && res.json.error) || "The list couldn’t be saved.");
+      return load();
+    }).catch(function (err) {
+      failList((err && err.message) || "The list couldn’t be saved. Try again.");
     });
   }
 
@@ -389,6 +477,7 @@
       if (!res.ok) throw new Error((res.json && res.json.error) || "Couldn’t load the list.");
       tasks = Array.isArray(res.json.tasks) ? res.json.tasks : [];
       bad = false;
+      listRetry = false;
       status = "";
       render();
     });
@@ -403,16 +492,27 @@
     var end = new Date(start);
     end.setDate(end.getDate() + 1);
     WdApi.request("calendar", "/api/events?start=" + encodeURIComponent(start.toISOString()) + "&end=" + encodeURIComponent(end.toISOString())).then(function (cal) {
+      if (!cal.ok) {
+        status = (cal.json && cal.json.error) || "Today’s calendar didn’t load. The summary can still use your list.";
+        bad = true;
+      }
       var events = cal.ok && cal.json && Array.isArray(cal.json.events) ? cal.json.events : [];
       return WdApi.request("jarvis", "/api/summary", { method: "POST", body: { events: events.slice(0, 20) } });
     }).then(function (res) {
       busy = false;
-      summary = (res.json && (res.json.summary || res.json.error)) || "No summary.";
-      bad = !res.ok;
+      if (!res || !res.ok) {
+        summary = (res && res.json && res.json.error) || "The summary didn’t come back.";
+        bad = true;
+        render();
+        return;
+      }
+      summary = (res.json && res.json.summary) || "No summary.";
+      if (!bad) status = "";
       render();
     }, function () {
       busy = false;
-      summary = "The summary needs the Jarvis worker.";
+      summary = "The summary didn’t come back.";
+      status = "Couldn’t reach Jarvis. Try the summary again.";
       bad = true;
       render();
     });
@@ -485,6 +585,14 @@
     });
   }
 
+  function showBootError(message) {
+    var mount = document.getElementById("app");
+    mount.hidden = false;
+    mount.innerHTML = '<div class="app"><header class="top"><div><p class="word" style="letter-spacing:.18em;font-size:.78rem;margin:0">JARVIS</p><h1>Jarvis</h1></div></header>' +
+      '<p class="status bad">' + esc(message) + '</p><button type="button" class="btn" id="boot-retry">Retry</button></div>';
+    document.getElementById("boot-retry").addEventListener("click", function () { location.reload(); });
+  }
+
   function boot() {
     var query = params();
     if (preview() && query.get("demo") !== "1") {
@@ -498,8 +606,8 @@
       return;
     }
     if (query.get("demo") === "1" || preview()) {
-      loadSample().then(show, function (err) {
-        document.getElementById("app").textContent = err.message || "Couldn’t load the demo.";
+      loadSample().then(show, function () {
+        showBootError("Couldn’t load the demo. Check your connection and try again.");
       });
       return;
     }
@@ -507,8 +615,8 @@
       fetch("/assistant/sample.enc.json?v=" + Date.now(), { cache: "no-store" }).then(function (res) {
         if (!res.ok) throw new Error("Couldn’t load the sample.");
         return res.json();
-      }).then(unlockSample, function (err) {
-        document.getElementById("app").textContent = err.message || "Couldn’t load the sample.";
+      }).then(unlockSample, function () {
+        showBootError("Couldn’t load the sample. Check your connection and try again.");
       });
       return;
     }
@@ -520,15 +628,21 @@
         WdApi.setSecret(ctx.secret);
         show(ctx.briefing);
         return load().catch(function (err) {
-          status = err.message || "The list isn’t reachable yet.";
-          bad = true;
-          render();
+          failList(err.message || "The list isn’t reachable yet. Try again.");
         });
       }
     });
   }
 
   document.getElementById("app").addEventListener("click", function (event) {
+    if (event.target.closest("#retry-status")) {
+      listRetry = false;
+      status = "Loading your list…";
+      bad = false;
+      render();
+      load().catch(function (err) { failList(err.message || "The list isn’t reachable yet. Try again."); });
+      return;
+    }
     var button = event.target.closest("#push-on, #push-morning, #push-off");
     if (!button) return;
     if (button.id === "push-on") notify({ due: true });

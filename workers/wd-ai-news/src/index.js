@@ -59,7 +59,8 @@ function fileItem(raw, sourceItem) {
       source: sourceItem.source,
       url: sourceItem.url,
       date: (sourceItem.date || "").slice(0, 10),
-      why: String(raw.why || "").slice(0, 200)
+      why: String(raw.why || "").slice(0, 240),
+      domain: String(raw.domain || "").slice(0, 40)
     }
   };
 }
@@ -74,14 +75,18 @@ async function classify(env, items) {
   }));
   const system = [
     "File each AI news item. Return a JSON array only.",
-    "Each element is {n, category, summary, why}.",
+    "Each element is {n, category, summary, why, domain}.",
     "category is one of new, major, tool, research, skip.",
     "new = a model or product that newly launched.",
-    "major = a massive change to an existing AI people already use, such as a new flagship or a new default model. Minor features are skip.",
-    "tool = a standout app that does something different from a normal chatbot.",
+    "major = a massive change to an AI people already use, such as a new flagship or a new default model. Minor features, price tests, and access rollouts are skip.",
+    "tool = a standout app that does something a normal chatbot does not. Prefer tools across coding, image, voice, music, 3D, games, agents, productivity, and research, not only video.",
+    "A tool counts when it is different: video written as React code, a long video cut into posts, a voice agent, a song, an editable 3D scene, a paper reader that cites, a coding agent in the repo.",
     "research = a notable paper, open-weight release, or safety result.",
-    "skip = opinion, funding color, small product tweaks, or anything uncertain.",
-    "summary must stay inside the facts of that item. Do not invent prices, dates, or scores."
+    "skip = opinion, funding, hiring, small product tweaks, or anything uncertain.",
+    "domain is one short word: Coding, Image, Voice, Music, 3D, Video, Games, Agents, Productivity, Research, Social, or Models.",
+    "summary is two short sentences: what it does, then what it does that a normal chatbot does not.",
+    "why is one sentence on why it is different. Stay inside the facts of that item.",
+    "Do not invent prices, dates, scores, or features. If the item does not say a price, leave price out."
   ].join(" ");
   let last = "Workers AI did not classify the feed.";
   for (const model of [MODEL, FALLBACK]) {
@@ -179,13 +184,16 @@ async function chat(env, request) {
     }
   }
   for (const tool of catalog.tools || []) {
-    lines.push("tool " + tool.name + " [" + tool.features.join(", ") + "]: " + tool.summary + " Price: " + (tool.price || "not listed") + " " + (tool.price_note || ""));
+    lines.push("tool " + tool.name + " [" + tool.features.join(", ") + "]: " + tool.summary +
+      (tool.different ? " Different: " + tool.different : "") +
+      " Price: " + (tool.price || "not listed") + " " + (tool.price_note || ""));
   }
   const answer = await modelText(env, [
     "You answer Warren’s questions about the AI notes below.",
-    "Use only those notes. If a price is not in the notes, say you don’t have it.",
-    "Do not invent prices, dates, or features. Plain sentences."
-  ].join(" "), "Notes:\n" + lines.join("\n").slice(0, 12000) + "\n\nQuestion: " + question);
+    "Use only those notes. Prefer what a tool does that a normal chatbot does not.",
+    "If a price is not in the notes, say you don’t have it.",
+    "Do not invent prices, dates, or features. Plain sentences. Two short paragraphs at most."
+  ].join(" "), "Notes:\n" + lines.join("\n").slice(0, 14000) + "\n\nQuestion: " + question);
   return { answer };
 }
 
