@@ -42,6 +42,10 @@
   var photoIndex = 1;
   var photoTotal = 1;
   var photoRun = 0;
+  var videoBusy = false;
+  var videoMsg = "";
+  var videoBad = false;
+  var videoNote = "";
   var photoTimer = null;
   var draft = emptyDraft();
   var justOpened = false;
@@ -65,6 +69,7 @@
       photoData: "",
       ingredients: [{ amount: "", name: "" }, { amount: "", name: "" }, { amount: "", name: "" }],
       steps: ["", "", ""],
+      stepImages: [],
       notes: "",
       heat: "stovetop",
       chapter: ""
@@ -73,7 +78,7 @@
   function recipeBlob(recipe) {
     return [recipe && recipe.title, recipe && recipe.summary, recipe && recipe.cuisine, recipe && recipe.notes]
       .concat((recipe && recipe.ingredients || []).map(function (item) { return item && item.name; }))
-      .concat(recipe && recipe.steps || [])
+      .concat((recipe && recipe.steps || []).map(function (step) { return typeof step === "string" ? step : step && step.text; }))
       .join(" ")
       .toLowerCase();
   }
@@ -223,7 +228,11 @@
     var ingredients = (recipe.ingredients || []).map(function (item) {
       return '<li><span class="amt">' + esc(item.amount || "—") + '</span><span>' + esc(item.name) + "</span></li>";
     }).join("");
-    var steps = (recipe.steps || []).map(function (line) { return "<li>" + esc(line) + "</li>"; }).join("");
+    var steps = (recipe.steps || []).map(function (step) {
+      var line = typeof step === "string" ? step : (step && step.text) || "";
+      var frame = step && typeof step === "object" ? safeImage(step.image) : null;
+      return "<li>" + esc(line) + (frame ? '<img class="step-frame" src="' + esc(frame.url) + '" alt="">' : "") + "</li>";
+    }).join("");
     var image = safeImage(recipe.image);
     var fromList = "";
     if (isAi && mode === "ingredients" && asked) {
@@ -232,8 +241,9 @@
         return "<li><b>" + esc(name) + "</b> — " + (amount ? esc(amount) : '<span class="missing">No amount came back</span>') + "</li>";
       }).join("") + "</ul></div>";
     }
-    var credit = image && image.credit
-      ? '<p class="credit">Photo: ' + esc(image.credit) + (image.license ? " · " + esc(image.license) : "") + "</p>"
+    var credit = image && (image.credit || image.page)
+      ? '<p class="credit">' + (image.credit ? "From " + esc(image.credit) + ". " : "") +
+        (image.page ? '<a href="' + esc(image.page) + '" target="_blank" rel="noopener noreferrer">Source</a>' : "") + "</p>"
       : "";
     var remove = opts.saved
       ? '<p><button type="button" class="ink-link remove-page" data-id="' + esc(recipe.id) + '">' +
@@ -277,9 +287,11 @@
         '<button type="button" class="icon-x" data-drop-ing="' + i + '" aria-label="Remove ingredient">×</button></div>';
     }).join("");
     var steps = draft.steps.map(function (line, i) {
+      var frame = draft.stepImages && draft.stepImages[i];
       return '<div class="line-row step-row"><span class="n">' + (i + 1) + '</span>' +
         '<input type="text" data-step="' + i + '" placeholder="What happens next" aria-label="Step ' + (i + 1) + '" value="' + esc(line) + '">' +
-        '<button type="button" class="icon-x" data-drop-step="' + i + '" aria-label="Remove step">×</button></div>';
+        '<button type="button" class="icon-x" data-drop-step="' + i + '" aria-label="Remove step">×</button></div>' +
+        (frame ? '<img class="step-frame" src="' + esc(frame) + '" alt="How step ' + (i + 1) + ' looks">' : "");
     }).join("");
     var previewSrc = draft.photoData || (/^https:\/\//.test(draft.photoUrl) ? draft.photoUrl : "");
     var preview = previewSrc
@@ -289,7 +301,9 @@
       CHAPTERS.map(function (chapter) {
         return '<option value="' + chapter.id + '"' + (draft.chapter === chapter.id ? " selected" : "") + ">" + esc(chapter.name) + "</option>";
       }).join("");
-    var banner = photoDraft === "guess"
+    var banner = videoNote
+      ? '<p class="guess-banner">' + esc(videoNote) + "</p>"
+      : photoDraft === "guess"
       ? '<p class="guess-banner">AI guess. Check it, then tap Add page. Nothing is saved yet.</p>'
       : photoDraft === "card"
         ? '<p class="guess-banner">Read from the photo. Fix anything off, then tap Add page. Nothing is saved yet.</p>'
@@ -306,6 +320,10 @@
       '<label class="ink-link file-label' + (photoBusy ? " is-off" : "") + '">Choose a photo<input type="file" id="photo-read" accept="image/*" multiple' + (photoBusy ? " disabled" : "") + '></label></div>' +
       photoShotsHtml() +
       photoStatusHtml() + '</div>' +
+      '<div class="stack"><span>From a video link</span><p class="photo-hint">A YouTube Short, a TikTok, or an Instagram Reel. You review the recipe before it is saved.</p>' +
+      '<div class="video-row"><input id="video-url" type="url" inputmode="url" placeholder="https://…" autocomplete="off"' + (videoBusy ? " disabled" : "") + ">" +
+      '<button type="button" class="btn" id="video-go"' + (videoBusy ? " disabled" : "") + ">Read link</button></div>" +
+      videoStatusHtml() + "</div>" +
       preview +
       '<label class="stack"><span>Ingredients</span>' + ingredients +
       '<button type="button" class="ink-link" id="add-ing">Add an ingredient</button></label>' +
@@ -315,6 +333,12 @@
       '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit" id="save-page">' + (photoDraft ? "Add page" : "Save this page") + "</button></div>" +
       '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
       '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
+  }
+  function videoStatusHtml() {
+    if (!videoBusy && !videoMsg) return '<div class="photo-status" id="video-status" role="status" aria-live="polite" hidden></div>';
+    return '<div class="photo-status' + (videoBad ? " bad" : "") + (videoBusy ? " busy" : "") + '" id="video-status" role="status" aria-live="polite">' +
+      (videoBusy ? '<span class="spinner" aria-hidden="true"></span>' : "") +
+      '<span id="video-status-text">' + esc(videoMsg) + "</span></div>";
   }
   function photoShotsHtml() {
     if (!photoShots.length) return "";
@@ -533,6 +557,10 @@
     if (addNew) addNew.addEventListener("click", function () {
       draft = emptyDraft();
       clearPhotoRead();
+    videoNote = "";
+    videoMsg = "";
+    videoBad = false;
+    videoBusy = false;
       message = "";
       bad = false;
       render();
@@ -596,6 +624,8 @@
       if (onPhone) onPhone.addEventListener("click", function () { readShotsOnDevice(++photoRun); });
       var readGo = document.getElementById("photo-read-go");
       if (readGo) readGo.addEventListener("click", function () { readShots(); });
+      var videoGo = document.getElementById("video-go");
+      if (videoGo) videoGo.addEventListener("click", function () { readVideo(); });
       ["photo-camera", "photo-read"].forEach(function (id) {
         var input = document.getElementById(id);
         if (!input) return;
@@ -626,6 +656,8 @@
     if (addStep) addStep.addEventListener("click", function () {
       readForm();
       draft.steps.push("");
+      if (!Array.isArray(draft.stepImages)) draft.stepImages = [];
+      draft.stepImages.push(null);
       render();
     });
     book.querySelectorAll("[data-drop-ing]").forEach(function (btn) {
@@ -640,7 +672,9 @@
       btn.addEventListener("click", function () {
         readForm();
         if (draft.steps.length < 2) return;
-        draft.steps.splice(Number(btn.getAttribute("data-drop-step")), 1);
+        var dropAt = Number(btn.getAttribute("data-drop-step"));
+        draft.steps.splice(dropAt, 1);
+        if (Array.isArray(draft.stepImages)) draft.stepImages.splice(dropAt, 1);
         render();
       });
     });
@@ -1429,13 +1463,105 @@
     });
   }
 
+  function readVideo() {
+    var input = document.getElementById("video-url");
+    var link = input ? input.value.trim() : "";
+    readForm();
+    if (!/^https?:\/\//i.test(link)) {
+      videoBusy = false;
+      videoBad = true;
+      videoMsg = "Paste a full YouTube, TikTok, or Instagram link.";
+      render();
+      return;
+    }
+    videoBusy = true;
+    videoBad = false;
+    videoMsg = "Reading the link…";
+    videoNote = "";
+    render();
+    var box = document.getElementById("video-status");
+    if (box && box.scrollIntoView) {
+      try { box.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { box.scrollIntoView(); }
+    }
+    if (preview()) {
+      videoBusy = false;
+      applyVideoDraft({
+        platform: "youtube",
+        limits: ["Preview on this computer. The real page still asks for the key."],
+        source: { author: "Preview", url: link, thumbnail: "" },
+        recipe: {
+          title: "Preview cookies",
+          heat: "oven",
+          chapter: "desserts",
+          notes: "From Preview. " + link,
+          ingredients: [{ name: "almond flour", amount: "1 cup" }],
+          steps: ["Mix the dough until it comes together.", "Bake until golden."],
+          image: null
+        }
+      });
+      return;
+    }
+    withTimeout(WdApi.request("recipes", "/api/video", { method: "POST", body: { url: link } }), 70000).then(function (res) {
+      if (res.ok && res.json && res.json.recipe) {
+        videoBusy = false;
+        applyVideoDraft(res.json);
+        return;
+      }
+      videoBusy = false;
+      videoBad = true;
+      videoMsg = res.status === 404 || res.status === 503
+        ? "Video links need the recipe worker update. Deploy wd-recipes, then try this link again."
+        : ((res.json && res.json.error) || "Couldn’t read that video.");
+      render();
+    }, function () {
+      videoBusy = false;
+      videoBad = true;
+      videoMsg = "Couldn’t reach the recipe reader. Check your connection.";
+      render();
+    });
+  }
+  function applyVideoDraft(payload) {
+    var recipe = payload.recipe || {};
+    var steps = Array.isArray(recipe.steps) && recipe.steps.length ? recipe.steps : [""];
+    draft = emptyDraft();
+    draft.title = recipe.title || "";
+    draft.heat = recipe.heat === "microwave" || recipe.heat === "oven" ? recipe.heat : "stovetop";
+    draft.chapter = recipe.chapter || "";
+    draft.notes = recipe.notes || "";
+    draft.steps = steps.map(function (step) { return typeof step === "string" ? step : (step && step.text) || ""; });
+    draft.stepImages = steps.map(function (step) {
+      var image = step && typeof step === "object" ? safeImage(step.image) : null;
+      return image ? image.url : null;
+    });
+    var cover = safeImage(recipe.image);
+    if (cover && cover.url.indexOf("data:") === 0) draft.photoData = cover.url;
+    else if (cover) draft.photoUrl = cover.url;
+    videoBusy = false;
+    videoBad = false;
+    videoMsg = (payload.limits || []).join(" ");
+    videoNote = "From the video. Check it, then tap Add page. Nothing is saved yet." + (videoMsg ? " " + videoMsg : "");
+    photoDraft = "";
+    message = "";
+    bad = false;
+    open = true;
+    aiOpen = false;
+    page = 0;
+    saveLocal();
+    render();
+  }
   function saveDraft() {
     readForm();
     var title = draft.title.trim();
     var ingredients = draft.ingredients.map(function (row) {
       return { name: row.name.trim(), amount: row.amount.trim() };
     }).filter(function (row) { return row.name; });
-    var steps = draft.steps.map(function (line) { return line.trim(); }).filter(Boolean);
+    var steps = [];
+    draft.steps.forEach(function (line, i) {
+      var text = line.trim();
+      if (!text) return;
+      var frame = draft.stepImages && draft.stepImages[i];
+      steps.push(frame ? { text: text, image: { source: "video", url: frame, credit: "", license: "", page: "" } } : text);
+    });
     if (!title || !ingredients.length || !steps.length) {
       message = "Add a title, one ingredient, and one step.";
       bad = true;
@@ -1470,6 +1596,10 @@
     recipes.push(made);
     draft = emptyDraft();
     clearPhotoRead();
+    videoNote = "";
+    videoMsg = "";
+    videoBad = false;
+    videoBusy = false;
     message = "";
     bad = false;
     updatedAt = Date.now();

@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { buildSlots, stillOpen } from "../wd-calendar/src/slots.js";
 import { eventBody } from "../wd-calendar/src/index.js";
 import { assignChapter, packBook, photoRecipe, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
-import { collectPhotoImages, combineReadings, modelNeedsAgreement, withAgreement } from "../wd-recipes/src/index.js";
+import { collectPhotoImages, combineReadings, modelNeedsAgreement, parseRecipeText, withAgreement } from "../wd-recipes/src/index.js";
+import { assignFrames, parseVideoUrl, readJsonString, youtubeDescription } from "../wd-recipes/src/video.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
@@ -321,6 +322,46 @@ test("eventBody forwards guests, Meet, repeat, color, and reminders", () => {
   assert.equal(parsed.sendUpdates, "none");
   const listed = readFileSync(new URL("../wd-calendar/src/index.js", import.meta.url), "utf8");
   assert.match(listed, /events\?singleEvents=true&orderBy=startTime&maxResults=250&conferenceDataVersion=1/);
+});
+
+test("a video link is recognised and frames land on visual steps", () => {
+  assert.equal(parseVideoUrl("https://www.youtube.com/shorts/kRQ9FTQwrMw").platform, "youtube");
+  assert.equal(parseVideoUrl("https://youtu.be/kRQ9FTQwrMw").id, "kRQ9FTQwrMw");
+  assert.equal(parseVideoUrl("https://www.tiktok.com/@nytcooking/video/7376757919695605034").platform, "tiktok");
+  assert.equal(parseVideoUrl("https://www.instagram.com/reel/DVY80PpgsRQ/").platform, "instagram");
+  assert.equal(parseVideoUrl("https://example.com/nope").error.includes("YouTube"), true);
+  assert.equal(readJsonString('{"shortDescription":"Line\\n1 cup flour"}', "shortDescription"), "Line\n1 cup flour");
+  assert.match(youtubeDescription('{"attributedDescriptionBodyText":{"content":"Cookies\\n•1 cup flour\\nInstructions\\n1. Mix."}}'), /1 cup flour/);
+  const steps = assignFrames(
+    ["Mix the dough until it comes together.", "Bake until golden."],
+    [{ url: "https://i.ytimg.com/vi/kRQ9FTQwrMw/sd1.jpg", page: "https://www.youtube.com/shorts/kRQ9FTQwrMw" }]
+  );
+  assert.equal(typeof steps[0], "object");
+  assert.equal(steps[0].image.url.includes("sd1.jpg"), true);
+  assert.equal(steps[1], "Bake until golden.");
+  const packed = packBook({
+    updatedAt: 3,
+    recipes: [{
+      id: "vid",
+      title: "Cookies",
+      ingredients: [{ name: "flour", amount: "1 cup" }],
+      steps: [{ text: "Mix the dough.", image: { url: "data:image/jpeg;base64," + "b".repeat(40), source: "video" } }, "Bake."],
+      image: { url: "https://i.ytimg.com/vi/kRQ9FTQwrMw/hqdefault.jpg", source: "video", credit: "The Bigley Basics", page: "https://www.youtube.com/shorts/kRQ9FTQwrMw" }
+    }]
+  });
+  assert.equal(packed.images["vid:s0"].startsWith("data:image/jpeg"), true);
+  assert.equal(packed.index.recipes[0].image.url.includes("ytimg.com"), true);
+  const back = unpackBook(packed.index, packed.images);
+  assert.equal(back.recipes[0].steps[0].text, "Mix the dough.");
+  assert.equal(back.recipes[0].steps[0].image.url.startsWith("data:image/jpeg"), true);
+  assert.equal(back.recipes[0].steps[1], "Bake.");
+});
+
+test("a one-line caption still yields ingredients and steps", () => {
+  const parsed = parseRecipeText("Lemon linguine Ingredients: • Salt • 1 pound linguine • 8 tablespoons unsalted butter Step 1: Boil the pasta. Step 2: Melt the butter.");
+  assert.equal(parsed.ingredients.some((item) => /linguine/.test(item.name)), true);
+  assert.equal(parsed.steps.length, 2);
+  assert.match(parsed.steps[0], /Boil/);
 });
 
 test("several photos of one recipe stay in page order", () => {

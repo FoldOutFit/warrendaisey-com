@@ -1,12 +1,14 @@
 import { guard, json } from "../../lib/http.js";
 import { asRecipes, extractJson } from "../../lib/jsontext.js";
 import { packBook, photoRecipe, unpackBook } from "../../lib/recipesbook.js";
+import { assignFrames, fetchVideo } from "./video.js";
 
 const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"];
 const VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const hits = [];
 const photoHits = [];
+const videoHits = [];
 
 function limited(list, max) {
   const log = list || hits;
@@ -308,8 +310,15 @@ function structurePrompt(kind, merge) {
   return "The text names a dish and its likely ingredients. Write one simple home recipe for it as JSON, using a sensible amount for every ingredient. " + shape;
 }
 
+function loosenCaption(text) {
+  return String(text || "")
+    .replace(/\s+(ingredients\s*:)/gi, "\n$1")
+    .replace(/\s+(step[\s\u00a0]*\d+\s*[:.)-])/gi, "\n$1")
+    .replace(/\s*•\s*/g, "\n");
+}
+
 export function parseRecipeText(text) {
-  const lines = String(text || "").split(/\r?\n/).map((line) => line.replace(/[*_#`]/g, "").trim()).filter(Boolean);
+  const lines = loosenCaption(text).split(/\r?\n/).map((line) => line.replace(/[*_#`]/g, "").trim()).filter(Boolean);
   let title = "";
   let mode = "";
   const ingredients = [];
@@ -321,13 +330,21 @@ export function parseRecipeText(text) {
     if (/^(?:method|steps?|directions?|instructions?)$/i.test(head)) { mode = "step"; continue; }
     if (/^(?:summary|notes?|serves|servings|prep|cook)\b/i.test(line) && !mode) continue;
     if (!title && !mode) { title = line.replace(/^recipe\s+(?:for\s+)?/i, "").replace(/^["“]|["”]$/g, ""); continue; }
-    const cleaned = line.replace(/^[-•]\s*/, "").replace(/^\d+[.)]\s*/, "");
+    const cleaned = line.replace(/^[-•*]\s*/, "").replace(/^\d+[.)]\s*/, "");
     if (!cleaned) continue;
-    if (mode === "step") steps.push(cleaned);
-    else if (mode === "ing") {
-      const match = cleaned.match(/^([\d./½¼¾\s-]+(?:cups?|tbsp|tablespoons?|tsp|teaspoons?|g|kg|ml|l|oz|lb|pounds?|cloves?|pinch(?:es)?)?\b)\s+(?:of\s+)?(.+)$/i);
-      ingredients.push(match ? { amount: match[1].trim(), name: match[2].trim() } : { amount: "", name: cleaned });
+    const stepLine = cleaned.match(/^step\s*\d+\s*[:.)-]\s*(.*)$/i);
+    if (stepLine) {
+      mode = "step";
+      if (stepLine[1]) steps.push(stepLine[1]);
+      continue;
     }
+    const amount = cleaned.match(/^([\d./½¼¾]+(?:\s+\d+\/\d+)?(?:\s*(?:cups?|tbsp|tablespoons?|tsp|teaspoons?|g|kg|ml|l|oz|lb|pounds?|cloves?|pinch(?:es)?))?)\s+(?:of\s+)?([A-Za-z].+)$/);
+    if (mode !== "step" && amount && /\d/.test(amount[1])) {
+      ingredients.push({ amount: amount[1].trim(), name: amount[2].trim() });
+      continue;
+    }
+    if (mode === "step") steps.push(cleaned);
+    else if (mode === "ing") ingredients.push({ amount: "", name: cleaned });
   }
   return { title, ingredients, steps };
 }
@@ -483,6 +500,64 @@ export default {
       } catch (err) {
         const status = err.status === 503 ? 503 : 502;
         return json({ error: err.message || "Couldn’t read that photo.", code: status === 503 ? "vision" : "" }, status, origin);
+      }
+    }
+    if (url.pathname === "/api/video" && request.method === "POST") {
+      const input = await request.json().catch(() => null);
+      const link = input && typeof input.url === "string" ? input.url.trim() : "";
+      if (!link) return json({ error: "Paste a video link." }, 400, origin);
+      if (limited(videoHits, 15)) return json({ error: "Video limit for this hour. Try again later." }, 429, origin);
+      try {
+        const clip = await fetchVideo(link);
+        let recipe = null;
+        let shaped = false;
+        if (env.AI && clip.text && clip.text.length >= 40) {
+          try {
+            const structured = await structureRecipe(env, "card", clip.text, false);
+            recipe = structured && structured.recipe;
+            shaped = true;
+          } catch { /* the caption parser below still makes a draft */ }
+        }
+        if (!recipe) {
+          const plain = parseRecipeText(clip.text);
+          const fallback = photoRecipe({
+            kind: "card",
+            title: plain.title || clip.title,
+            ingredients: plain.ingredients,
+            steps: plain.steps,
+            notes: ""
+          });
+          recipe = fallback && fallback.recipe;
+          if (recipe) clip.limits.push("The steps were read straight from the caption. Check every line before you save.");
+        }
+        if (!recipe) {
+          return json({
+            error: "That link didn’t include a recipe. YouTube descriptions and TikTok captions are what this can read.",
+            platform: clip.platform,
+            limits: clip.limits
+          }, 422, origin);
+        }
+        const credit = [clip.source.author ? "From " + clip.source.author + "." : "", clip.source.url].filter(Boolean).join(" ");
+        recipe = {
+          ...recipe,
+          title: recipe.title || clip.title,
+          steps: assignFrames(recipe.steps, clip.frames),
+          notes: [recipe.notes, credit].filter(Boolean).join(" ").slice(0, 600),
+          image: clip.source.thumbnail
+            ? { source: "video", url: clip.source.thumbnail, credit: clip.source.author || "", license: "", page: clip.source.url }
+            : recipe.image
+        };
+        return json({
+          ok: true,
+          platform: clip.platform,
+          shaped,
+          source: clip.source,
+          limits: clip.limits,
+          recipe
+        }, 200, origin);
+      } catch (err) {
+        const status = err.status === 400 || err.status === 422 ? err.status : 502;
+        return json({ error: err.message || "Couldn’t read that video.", platform: err.platform || "" }, status, origin);
       }
     }
     if (url.pathname !== "/api/recipes" || request.method !== "POST") {

@@ -25,7 +25,7 @@ export function recipeText(item) {
   const steps = Array.isArray(source.steps) ? source.steps : [];
   return [source.title, source.summary, source.cuisine, source.notes]
     .concat(ingredients.map((entry) => entry && (entry.name || entry.item)))
-    .concat(steps)
+    .concat(steps.map((step) => typeof step === "string" ? step : step && step.text))
     .join(" ")
     .toLowerCase();
 }
@@ -64,6 +64,18 @@ export function assignChapter(item) {
   return "sides";
 }
 
+function sanitizeStep(step) {
+  if (typeof step === "string") {
+    const text = clip(step, 500);
+    return text || null;
+  }
+  if (!step || typeof step !== "object") return null;
+  const text = clip(step.text || step.step, 500);
+  if (!text) return null;
+  const image = sanitizeImage(step.image);
+  return image ? { text, image } : text;
+}
+
 function clip(value, max) {
   return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
 }
@@ -98,7 +110,7 @@ export function sanitizeRecipe(item, index) {
     name: clip(entry && (entry.name || entry.item), 80),
     amount: clip(entry && (entry.amount || entry.qty), 80)
   })).filter((entry) => entry.name);
-  const steps = (Array.isArray(item.steps) ? item.steps : []).slice(0, 24).map((step) => clip(step, 500)).filter(Boolean);
+  const steps = (Array.isArray(item.steps) ? item.steps : []).slice(0, 24).map(sanitizeStep).filter(Boolean);
   if (!ingredients.length || !steps.length) return null;
   const minutes = Number(item.minutes);
   const servings = Number(item.servings);
@@ -153,13 +165,29 @@ export function sanitizeBook(input) {
 
 /* Data-URL photos are stored beside the index so one recipe image cannot
    blow the KV value limit. https URLs stay on the recipe. */
+function parkImage(images, key, image) {
+  if (!image || typeof image.url !== "string" || !image.url.startsWith("data:")) return image;
+  images[key] = image.url;
+  return { ...image, url: "", ref: key };
+}
+
+function restoreImage(image, map) {
+  if (!image || !image.ref) return image;
+  const url = map[image.ref] || "";
+  const next = { ...image, url };
+  delete next.ref;
+  return next;
+}
+
 export function packBook(input) {
   const clean = sanitizeBook(input);
   const images = {};
   const recipes = clean.recipes.map((recipe) => {
-    if (!recipe.image || !recipe.image.url.startsWith("data:")) return recipe;
-    images[recipe.id] = recipe.image.url;
-    return { ...recipe, image: { ...recipe.image, url: "", ref: recipe.id } };
+    const steps = recipe.steps.map((step, index) => {
+      if (!step || typeof step === "string" || !step.image) return step;
+      return { ...step, image: parkImage(images, recipe.id + ":s" + index, step.image) };
+    });
+    return { ...recipe, steps, image: parkImage(images, recipe.id, recipe.image) };
   });
   return {
     index: { updatedAt: clean.updatedAt, recipes, imgRefs: Object.keys(images) },
@@ -171,11 +199,12 @@ export function unpackBook(index, imageMap) {
   const stored = index && typeof index === "object" ? index : {};
   const map = imageMap || {};
   const recipes = (Array.isArray(stored.recipes) ? stored.recipes : []).map((recipe) => {
-    if (!recipe || !recipe.image || !recipe.image.ref) return recipe;
-    const url = map[recipe.image.ref] || "";
-    const image = { ...recipe.image, url };
-    delete image.ref;
-    return { ...recipe, image };
+    if (!recipe) return recipe;
+    const steps = Array.isArray(recipe.steps) ? recipe.steps.map((step) => {
+      if (!step || typeof step === "string" || !step.image) return step;
+      return { ...step, image: restoreImage(step.image, map) };
+    }) : recipe.steps;
+    return { ...recipe, steps, image: restoreImage(recipe.image, map) };
   });
   return sanitizeBook({ updatedAt: stored.updatedAt, recipes });
 }

@@ -550,3 +550,7 @@ html.standalone body { overscroll-behavior: none; }
 .photo-shot-tools { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 .photo-shot-tools button { min-height: 2.5rem; min-width: 2.5rem; }
 .photo-shots > .btn { margin-top: 0.55rem; }
+.video-row { display: flex; gap: 0.4rem; align-items: center; }
+.video-row input { flex: 1; min-width: 0; }
+.video-row .btn { flex: none; }
+.step-frame { display: block; width: min(100%, 16rem); max-height: 12rem; object-fit: cover; margin: 0.35rem 0 0.55rem; border-radius: 0.35rem; background: #efe4d4; }
