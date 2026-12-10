@@ -1,16 +1,15 @@
-/* Zooming out past the globe hands the view to a small three.js scene:
-   Earth and the Moon, then the solar system, then the Milky Way.
-   Textures are drawn on a canvas. Nothing is fetched. */
+/* Zooming out past the globe continues into space. Planets are drawn here,
+   not downloaded. Sizes and orbits are compressed so the system stays readable. */
 (function (global) {
   var PLANETS = [
-    { name: "Mercury", radius: 0.12, orbit: 6, color: "#b9b3a8", speed: 1.6 },
-    { name: "Venus", radius: 0.2, orbit: 8.2, color: "#e6d3a3", speed: 1.2 },
-    { name: "Earth", radius: 0.22, orbit: 11, color: "#3d7ec9", speed: 1 },
-    { name: "Mars", radius: 0.16, orbit: 14, color: "#c4553a", speed: 0.8 },
-    { name: "Jupiter", radius: 0.55, orbit: 19, color: "#d7b48a", speed: 0.45 },
-    { name: "Saturn", radius: 0.46, orbit: 24, color: "#ead7a1", speed: 0.34 },
-    { name: "Uranus", radius: 0.3, orbit: 29, color: "#9fd6d6", speed: 0.24 },
-    { name: "Neptune", radius: 0.3, orbit: 33, color: "#4c6cb3", speed: 0.18 }
+    { name: "Mercury", real: 0.38, orbit: 5.2, speed: 0.32, fact: "Smallest planet. A year there is 88 Earth days.", bands: ["#8d8680", "#c4b8a8", "#6e675f"] },
+    { name: "Venus", real: 0.95, orbit: 7.4, speed: 0.22, fact: "Hottest surface in the solar system, under a thick cloudy sky.", bands: ["#e6d2a2", "#c9a86a", "#f3e6c4"] },
+    { name: "Earth", real: 1, orbit: 9.6, speed: 0.16, fact: "The only world known to have life, oceans, and a breathable sky.", earth: true },
+    { name: "Mars", real: 0.53, orbit: 12.2, speed: 0.12, fact: "Olympus Mons, its volcano, is the tallest mountain on any planet.", bands: ["#c4553a", "#a33b28", "#e7b089"] },
+    { name: "Jupiter", real: 11.2, orbit: 18.5, speed: 0.055, fact: "The Great Red Spot is a storm wider than Earth.", bands: ["#e6d2b0", "#c48a5a", "#f4efe4", "#a85a42"] },
+    { name: "Saturn", real: 9.4, orbit: 23.2, speed: 0.04, fact: "Its rings are ice and rock, only a few dozen meters thick.", rings: true, bands: ["#ead7a1", "#d7c08a", "#f6edd4"] },
+    { name: "Uranus", real: 4, orbit: 27.4, speed: 0.028, fact: "It spins on its side, so its seasons last a generation.", bands: ["#b7ecec", "#7ec8c8", "#e7ffff"] },
+    { name: "Neptune", real: 3.9, orbit: 31.2, speed: 0.02, fact: "The windiest planet. Storms there outrun a jet.", bands: ["#3d5fad", "#27448a", "#8eb4e8"] }
   ];
 
   function canvasTexture(THREE, w, h, draw) {
@@ -19,52 +18,100 @@
     canvas.height = h;
     draw(canvas.getContext("2d"), w, h);
     var texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace || texture.colorSpace;
+    if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
     return texture;
+  }
+
+  function bandTexture(THREE, colors, mottled) {
+    return canvasTexture(THREE, 256, 128, function (g, w, h) {
+      var i;
+      for (i = 0; i < colors.length; i++) {
+        g.fillStyle = colors[i];
+        g.fillRect(0, Math.floor(i * h / colors.length), w, Math.ceil(h / colors.length) + 1);
+      }
+      if (!mottled) return;
+      g.globalAlpha = 0.35;
+      for (i = 0; i < 40; i++) {
+        g.fillStyle = i % 2 ? "#fff" : "#000";
+        g.fillRect((i * 47) % w, (i * 13) % h, 30 + (i % 5) * 8, 3);
+      }
+      g.globalAlpha = 1;
+    });
   }
 
   function earthTexture(THREE) {
     return canvasTexture(THREE, 256, 128, function (g, w, h) {
-      g.fillStyle = "#1d4e89";
+      var sea = g.createLinearGradient(0, 0, 0, h);
+      sea.addColorStop(0, "#d8e8f4");
+      sea.addColorStop(0.15, "#1a4f86");
+      sea.addColorStop(0.5, "#1d6aa8");
+      sea.addColorStop(0.85, "#1a4f86");
+      sea.addColorStop(1, "#eef4f8");
+      g.fillStyle = sea;
       g.fillRect(0, 0, w, h);
-      g.fillStyle = "#2f7d4a";
-      [[40, 30, 50, 36], [120, 28, 70, 40], [180, 50, 40, 28], [70, 70, 55, 24], [150, 78, 36, 18]].forEach(function (blob) {
+      g.fillStyle = "#2f8f4e";
+      [[30, 38, 28, 18], [78, 42, 34, 22], [150, 36, 42, 20], [200, 48, 22, 16], [60, 70, 26, 14], [170, 78, 30, 12], [110, 88, 18, 8]].forEach(function (blob) {
         g.beginPath();
-        g.ellipse(blob[0], blob[1], blob[2], blob[3], 0, 0, Math.PI * 2);
+        g.ellipse(blob[0], blob[1], blob[2], blob[3], 0.2, 0, Math.PI * 2);
         g.fill();
       });
-      g.fillStyle = "rgba(255,255,255,0.85)";
-      g.fillRect(0, 0, w, 10);
-      g.fillRect(0, h - 12, w, 12);
+      g.fillStyle = "rgba(255,255,255,0.55)";
+      g.beginPath();
+      g.ellipse(90, 30, 22, 6, 0.4, 0, Math.PI * 2);
+      g.fill();
     });
   }
 
   function moonTexture(THREE) {
     return canvasTexture(THREE, 128, 64, function (g, w, h) {
-      g.fillStyle = "#c5c1b8";
+      g.fillStyle = "#c9c3b8";
       g.fillRect(0, 0, w, h);
-      g.fillStyle = "#9b978e";
-      for (var i = 0; i < 18; i++) {
+      g.fillStyle = "#9a948a";
+      var i;
+      for (i = 0; i < 28; i++) {
         g.beginPath();
-        g.arc((i * 37) % w, (i * 19) % h, 2 + (i % 4), 0, Math.PI * 2);
+        g.arc((i * 41) % w, (i * 17) % h, 1.5 + (i % 5), 0, Math.PI * 2);
         g.fill();
       }
     });
   }
 
-  function spriteLabel(THREE, text) {
+  function coronaTexture(THREE) {
+    return canvasTexture(THREE, 128, 128, function (g) {
+      var glow = g.createRadialGradient(64, 64, 6, 64, 64, 64);
+      glow.addColorStop(0, "#fff8e4");
+      glow.addColorStop(0.25, "#ffd36a");
+      glow.addColorStop(0.55, "rgba(255,120,20,0.55)");
+      glow.addColorStop(1, "rgba(255,80,0,0)");
+      g.fillStyle = glow;
+      g.fillRect(0, 0, 128, 128);
+    });
+  }
+
+  function ringTexture(THREE) {
+    return canvasTexture(THREE, 256, 16, function (g, w, h) {
+      var bands = ["rgba(0,0,0,0)", "#d9c7a2", "rgba(0,0,0,0)", "#f4ead4", "#b89b72", "rgba(0,0,0,0)", "#efe2c8"];
+      var i;
+      for (i = 0; i < bands.length; i++) {
+        g.fillStyle = bands[i];
+        g.fillRect(Math.floor(i * w / bands.length), 0, Math.ceil(w / bands.length) + 1, h);
+      }
+    });
+  }
+
+  function spriteText(THREE, text, width) {
     var canvas = document.createElement("canvas");
-    canvas.width = 256;
+    canvas.width = width || 256;
     canvas.height = 64;
     var g = canvas.getContext("2d");
     g.font = "600 28px sans-serif";
-    g.fillStyle = "rgba(255,255,255,0.92)";
+    g.fillStyle = "rgba(255,255,255,0.94)";
     g.textAlign = "center";
     g.textBaseline = "middle";
-    g.fillText(text, 128, 32);
+    g.fillText(text, canvas.width / 2, 32);
     var material = new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false });
     var sprite = new THREE.Sprite(material);
-    sprite.scale.set(4, 1, 1);
+    sprite.scale.set(text.length > 10 ? 6 : 3.4, 0.9, 1);
     return sprite;
   }
 
@@ -73,12 +120,13 @@
     var wrap = document.createElement("div");
     wrap.id = "space";
     wrap.hidden = true;
-    wrap.innerHTML = '<p class="space-label" id="space-label"></p><p class="space-here" id="space-here" hidden>You are here</p>';
+    wrap.innerHTML = '<p class="space-label" id="space-label"></p><p class="space-here" id="space-here" hidden>You are here</p><p class="space-fact" id="space-fact" hidden></p><p class="space-credit">Planets drawn in the browser</p>';
     host.appendChild(wrap);
     var canvas = document.createElement("canvas");
     wrap.insertBefore(canvas, wrap.firstChild);
-    var state = { t: 0, active: false, running: false, renderer: null, scene: null, camera: null, built: false, moon: null, planets: [] };
+    var state = { t: 0, active: false, running: false, built: false, planets: [], pick: [] };
     var pinch = 0;
+    var look = null;
 
     function boot() {
       if (state.built) return Promise.resolve();
@@ -93,87 +141,146 @@
     }
 
     function build(THREE) {
-      var small = Math.min(host.clientWidth, host.clientHeight) < 700;
+      var small = Math.min(host.clientWidth, host.clientHeight) < 800;
+      var seg = small ? 20 : 28;
       var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
       renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, small ? 1 : 1.25));
       renderer.setSize(host.clientWidth, host.clientHeight, false);
       var scene = new THREE.Scene();
       scene.background = new THREE.Color("#02030a");
-      var camera = new THREE.PerspectiveCamera(50, host.clientWidth / Math.max(1, host.clientHeight), 0.1, 800);
-      var stars = new THREE.BufferGeometry();
-      var count = small ? 700 : 1600;
-      var positions = new Float32Array(count * 3);
-      for (var i = 0; i < count; i++) {
-        positions[i * 3] = (Math.random() - 0.5) * 400;
-        positions[i * 3 + 1] = (Math.random() - 0.5) * 200;
-        positions[i * 3 + 2] = (Math.random() - 0.5) * 400;
-      }
-      stars.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-      scene.add(new THREE.Points(stars, new THREE.PointsMaterial({ color: "#d7e4ff", size: 0.35, sizeAttenuation: true })));
+      var camera = new THREE.PerspectiveCamera(48, host.clientWidth / Math.max(1, host.clientHeight), 0.08, 900);
+      look = new THREE.Vector3();
 
-      var earthGroup = new THREE.Group();
-      var earth = new THREE.Mesh(new THREE.SphereGeometry(1, small ? 24 : 32, small ? 16 : 24), new THREE.MeshBasicMaterial({ map: earthTexture(THREE), transparent: true }));
-      earthGroup.add(earth);
-      var moon = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 12), new THREE.MeshBasicMaterial({ map: moonTexture(THREE), transparent: true }));
-      earthGroup.add(moon);
-      scene.add(earthGroup);
+      var starCount = small ? 900 : 2200;
+      var starPos = new Float32Array(starCount * 3);
+      var starCol = new Float32Array(starCount * 3);
+      var s;
+      for (s = 0; s < starCount; s++) {
+        var radius = 40 + Math.random() * 280;
+        var phi = Math.acos(2 * Math.random() - 1);
+        var theta = Math.random() * Math.PI * 2;
+        starPos[s * 3] = radius * Math.sin(phi) * Math.cos(theta);
+        starPos[s * 3 + 1] = radius * Math.cos(phi) * 0.55;
+        starPos[s * 3 + 2] = radius * Math.sin(phi) * Math.sin(theta);
+        var tint = 0.75 + Math.random() * 0.25;
+        starCol[s * 3] = tint;
+        starCol[s * 3 + 1] = tint * (0.9 + Math.random() * 0.1);
+        starCol[s * 3 + 2] = tint;
+      }
+      var starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+      starGeo.setAttribute("color", new THREE.BufferAttribute(starCol, 3));
+      scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ size: 0.55, vertexColors: true, sizeAttenuation: true })));
 
       var solar = new THREE.Group();
-      var sunMat = new THREE.SpriteMaterial({
-        map: canvasTexture(THREE, 128, 128, function (g) {
-          var glow = g.createRadialGradient(64, 64, 8, 64, 64, 64);
-          glow.addColorStop(0, "#fff6d0");
-          glow.addColorStop(0.4, "#ffb020");
-          glow.addColorStop(1, "rgba(255,120,0,0)");
-          g.fillStyle = glow;
-          g.fillRect(0, 0, 128, 128);
-        }),
-        transparent: true,
-        depthWrite: false
-      });
-      var sun = new THREE.Sprite(sunMat);
-      sun.scale.set(3.2, 3.2, 1);
+      var sun = new THREE.Mesh(new THREE.SphereGeometry(1.15, seg, seg), new THREE.MeshBasicMaterial({ color: "#fff4d2" }));
+      sun.userData = { name: "Sun", fact: "A star. About 109 Earths would fit across its face." };
       solar.add(sun);
-      var sunLabel = spriteLabel(THREE, "Sun");
-      sunLabel.position.set(0, 2.2, 0);
+      var corona = new THREE.Sprite(new THREE.SpriteMaterial({ map: coronaTexture(THREE), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      corona.scale.set(7.5, 7.5, 1);
+      solar.add(corona);
+      var sunLabel = spriteText(THREE, "Sun");
+      sunLabel.position.set(0, 2.4, 0);
       solar.add(sunLabel);
+      var pick = [sun];
+
       var planets = PLANETS.map(function (planet) {
-        var mesh = new THREE.Mesh(new THREE.SphereGeometry(planet.radius, 16, 12), new THREE.MeshBasicMaterial({ color: planet.color }));
-        var label = spriteLabel(THREE, planet.name);
-        label.scale.set(3.2, 0.8, 1);
+        var size = 0.18 + Math.pow(planet.real, 0.42) * 0.42;
+        var mapTex = planet.earth ? earthTexture(THREE) : bandTexture(THREE, planet.bands, planet.name === "Jupiter");
+        var mesh = new THREE.Mesh(new THREE.SphereGeometry(size, seg, Math.max(12, seg - 6)), new THREE.MeshBasicMaterial({ map: mapTex }));
+        mesh.userData = { name: planet.name, fact: planet.fact };
+        var label = spriteText(THREE, planet.name);
+        var orbit = new THREE.Mesh(
+          new THREE.RingGeometry(planet.orbit - 0.015, planet.orbit + 0.015, small ? 48 : 80),
+          new THREE.MeshBasicMaterial({ color: "#31445f", side: THREE.DoubleSide, transparent: true, opacity: 0.45 })
+        );
+        orbit.rotation.x = Math.PI / 2;
+        solar.add(orbit);
         solar.add(mesh);
         solar.add(label);
-        var ring = new THREE.Mesh(new THREE.RingGeometry(planet.orbit - 0.02, planet.orbit + 0.02, 64), new THREE.MeshBasicMaterial({ color: "#243044", side: THREE.DoubleSide }));
-        ring.rotation.x = Math.PI / 2;
-        solar.add(ring);
-        return { mesh: mesh, label: label, planet: planet };
+        pick.push(mesh);
+        var extra = null;
+        if (planet.earth) {
+          extra = new THREE.Mesh(
+            new THREE.SphereGeometry(size * 1.14, seg, 16),
+            new THREE.MeshBasicMaterial({ color: "#8fd4ff", transparent: true, opacity: 0.22, side: THREE.BackSide, depthWrite: false })
+          );
+          solar.add(extra);
+          var moon = new THREE.Mesh(new THREE.SphereGeometry(size * 0.27, 14, 10), new THREE.MeshBasicMaterial({ map: moonTexture(THREE) }));
+          moon.userData = { name: "Moon", fact: "About a quarter of Earth’s width, and the reason we have tides." };
+          solar.add(moon);
+          pick.push(moon);
+          planet.moon = moon;
+          planet.atmo = extra;
+        }
+        if (planet.rings) {
+          var ring = new THREE.Mesh(
+            new THREE.RingGeometry(size * 1.35, size * 2.25, 48),
+            new THREE.MeshBasicMaterial({ map: ringTexture(THREE), transparent: true, side: THREE.DoubleSide, depthWrite: false })
+          );
+          ring.rotation.x = Math.PI / 2.4;
+          solar.add(ring);
+          planet.ring = ring;
+        }
+        return { mesh: mesh, label: label, planet: planet, size: size };
       });
+
+      var beltCount = small ? 220 : 480;
+      var beltPos = new Float32Array(beltCount * 3);
+      var b;
+      for (b = 0; b < beltCount; b++) {
+        var br = 14.2 + Math.random() * 2.4;
+        var ba = Math.random() * Math.PI * 2;
+        beltPos[b * 3] = Math.cos(ba) * br;
+        beltPos[b * 3 + 1] = (Math.random() - 0.5) * 0.35;
+        beltPos[b * 3 + 2] = Math.sin(ba) * br;
+      }
+      var beltGeo = new THREE.BufferGeometry();
+      beltGeo.setAttribute("position", new THREE.BufferAttribute(beltPos, 3));
+      var belt = new THREE.Points(beltGeo, new THREE.PointsMaterial({ color: "#c8b49a", size: 0.08, sizeAttenuation: true }));
+      solar.add(belt);
       scene.add(solar);
 
       var galaxy = new THREE.Group();
-      var galaxyCount = small ? 3500 : 9000;
+      var galaxyCount = small ? 4200 : 9000;
       var galaxyPos = new Float32Array(galaxyCount * 3);
-      var here = { x: 0, y: 0, z: 0 };
-      for (var g = 0; g < galaxyCount; g++) {
+      var galaxyCol = new Float32Array(galaxyCount * 3);
+      var here = { x: Math.cos(1.05) * 26, y: 0.2, z: Math.sin(1.05) * 26 };
+      var g;
+      for (g = 0; g < galaxyCount; g++) {
+        var bulge = g < galaxyCount * 0.18;
         var arm = g % 4;
-        var radius = Math.pow(Math.random(), 0.55) * 70 + 4;
-        var theta = arm * (Math.PI / 2) + radius * 0.28 + (Math.random() - 0.5) * 0.4;
-        var x = Math.cos(theta) * radius;
-        var z = Math.sin(theta) * radius;
-        var y = (Math.random() - 0.5) * (2.2 - radius / 50);
-        galaxyPos[g * 3] = x;
-        galaxyPos[g * 3 + 1] = y;
-        galaxyPos[g * 3 + 2] = z;
-        if (g === 0) here = { x: Math.cos(0.9) * 28, y: 0, z: Math.sin(0.9) * 28 };
+        var rad = bulge ? Math.pow(Math.random(), 0.45) * 10 : 8 + Math.pow(Math.random(), 0.5) * 62;
+        var ang = bulge ? Math.random() * Math.PI * 2 : arm * (Math.PI / 2) + rad * 0.22 + (Math.random() - 0.5) * 0.35;
+        var gx = Math.cos(ang) * rad;
+        var gz = Math.sin(ang) * rad;
+        var gy = (Math.random() - 0.5) * (bulge ? 2.4 : 0.8);
+        galaxyPos[g * 3] = gx;
+        galaxyPos[g * 3 + 1] = gy;
+        galaxyPos[g * 3 + 2] = gz;
+        if (bulge) {
+          galaxyCol[g * 3] = 1;
+          galaxyCol[g * 3 + 1] = 0.92;
+          galaxyCol[g * 3 + 2] = 0.75;
+        } else if (g % 7 === 0) {
+          galaxyCol[g * 3] = 0.45;
+          galaxyCol[g * 3 + 1] = 0.32;
+          galaxyCol[g * 3 + 2] = 0.55;
+        } else {
+          galaxyCol[g * 3] = 0.75;
+          galaxyCol[g * 3 + 1] = 0.82;
+          galaxyCol[g * 3 + 2] = 1;
+        }
       }
       var galaxyGeo = new THREE.BufferGeometry();
       galaxyGeo.setAttribute("position", new THREE.BufferAttribute(galaxyPos, 3));
-      galaxy.add(new THREE.Points(galaxyGeo, new THREE.PointsMaterial({ color: "#efe6ff", size: 0.45, sizeAttenuation: true })));
-      var hereMark = spriteLabel(THREE, "You are here");
-      hereMark.position.set(here.x, 2.4, here.z);
-      hereMark.scale.set(14, 3.5, 1);
+      galaxyGeo.setAttribute("color", new THREE.BufferAttribute(galaxyCol, 3));
+      galaxy.add(new THREE.Points(galaxyGeo, new THREE.PointsMaterial({ size: 0.42, vertexColors: true, sizeAttenuation: true })));
+      var hereMark = spriteText(THREE, "You are here", 320);
+      hereMark.position.set(here.x, 3.2, here.z);
+      hereMark.scale.set(16, 3.2, 1);
       galaxy.add(hereMark);
-      var hereDot = new THREE.Mesh(new THREE.SphereGeometry(0.55, 12, 8), new THREE.MeshBasicMaterial({ color: "#ffd36a" }));
+      var hereDot = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 8), new THREE.MeshBasicMaterial({ color: "#ffd36a" }));
       hereDot.position.set(here.x, 0, here.z);
       galaxy.add(hereDot);
       scene.add(galaxy);
@@ -181,28 +288,34 @@
       state.renderer = renderer;
       state.scene = scene;
       state.camera = camera;
-      state.earthGroup = earthGroup;
       state.solar = solar;
       state.galaxy = galaxy;
-      state.moon = moon;
       state.planets = planets;
+      state.sunLabel = sunLabel;
+      state.belt = belt;
       state.here = here;
+      state.pick = pick;
+      state.ray = new THREE.Raycaster();
       state.built = true;
       resize();
     }
 
     function resize() {
       if (!state.renderer || !state.camera) return;
-      var width = host.clientWidth;
-      var height = host.clientHeight;
+      var width = Math.max(1, host.clientWidth);
+      var height = Math.max(1, host.clientHeight);
       state.renderer.setSize(width, height, false);
-      state.camera.aspect = width / Math.max(1, height);
+      state.camera.aspect = width / height;
       state.camera.updateProjectionMatrix();
     }
 
     function show(on) {
       state.active = on;
       wrap.hidden = !on;
+      if (!on) {
+        var fact = document.getElementById("space-fact");
+        if (fact) fact.hidden = true;
+      }
       if (on && !state.running) loop();
       if (!on && map) map.resize();
     }
@@ -211,42 +324,63 @@
       var node = document.getElementById("space-label");
       var here = document.getElementById("space-here");
       if (!node) return;
-      if (state.t < 0.34) node.textContent = "Earth";
-      else if (state.t < 0.68) node.textContent = "Solar system";
+      if (state.t < 0.22) node.textContent = "Earth";
+      else if (state.t < 0.4) node.textContent = "The Moon";
+      else if (state.t < 0.72) node.textContent = "Solar system";
       else node.textContent = "Milky Way";
-      if (here) here.hidden = state.t < 0.68;
+      if (here) here.hidden = state.t < 0.72;
     }
+
+    function lerp(a, b, u) { return a + (b - a) * u; }
 
     function frame() {
       var t = state.t;
-      var earthFade = t < 0.28 ? 1 : t < 0.4 ? 1 - (t - 0.28) / 0.12 : 0;
-      var solarFade = t < 0.22 ? 0 : t < 0.36 ? (t - 0.22) / 0.14 : t < 0.62 ? 1 : t < 0.74 ? 1 - (t - 0.62) / 0.12 : 0;
-      var galaxyFade = t < 0.6 ? 0 : t < 0.74 ? (t - 0.6) / 0.14 : 1;
-      state.earthGroup.visible = earthFade > 0.02;
+      var time = performance.now() / 1000;
+      var solarFade = t < 0.62 ? 1 : t < 0.78 ? 1 - (t - 0.62) / 0.16 : 0;
+      var galaxyFade = t < 0.58 ? 0 : t < 0.74 ? (t - 0.58) / 0.16 : 1;
       state.solar.visible = solarFade > 0.02;
       state.galaxy.visible = galaxyFade > 0.02;
-      state.earthGroup.traverse(function (obj) { if (obj.material && obj.material.opacity !== undefined && obj.material.transparent) obj.material.opacity = earthFade; });
-      state.moon.position.set(Math.cos(performance.now() / 4000) * 2.1, 0.15, Math.sin(performance.now() / 4000) * 2.1);
-      var spin = performance.now() / 5000;
+      var earthEntry = null;
       state.planets.forEach(function (entry) {
-        var angle = spin * entry.planet.speed;
-        entry.mesh.position.set(Math.cos(angle) * entry.planet.orbit, 0, Math.sin(angle) * entry.planet.orbit);
-        entry.label.position.set(entry.mesh.position.x, entry.planet.radius + 0.7, entry.mesh.position.z);
+        var angle = time * entry.planet.speed + entry.planet.orbit;
+        var x = Math.cos(angle) * entry.planet.orbit;
+        var z = Math.sin(angle) * entry.planet.orbit;
+        entry.mesh.position.set(x, 0, z);
+        entry.mesh.rotation.y = time * 0.15;
+        entry.label.position.set(x, entry.size + 0.85, z);
+        if (entry.planet.moon) {
+          var moonAngle = time * 0.7;
+          entry.planet.moon.position.set(x + Math.cos(moonAngle) * (entry.size + 0.85), 0.05, z + Math.sin(moonAngle) * (entry.size + 0.85));
+        }
+        if (entry.planet.ring) entry.planet.ring.position.set(x, 0, z);
+        if (entry.planet.atmo) entry.planet.atmo.position.set(x, 0, z);
+        if (entry.planet.earth) earthEntry = entry;
+        var dist = state.camera.position.distanceTo(entry.mesh.position);
+        entry.label.material.opacity = Math.max(0, Math.min(1, 1 - (dist - 6) / 26));
       });
-      if (t < 0.36) {
-        var pull = 4.2 + t / 0.36 * 18;
-        state.camera.position.set(pull * 0.35, pull * 0.22, pull);
-        state.camera.lookAt(0, 0, 0);
+      state.sunLabel.material.opacity = Math.max(0, Math.min(1, 1 - (state.camera.position.length() - 10) / 30));
+      state.belt.rotation.y = time * 0.01;
+
+      var earth = earthEntry ? earthEntry.mesh.position : look;
+      var cam;
+      if (t < 0.28) {
+        var close = lerp(2.4, 7.5, t / 0.28);
+        cam = { x: earth.x + close * 0.45, y: close * 0.28, z: earth.z + close };
+        look.copy(earth);
       } else if (t < 0.7) {
-        var span = (t - 0.36) / 0.34;
-        var dist = 16 + span * 42;
-        state.camera.position.set(dist * 0.2, dist * 0.55, dist);
-        state.camera.lookAt(0, 0, 0);
+        var span = (t - 0.28) / 0.42;
+        var dist = lerp(14, 48, span);
+        var from = { x: earth.x + 6, y: 4, z: earth.z + 10 };
+        cam = { x: lerp(from.x, dist * 0.25, span), y: lerp(from.y, dist * 0.62, span), z: lerp(from.z, dist, span) };
+        look.set(lerp(earth.x, 0, span), 0, lerp(earth.z, 0, span));
       } else {
-        var far = 40 + (t - 0.7) / 0.3 * 150;
-        state.camera.position.set(state.here.x + far * 0.15, far, state.here.z + far * 0.2);
-        state.camera.lookAt(0, 0, 0);
+        var far = lerp(36, 190, (t - 0.7) / 0.3);
+        var mid = { x: 12, y: 30, z: 36 };
+        cam = { x: lerp(mid.x, state.here.x + far * 0.12, (t - 0.7) / 0.3), y: lerp(mid.y, far, (t - 0.7) / 0.3), z: lerp(mid.z, state.here.z + far * 0.16, (t - 0.7) / 0.3) };
+        look.set(lerp(0, 0, 1), 0, lerp(0, 0, 1));
       }
+      state.camera.position.set(cam.x, cam.y, cam.z);
+      state.camera.lookAt(look);
       label();
       state.renderer.render(state.scene, state.camera);
     }
@@ -258,12 +392,33 @@
       requestAnimationFrame(loop);
     }
 
+    function showFact(data) {
+      var node = document.getElementById("space-fact");
+      if (!node || !data) return;
+      node.hidden = false;
+      node.textContent = data.name + " — " + data.fact;
+    }
+
+    wrap.addEventListener("click", function (event) {
+      if (!state.active || !state.ray || !state.camera) return;
+      if (event.target && event.target.id === "space-fact") return;
+      var rect = canvas.getBoundingClientRect();
+      var pointer = {
+        x: ((event.clientX - rect.left) / rect.width) * 2 - 1,
+        y: -((event.clientY - rect.top) / rect.height) * 2 + 1
+      };
+      state.ray.setFromCamera(pointer, state.camera);
+      var hits = state.ray.intersectObjects(state.pick, false);
+      if (hits[0] && hits[0].object.userData && hits[0].object.userData.name) showFact(hits[0].object.userData);
+    });
+
+    function showWrap(on) { show(on); }
+
     function nudge(delta) {
-      var next = Math.max(0, Math.min(1, state.t + delta));
-      state.t = next;
-      if (next <= 0) { show(false); return; }
+      state.t = Math.max(0, Math.min(1, state.t + delta));
+      if (state.t <= 0) { showWrap(false); return; }
       if (!state.active) {
-        boot().then(function () { show(true); }, function (err) {
+        boot().then(function () { showWrap(true); }, function (err) {
           var node = document.getElementById("status");
           if (node) { node.hidden = false; node.textContent = err.message; }
         });
@@ -287,7 +442,6 @@
       if (event.touches.length !== 2) return;
       var next = touchDistance(event);
       var zoomedOut = map.getZoom() <= map.getMinZoom() + 0.05;
-      var zoomingOut = next < pinch;
       if ((state.active || zoomedOut) && Math.abs(next - pinch) > 2) {
         event.preventDefault();
         nudge((pinch - next) * 0.0022);
@@ -300,7 +454,7 @@
       nudge: nudge,
       resize: resize,
       active: function () { return state.active; },
-      close: function () { state.t = 0; show(false); }
+      close: function () { state.t = 0; showWrap(false); }
     };
   }
 

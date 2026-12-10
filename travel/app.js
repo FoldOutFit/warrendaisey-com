@@ -64,6 +64,10 @@
     function stop(city, country, admin, lat, lon, arrive, depart) {
       return { id: uid(), city: city, country: country, admin: admin || "", lat: lat, lon: lon, arrive: arrive, depart: depart };
     }
+    data.contacts = [
+      { id: "c1", name: "Ava Chen", org: "", phones: [], emails: [], address: { city: "Seattle", country: "USA", formatted: "Seattle" }, note: "", cityOverride: "Seattle", lat: 47.6062, lon: -122.3321, geoSource: "sample" },
+      { id: "c2", name: "Omar Haddad", org: "", phones: [], emails: [], address: { city: "Marrakesh", country: "Morocco", formatted: "Marrakesh" }, note: "", cityOverride: "Marrakesh", lat: 31.6295, lon: -7.9811, geoSource: "sample" }
+    ];
     data.trips = [
       { id: "lon", title: "London", start: "2024-03-12", end: "2024-03-18", stops: [stop("London", "GB", "", 51.5074, -0.1278, "2024-03-12", "2024-03-18")] },
       { id: "mar", title: "Marrakesh", start: "2024-11-02", end: "2024-11-09", stops: [
@@ -176,6 +180,7 @@
                 '<button type="button" class="tbtn" data-action="lock">Lock</button>' +
               '</div>' +
             '</div>' +
+            '<button type="button" class="people-switch" id="people-switch" data-action="toggle-contacts" aria-pressed="false" aria-label="Show people on this map"><span class="people-knob" aria-hidden="true"></span><span>Show people</span></button>' +
             '<p class="banner" hidden></p>' +
           '</header>' +
           '<div class="body">' +
@@ -265,6 +270,20 @@
       btn.setAttribute("aria-pressed", on ? "true" : "false");
       btn.setAttribute("aria-current", on ? "page" : "false");
     });
+    syncPeopleSwitch();
+  }
+  function peoplePref(name) { return "wd-travel-people-" + name; }
+  function contactsShown() {
+    if (view === "contacts") return true;
+    if (view !== "places" && view !== "itinerary" && view !== "recap") return false;
+    try { return localStorage.getItem(peoplePref(view)) === "1"; }
+    catch (err) { return false; }
+  }
+  function syncPeopleSwitch() {
+    var button = document.getElementById("people-switch");
+    if (!button) return;
+    var shown = view !== "contacts" && contactsShown();
+    button.setAttribute("aria-pressed", shown ? "true" : "false");
   }
   function peopleRows(limit) {
     var list = state.contacts.slice(0, limit || state.contacts.length);
@@ -551,6 +570,14 @@
     if (!btn) return;
     var action = btn.dataset.action;
     if (action === "open") applyOpen(btn.dataset.section, false);
+    else if (action === "toggle-contacts") {
+      if (view === "places" || view === "itinerary" || view === "recap") {
+        try { localStorage.setItem(peoplePref(view), contactsShown() ? "0" : "1"); } catch (err) {}
+        syncPeopleSwitch();
+        syncLayers();
+        refreshClusterLabels();
+      }
+    }
     else if (action === "period") { state.period = btn.dataset.period; refresh(); }
     else if (action === "import-trip") openImport();
     else if (action === "analyze-text") analyzeText();
@@ -1153,6 +1180,8 @@
     if (!map || !map.getLayer("country-fill")) return;
     layerSet(["country-fill", "country-line", "state-fill", "state-line", "cities"], view === "places");
     layerSet(["contact-pts", "clusters"], view === "contacts");
+    layerSet(["contact-overlay"], contactsShown() && view !== "contacts");
+    layerSet(["clusters"], contactsShown());
     layerSet(["arcs-glow", "arcs-core"], view === "recap");
     layerSet(["route-line", "route-stops"], view === "itinerary");
     paintRoute();
@@ -1189,7 +1218,7 @@
   function refreshClusterLabels() {
     clusterMarkers.forEach(function (marker) { marker.remove(); });
     clusterMarkers = [];
-    if (!map || !map.getSource("contacts") || view !== "contacts") return;
+    if (!map || !map.getSource("contacts") || !contactsShown()) return;
     var seen = {};
     var features = [];
     try { features = map.querySourceFeatures("contacts"); }
@@ -1281,7 +1310,8 @@
       map.addLayer({ id: "cities", type: "circle", source: "cities", paint: { "circle-radius": 4.5, "circle-color": "#ffd36a", "circle-stroke-width": 1.5, "circle-stroke-color": "#ffffff" } });
       map.addLayer({ id: "clusters", type: "circle", source: "contacts", filter: ["has", "point_count"], paint: { "circle-color": "#1c6cff", "circle-radius": 16, "circle-stroke-width": 2, "circle-stroke-color": "#d7f3ff" } });
       map.addLayer({ id: "contact-pts", type: "circle", source: "contacts", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": 6, "circle-color": "#7fd0ff", "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });
-      ["contact-pts", "clusters", "country-fill", "state-fill", "cities"].forEach(function (id) {
+      map.addLayer({ id: "contact-overlay", type: "circle", source: "contacts", filter: ["!", ["has", "point_count"]], layout: { visibility: "none" }, paint: { "circle-radius": 8, "circle-color": "#e456c8", "circle-stroke-width": 3, "circle-stroke-color": "#fff7fb" } });
+      ["contact-pts", "contact-overlay", "clusters", "country-fill", "state-fill", "cities"].forEach(function (id) {
         map.on("mouseenter", id, function () { map.getCanvas().style.cursor = "pointer"; });
         map.on("mouseleave", id, function () { if (!placingId) map.getCanvas().style.cursor = ""; });
       });
@@ -1320,7 +1350,7 @@
     map.on("idle", refreshClusterLabels);
     map.on("click", function (event) {
       if (!placingId) {
-        var layers = ["contact-pts", "clusters", "cities", "state-fill", "country-fill"].filter(function (id) { return map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none"; });
+        var layers = ["contact-overlay", "contact-pts", "clusters", "cities", "state-fill", "country-fill"].filter(function (id) { return map.getLayer(id) && map.getLayoutProperty(id, "visibility") !== "none"; });
         var hits = layers.length ? map.queryRenderedFeatures(event.point, { layers: layers }) : [];
         if (!hits.length) return;
         var feature = hits[0];
@@ -1330,7 +1360,7 @@
           });
           return;
         }
-        if (feature.layer.id === "contact-pts") { openContact(feature.properties.id); return; }
+        if (feature.layer.id === "contact-pts" || feature.layer.id === "contact-overlay") { openContact(feature.properties.id); return; }
         if (feature.layer.id === "state-fill") { fly({ lat: event.lngLat.lat, lon: event.lngLat.lng }, 5); return; }
         if (feature.layer.id === "country-fill") {
           var iso = feature.properties.iso || feature.id;
