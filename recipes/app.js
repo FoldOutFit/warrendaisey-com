@@ -32,6 +32,7 @@
   var page = 0;
   var singlePref = false;
   var armRemove = "";
+  var photoDraft = "";
   var draft = emptyDraft();
   var justOpened = false;
   var flipJob = null;
@@ -278,19 +279,28 @@
       CHAPTERS.map(function (chapter) {
         return '<option value="' + chapter.id + '"' + (draft.chapter === chapter.id ? " selected" : "") + ">" + esc(chapter.name) + "</option>";
       }).join("");
+    var banner = photoDraft === "guess"
+      ? '<p class="guess-banner">AI guess. Check it, then tap Add page. Nothing is saved yet.</p>'
+      : photoDraft === "card"
+        ? '<p class="guess-banner">Read from the photo. Fix anything off, then tap Add page. Nothing is saved yet.</p>'
+        : "";
     return '<form id="compose">' +
+      banner +
       '<label class="stack"><span>Title</span><input type="text" name="title" maxlength="120" value="' + esc(draft.title) + '" placeholder="Sunday gravy"></label>' +
       '<label class="stack"><span>Cooking method</span>' + heatSeg(draft.heat || "stovetop") + "</label>" +
       '<label class="stack"><span>Chapter</span><select name="chapter">' + chapterOptions + "</select></label>" +
       '<label class="stack"><span>Photograph</span><div class="photo-row"><label class="ink-link file-label">Choose a photo<input type="file" id="photo-file" accept="image/*"></label>' +
       '<span>or</span></div><input type="url" name="photoUrl" placeholder="https://…" value="' + esc(draft.photoUrl) + '"></label>' +
+      '<div class="stack"><span>Read a recipe from a photo</span><div class="photo-read">' +
+      '<label class="ink-link file-label">Take a photo<input type="file" id="photo-camera" accept="image/*" capture="environment"></label>' +
+      '<label class="ink-link file-label">Choose a photo<input type="file" id="photo-read" accept="image/*"></label></div></div>' +
       preview +
       '<label class="stack"><span>Ingredients</span>' + ingredients +
       '<button type="button" class="ink-link" id="add-ing">Add an ingredient</button></label>' +
       '<label class="stack"><span>Steps</span>' + steps +
       '<button type="button" class="ink-link" id="add-step">Add a step</button></label>' +
       '<label class="stack"><span>Notes</span><textarea name="notes" maxlength="600" placeholder="Rest it. It tastes better tomorrow.">' + esc(draft.notes) + "</textarea></label>" +
-      '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit">Save this page</button></div>' +
+      '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit" id="save-page">' + (photoDraft ? "Add page" : "Save this page") + "</button></div>" +
       '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
       '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
   }
@@ -481,6 +491,7 @@
     var addNew = document.getElementById("add-new");
     if (addNew) addNew.addEventListener("click", function () {
       draft = emptyDraft();
+      photoDraft = "";
       message = "";
       bad = false;
       render();
@@ -537,6 +548,15 @@
           var img = document.getElementById("photo-preview");
           if (img) { img.hidden = false; img.src = url; img.alt = "Recipe photo preview"; }
         }, function () { toast("That photo didn’t load. Try a JPEG or PNG."); });
+      });
+      ["photo-camera", "photo-read"].forEach(function (id) {
+        var input = document.getElementById(id);
+        if (!input) return;
+        input.addEventListener("change", function () {
+          var picked = input.files && input.files[0];
+          input.value = "";
+          if (picked) readPhoto(picked);
+        });
       });
     }
     var addIng = document.getElementById("add-ing");
@@ -691,11 +711,18 @@
     node.style.width = rect.width + "px";
     node.style.height = rect.height + "px";
     node.style.transformOrigin = opts.hinge === "left" ? "left center" : "right center";
-    node.innerHTML = '<div class="sheet front">' + stripIds(opts.frontHTML) + '<div class="shade"></div></div>' +
-      '<div class="sheet back">' + stripIds(opts.backHTML) + "</div>";
+    node.innerHTML = '<div class="sheet front">' + stripIds(opts.frontHTML) + '<div class="shade"></div><div class="curl"></div></div>' +
+      '<div class="sheet back">' + stripIds(opts.backHTML) + '<div class="shade"></div></div>';
+    var shadow = document.createElement("div");
+    shadow.className = "flip-shadow";
+    shadow.style.left = (rect.left - host.left + rect.width * 0.12) + "px";
+    shadow.style.top = (rect.top - host.top + rect.height * 0.08) + "px";
+    shadow.style.width = (rect.width * 0.76) + "px";
+    shadow.style.height = (rect.height * 0.84) + "px";
+    book.appendChild(shadow);
     book.appendChild(node);
     if (opts.clip) book.classList.add("clip-flip");
-    flipJob = { node: node, book: book, underEl: opts.underEl, original: original, onCommit: opts.onCommit, hinge: opts.hinge, width: rect.width, p: 0 };
+    flipJob = { node: node, shadow: shadow, book: book, underEl: opts.underEl, original: original, onCommit: opts.onCommit, hinge: opts.hinge, width: rect.width, p: 0 };
     setFlipProgress(0);
     return flipJob;
   }
@@ -703,9 +730,14 @@
     if (!flipJob) return;
     flipJob.p = Math.max(0, Math.min(1, p));
     var deg = (flipJob.hinge === "left" ? -180 : 180) * flipJob.p;
-    flipJob.node.style.transform = "rotateY(" + deg + "deg)";
-    var shade = flipJob.node.querySelector(".shade");
-    if (shade) shade.style.opacity = String(Math.sin(flipJob.p * Math.PI));
+    var lift = Math.sin(flipJob.p * Math.PI) * 22;
+    flipJob.node.style.setProperty("--p", String(flipJob.p));
+    flipJob.node.style.transform = "rotateY(" + deg + "deg) translateZ(" + lift + "px)";
+    if (flipJob.shadow) {
+      var shift = (flipJob.hinge === "left" ? -1 : 1) * flipJob.p * Math.min(flipJob.width * 0.22, 72);
+      flipJob.shadow.style.transform = "translate3d(" + shift + "px, 10px, 0)";
+      flipJob.shadow.style.opacity = String(Math.sin(flipJob.p * Math.PI) * 0.85);
+    }
   }
   function finishFlip(commit) {
     var job = flipJob;
@@ -728,6 +760,7 @@
   function settleFlip(job, commit) {
     if (flipJob !== job) return;
     job.node.remove();
+    if (job.shadow) job.shadow.remove();
     job.book.classList.remove("clip-flip");
     flipJob = null;
     if (commit) job.onCommit();
@@ -765,11 +798,9 @@
   function onPointerUp(event) {
     if (!pointer || (event.pointerId != null && event.pointerId !== pointer.id)) return;
     var active = pointer.active;
-    var dir = pointer.dir;
-    var flick = dir && ((dir > 0 && pointer.x - event.clientX > 70) || (dir < 0 && event.clientX - pointer.x > 70));
     pointer = null;
     if (!active || !flipJob) return;
-    finishFlip(flipJob.p > 0.27 || (flick && flipJob.p > 0.08));
+    finishFlip(flipJob.p >= 0.5);
   }
   function beginDrag(dir) {
     readForm();
@@ -799,12 +830,84 @@
     if (flipJob) flipJob.playing = false;
   }
 
-  function compressFile(file) {
+  function readPhoto(file) {
+    readForm();
+    message = "Reading the photo…";
+    bad = false;
+    render();
+    compressFile(file, 768).then(function (url) {
+      if (preview()) {
+        applyPhotoDraft({
+          kind: "dish",
+          recipe: {
+            title: "Skillet lime chicken",
+            summary: "A likely recipe from the photo.",
+            heat: "stovetop",
+            chapter: "chicken",
+            notes: "Check the amounts before you add the page.",
+            ingredients: [
+              { name: "chicken thighs", amount: "400 g" },
+              { name: "lime", amount: "1" }
+            ],
+            steps: ["Heat the pan.", "Cook the chicken.", "Finish with lime."]
+          }
+        }, url);
+        return;
+      }
+      WdApi.request("recipes", "/api/photo", { method: "POST", body: { image: url } }).then(function (res) {
+        if (res.status === 404 || res.status === 503 || (res.json && res.json.code === "vision")) {
+          message = "Photo recipes need a cookbook update. Deploy wd-recipes, then try this photo again.";
+          bad = true;
+          render();
+          return;
+        }
+        if (!res.ok || !res.json || !res.json.recipe) {
+          message = (res.json && res.json.error) || "That photo didn’t come back as a recipe.";
+          bad = true;
+          render();
+          return;
+        }
+        applyPhotoDraft(res.json, url);
+      }, function () {
+        message = "The recipe worker isn’t reachable yet.";
+        bad = true;
+        render();
+      });
+    }, function () {
+      message = "That photo didn’t load. Try a JPEG or PNG.";
+      bad = true;
+      render();
+    });
+  }
+  function applyPhotoDraft(payload, url) {
+    var recipe = payload.recipe || {};
+    draft = emptyDraft();
+    draft.title = recipe.title || "";
+    draft.heat = recipe.heat === "microwave" || recipe.heat === "oven" ? recipe.heat : "stovetop";
+    draft.chapter = recipe.chapter || "";
+    draft.notes = recipe.notes || "";
+    draft.ingredients = (recipe.ingredients || []).map(function (item) {
+      return { amount: item.amount || "", name: item.name || "" };
+    });
+    if (!draft.ingredients.length) draft.ingredients = [{ amount: "", name: "" }];
+    draft.steps = (recipe.steps || []).slice();
+    if (!draft.steps.length) draft.steps = [""];
+    draft.photoData = url || "";
+    photoDraft = payload.kind === "card" ? "card" : "guess";
+    message = "";
+    bad = false;
+    open = true;
+    aiOpen = false;
+    page = 0;
+    saveLocal();
+    render();
+  }
+  function compressFile(file, maxSize) {
     return new Promise(function (resolve, reject) {
       var objectUrl = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function () {
-        var max = 1000;
+        var max = maxSize || 1000;
         var scale = Math.min(1, max / Math.max(img.width, img.height));
         var canvas = document.createElement("canvas");
         canvas.width = Math.max(1, Math.round(img.width * scale));
@@ -880,6 +983,7 @@
     made.chapter = draft.chapter || assignChapter(made);
     recipes.push(made);
     draft = emptyDraft();
+    photoDraft = "";
     message = "";
     bad = false;
     updatedAt = Date.now();

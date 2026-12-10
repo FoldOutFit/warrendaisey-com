@@ -1,8 +1,9 @@
 import { guard, json } from "../../lib/http.js";
 import { asRecipes, extractJson } from "../../lib/jsontext.js";
-import { packBook, unpackBook } from "../../lib/recipesbook.js";
+import { packBook, photoRecipe, unpackBook } from "../../lib/recipesbook.js";
 
 const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"];
+const VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
 const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const hits = [];
 
@@ -180,6 +181,76 @@ async function writeBook(env, input) {
   return unpackBook(packed.index, packed.images);
 }
 
+function visionPrompt() {
+  return [
+    "Look at the image and return JSON only. No markdown.",
+    "If it is a written recipe, cookbook page, or recipe card, set kind to \"card\" and transcribe the title, ingredients with amounts, and steps. Do not invent amounts that are not written.",
+    "If it is a photo of a cooked dish and there is no written recipe, set kind to \"dish\" and infer one likely home recipe.",
+    "Return {kind, title, summary, notes, heat, chapter, ingredients, steps}.",
+    "ingredients is an array of {name, amount}. steps is an array of short imperative sentences.",
+    "heat is one of microwave, stovetop, oven.",
+    "chapter is one of breakfast, appetizers, soups, pasta, chicken, beef, seafood, vegetarian, sides, desserts, drinks, microwave."
+  ].join(" ");
+}
+
+function visionText(result) {
+  if (!result) return "";
+  if (typeof result === "string") return result;
+  if (typeof result.response === "string") return result.response;
+  if (typeof result.description === "string") return result.description;
+  if (result.result && typeof result.result === "string") return result.result;
+  if (result.result && typeof result.result.response === "string") return result.result.response;
+  return "";
+}
+
+async function readPhoto(env, dataUrl) {
+  const messages = [
+    { role: "system", content: visionPrompt() },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Read this photo and return the JSON." },
+        { type: "image_url", image_url: { url: dataUrl } }
+      ]
+    }
+  ];
+  let last = "Workers AI could not read that photo.";
+  try {
+    const result = await env.AI.run(VISION_MODEL, { messages, max_tokens: 1400 });
+    const parsed = photoRecipe(extractJson(visionText(result)));
+    if (parsed) return parsed;
+    last = "The photo model returned no usable recipe.";
+  } catch (err) {
+    last = err.message || last;
+  }
+  const bare = dataUrl.replace(/^data:image\/\w+;base64,/, "");
+  let bytes;
+  try {
+    const binary = atob(bare);
+    bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  } catch (err) {
+    throw new Error(last);
+  }
+  try {
+    const result = await env.AI.run(VISION_MODEL, {
+      prompt: visionPrompt(),
+      image: Array.from(bytes),
+      max_tokens: 1400
+    });
+    const parsed = photoRecipe(extractJson(visionText(result)));
+    if (parsed) return parsed;
+  } catch (err) {
+    last = err.message || last;
+  }
+  const missing = /not found|no such model|invalid model|unknown model/i.test(last);
+  const error = new Error(missing
+    ? "Photo reading needs the vision model on wd-recipes. Deploy the worker update, then try again."
+    : last);
+  error.status = missing ? 503 : 502;
+  throw error;
+}
+
 async function withImage(env, recipe) {
   const found = await photo(recipe.image_query, recipe.title);
   if (found) return { ...recipe, image: found };
@@ -221,6 +292,24 @@ export default {
         return json(await writeBook(env, input), 200, origin);
       } catch (err) {
         return json({ error: "Couldn’t save the cookbook." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/photo" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Photo reading needs the vision model on wd-recipes. Deploy the worker update, then try again.", code: "vision" }, 503, origin);
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 500000) return json({ error: "That photo is too large. Try a smaller one." }, 413, origin);
+      const input = await request.json().catch(() => null);
+      const image = input && typeof input.image === "string" ? input.image.trim() : "";
+      if (!/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=\s]+$/i.test(image) || image.length > 400000) {
+        return json({ error: "Send a JPEG photo." }, 400, origin);
+      }
+      if (limited()) return json({ error: "Recipe limit for this hour. Try again later." }, 429, origin);
+      try {
+        const read = await readPhoto(env, image);
+        return json(read, 200, origin);
+      } catch (err) {
+        const status = err.status === 503 ? 503 : 502;
+        return json({ error: err.message || "Couldn’t read that photo.", code: status === 503 ? "vision" : "" }, status, origin);
       }
     }
     if (url.pathname !== "/api/recipes" || request.method !== "POST") {

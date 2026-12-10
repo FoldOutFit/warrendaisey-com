@@ -121,6 +121,18 @@ export function sanitizeRecipe(item, index) {
   };
 }
 
+/* A photo read is either a transcription (kind "card") or an inference (kind "dish"). */
+export function photoRecipe(input) {
+  const source = input && typeof input === "object" ? input : {};
+  const body = source.recipe && typeof source.recipe === "object" ? { ...source.recipe } : { ...source };
+  const kind = source.kind === "card" || body.kind === "card" ? "card" : "dish";
+  delete body.kind;
+  delete body.recipe;
+  const recipe = sanitizeRecipe({ ...body, source: "ai" }, 0);
+  if (!recipe) return null;
+  return { kind, guess: kind !== "card", recipe };
+}
+
 export function sanitizeBook(input) {
   const now = Date.now();
   const source = input && typeof input === "object" ? input : {};
