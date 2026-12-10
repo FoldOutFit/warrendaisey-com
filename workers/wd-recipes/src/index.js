@@ -10,6 +10,7 @@ const IMAGE_MODEL = "@cf/black-forest-labs/flux-1-schnell";
 const hits = [];
 const photoHits = [];
 const videoHits = [];
+const summarizeHits = [];
 const travelHits = [];
 const scanHits = [];
 
@@ -459,6 +460,81 @@ async function withImage(env, recipe) {
   return { ...recipe, image: null };
 }
 
+function clipField(value, max) {
+  return String(value == null ? "" : value).replace(/\s+/g, " ").trim().slice(0, max);
+}
+
+function asSummaryItems(value) {
+  const parsed = extractJson(typeof value === "string" ? value : aiText(value));
+  const items = parsed && (parsed.items || parsed.summaries || (Array.isArray(parsed) ? parsed : null));
+  if (!Array.isArray(items)) return [];
+  return items.map((item) => ({
+    id: clipField(item && item.id, 40),
+    taste: clipField(item && item.taste, 240),
+    contents: clipField(item && (item.contents || item.summary), 400),
+    tags: (Array.isArray(item && item.tags) ? item.tags : []).map((tag) => clipField(tag, 32).toLowerCase()).filter(Boolean).slice(0, 12)
+  })).filter((item) => item.id && (item.taste || item.contents));
+}
+
+async function summarizeRecipes(env, items) {
+  const body = items.map((item) => ({
+    id: clipField(item && item.id, 40),
+    title: clipField(item && item.title, 120),
+    ingredients: (Array.isArray(item && item.ingredients) ? item.ingredients : []).slice(0, 30).map((name) => clipField(name, 80)),
+    steps: (Array.isArray(item && item.steps) ? item.steps : []).slice(0, 12).map((step) => clipField(step, 200)),
+    notes: clipField(item && item.notes, 400)
+  })).filter((item) => item.id && item.title);
+  if (!body.length) throw new Error("Send a recipe with a title.");
+  let last = "The summary didn’t come back. Try again.";
+  for (const model of TEXT_MODELS) {
+    try {
+      const result = await env.AI.run(model, {
+        messages: [
+          { role: "system", content: "You describe home recipes for search. For each recipe return taste (a short phrase of flavor and texture, words such as creamy, tangy, savory, spicy, sweet, smoky, rich, fresh, crisp, tender), contents (one sentence naming the key ingredients and components that are actually listed), and tags (4 to 8 lowercase words). Do not invent ingredients. JSON only: {\"items\":[{\"id\",\"taste\",\"contents\",\"tags\":[]}]}" },
+          { role: "user", content: JSON.stringify(body) }
+        ],
+        max_tokens: 900,
+        temperature: 0.2
+      });
+      const summaries = asSummaryItems(result);
+      if (summaries.length) return summaries;
+    } catch (err) {
+      last = err.message || last;
+    }
+  }
+  throw new Error(last);
+}
+
+async function matchTaste(env, query, catalog) {
+  const rows = catalog.slice(0, 40).map((item) => ({
+    id: clipField(item && item.id, 40),
+    title: clipField(item && item.title, 120),
+    taste: clipField(item && item.taste, 240),
+    contents: clipField(item && item.contents, 240),
+    tags: (Array.isArray(item && item.tags) ? item.tags : []).slice(0, 12).map((tag) => clipField(tag, 32))
+  })).filter((item) => item.id);
+  if (!rows.length) return [];
+  let last = "Taste search didn’t come back. Try again.";
+  for (const model of TEXT_MODELS) {
+    try {
+      const result = await env.AI.run(model, {
+        messages: [
+          { role: "system", content: "Pick saved recipes that match the taste the person asked for, including close synonyms. JSON only: {\"matches\":[{\"id\",\"why\"}]}. why is one short sentence. Return an empty matches array if none fit. Do not invent recipes." },
+          { role: "user", content: JSON.stringify({ query: clipField(query, 80), recipes: rows }) }
+        ],
+        max_tokens: 700,
+        temperature: 0.2
+      });
+      const parsed = extractJson(aiText(result));
+      const matches = parsed && Array.isArray(parsed.matches) ? parsed.matches : [];
+      return matches.map((item) => ({ id: clipField(item && item.id, 40), why: clipField(item && item.why, 180) })).filter((item) => item.id);
+    } catch (err) {
+      last = err.message || last;
+    }
+  }
+  throw new Error(last);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -561,6 +637,25 @@ export default {
       } catch (err) {
         const status = err.status === 400 || err.status === 422 ? err.status : 502;
         return json({ error: err.message || "Couldn’t read that video.", platform: err.platform || "" }, status, origin);
+      }
+    }
+    if (url.pathname === "/api/summarize" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const input = await request.json().catch(() => null);
+      if (!input || typeof input !== "object") return json({ error: "Send the recipes to summarize." }, 400, origin);
+      if (limited(summarizeHits, 30)) return json({ error: "Summary limit for this hour. Try again later." }, 429, origin);
+      try {
+        if (typeof input.query === "string" && input.query.trim() && Array.isArray(input.catalog)) {
+          const matches = await matchTaste(env, input.query.trim(), input.catalog);
+          return json({ ok: true, matches }, 200, origin);
+        }
+        const items = Array.isArray(input.recipes) ? input.recipes.slice(0, 6) : [];
+        if (!items.length) return json({ error: "Send at least one recipe to summarize." }, 400, origin);
+        const summaries = await summarizeRecipes(env, items);
+        if (!summaries.length) return json({ error: "The summary didn’t come back. Try again." }, 502, origin);
+        return json({ ok: true, summaries }, 200, origin);
+      } catch (err) {
+        return json({ error: err.message || "Couldn’t write the taste notes." }, 502, origin);
       }
     }
     if (url.pathname === "/api/travel/health" && request.method === "GET") {

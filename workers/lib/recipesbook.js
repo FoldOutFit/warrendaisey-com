@@ -64,6 +64,20 @@ export function assignChapter(item) {
   return "sides";
 }
 
+function sanitizeTags(value) {
+  const list = Array.isArray(value) ? value : [];
+  const tags = [];
+  const seen = new Set();
+  for (const item of list) {
+    const tag = clip(item, 32).toLowerCase();
+    if (!tag || seen.has(tag)) continue;
+    seen.add(tag);
+    tags.push(tag);
+    if (tags.length >= 12) break;
+  }
+  return tags;
+}
+
 function sanitizeStep(step) {
   if (typeof step === "string") {
     const text = clip(step, 500);
@@ -123,6 +137,9 @@ export function sanitizeRecipe(item, index) {
     minutes: Number.isFinite(minutes) && minutes > 0 ? Math.min(600, Math.round(minutes)) : null,
     servings: Number.isFinite(servings) && servings > 0 ? Math.min(24, Math.round(servings)) : null,
     notes: clip(item.notes, 600),
+    taste: clip(item.taste, 240),
+    contents: clip(item.contents, 400),
+    tags: sanitizeTags(item.tags),
     heat: inferHeat(item),
     chapter: assignChapter(item),
     ingredients,

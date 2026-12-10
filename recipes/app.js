@@ -46,6 +46,14 @@
   var videoMsg = "";
   var videoBad = false;
   var videoNote = "";
+  var findQuery = "";
+  var findMode = "all";
+  var findOpen = false;
+  var findHits = [];
+  var findNote = "";
+  var findRemote = [];
+  var findTimer = 0;
+  var sheetHeight = 0;
   var photoTimer = null;
   var draft = emptyDraft();
   var justOpened = false;
@@ -219,14 +227,92 @@
     if (!image) return emptyPlate();
     return '<figure><img src="' + esc(image.url) + '" alt="' + esc(recipe.title || "Recipe") + '" width="800" height="450" decoding="async"></figure>';
   }
+  function stepPlain(step) {
+    return typeof step === "string" ? step : (step && step.text) || "";
+  }
+  function highlightText(text, words) {
+    var source = String(text || "");
+    var keys = (words || []).map(function (word) { return String(word || "").toLowerCase(); }).filter(function (word) { return word.length > 1; });
+    if (!keys.length) return esc(source);
+    var lower = source.toLowerCase();
+    var ranges = [];
+    keys.forEach(function (word) {
+      var at = 0;
+      while ((at = lower.indexOf(word, at)) !== -1) {
+        ranges.push([at, at + word.length]);
+        at += word.length;
+      }
+    });
+    if (!ranges.length) return esc(source);
+    ranges.sort(function (a, b) { return a[0] - b[0]; });
+    var merged = [];
+    ranges.forEach(function (range) {
+      var last = merged[merged.length - 1];
+      if (!last || range[0] > last[1]) merged.push(range.slice());
+      else last[1] = Math.max(last[1], range[1]);
+    });
+    var html = "";
+    var cursorAt = 0;
+    merged.forEach(function (range) {
+      html += esc(source.slice(cursorAt, range[0])) + "<mark>" + esc(source.slice(range[0], range[1])) + "</mark>";
+      cursorAt = range[1];
+    });
+    return html + esc(source.slice(cursorAt));
+  }
+  function focusWords(recipe) {
+    if (!findQuery.trim() || !recipe || recipe.id !== findFocusId()) return [];
+    if (findMode === "ingredients") return findTokens(findQuery);
+    if (findMode === "taste") return tasteNeedles(findQuery);
+    return findTokens(findQuery);
+  }
+  function findFocusId() {
+    return findOpen ? "" : (findHits[0] && findQuery.trim() ? findHits[0].id : "");
+  }
+  function tasteBlock(recipe) {
+    if (!recipe) return "";
+    var words = focusWords(recipe);
+    var html = "";
+    if (recipe.taste) html += '<p class="taste-line">' + highlightText(recipe.taste, words) + "</p>";
+    if (recipe.contents) html += '<p class="summary">' + highlightText(recipe.contents, words) + "</p>";
+    else if (recipe.summary) html += '<p class="summary">' + highlightText(recipe.summary, words) + "</p>";
+    if (recipe.tags && recipe.tags.length) {
+      html += '<p class="tag-row">' + recipe.tags.map(function (tag) {
+        return "<i>" + highlightText(tag, words) + "</i>";
+      }).join("") + "</p>";
+    }
+    return html;
+  }
+  function searchChrome() {
+    var modes = [["all", "All"], ["ingredients", "Ingredients"], ["taste", "Taste"]];
+    var chips = modes.map(function (item) {
+      return '<button type="button" data-find="' + item[0] + '" aria-pressed="' + (findMode === item[0] ? "true" : "false") + '">' + item[1] + "</button>";
+    }).join("");
+    var missing = recipes.filter(function (recipe) { return recipe && recipe.id && !recipe.taste; }).length;
+    var tools = missing ? '<div class="search-tools"><button type="button" class="ink-link" id="summarize-all">Summarize all</button></div>' : "";
+    var panel = "";
+    if (findOpen && findQuery.trim()) {
+      var hits = findHits.slice(0, 20).map(function (hit) {
+        return '<button type="button" class="search-hit" data-find-id="' + esc(hit.id) + '"><b>' + highlightText(hit.title, findMode === "taste" ? tasteNeedles(findQuery) : findTokens(findQuery)) + "</b><span>" + esc(hit.why) + "</span></button>";
+      }).join("");
+      panel = '<div class="search-panel" id="search-panel">' +
+        (findNote ? '<p class="search-empty">' + esc(findNote) + "</p>" : "") +
+        (hits || '<p class="search-empty">Nothing in the book matches.</p>') +
+        "</div>";
+    }
+    return '<form class="book-find" id="book-find" role="search">' +
+      '<label class="visually-hidden" for="book-search">Search recipes</label>' +
+      '<input id="book-search" type="search" enterkeyhint="search" placeholder="Search the book" value="' + esc(findQuery) + '" autocomplete="off">' +
+      '<div class="search-modes" role="tablist">' + chips + "</div>" + tools + "</form>" + panel;
+  }
   function recipeBody(recipe, folio, opts) {
     opts = opts || {};
     var aiSlot = opts.ai;
     var isAi = aiSlot != null && aiSlot !== false;
     var bits = [recipe.cuisine, recipe.minutes ? recipe.minutes + " min" : "", recipe.servings ? "Serves " + recipe.servings : ""].filter(Boolean);
     var place = [heatLabel(recipe.heat || inferHeat(recipe)), chapterName(recipe.chapter)].filter(Boolean).join(" · ");
+    var words = focusWords(recipe);
     var ingredients = (recipe.ingredients || []).map(function (item) {
-      return '<li><span class="amt">' + esc(item.amount || "—") + '</span><span>' + esc(item.name) + "</span></li>";
+      return '<li><span class="amt">' + esc(item.amount || "—") + '</span><span>' + highlightText(item.name, words) + "</span></li>";
     }).join("");
     var steps = (recipe.steps || []).map(function (step) {
       var line = typeof step === "string" ? step : (step && step.text) || "";
@@ -262,7 +348,9 @@
       fromList +
       '<h3>Ingredients</h3><ul class="ings">' + ingredients + "</ul>" +
       '<h3>Method</h3><ol class="method">' + steps + "</ol>" +
-      (recipe.notes ? "<h3>Notes</h3><p class=\"note\">" + esc(recipe.notes) + "</p>" : "") +
+      tasteBlock(recipe) +
+      (recipe.notes ? "<h3>Notes</h3><p class=\"note\">" + highlightText(recipe.notes, focusWords(recipe)) + "</p>" : "") +
+      (recipe.summaryError ? '<p class="status bad">' + esc(recipe.summaryError) + '</p><p><button type="button" class="ink-link retry-summary" data-id="' + esc(recipe.id) + '">Try the taste notes again</button></p>' : "") +
       credit + remove;
   }
   function nav(which) {
@@ -497,6 +585,7 @@
     mount.innerHTML = '<div class="book-wrap" data-layout="' + (spread && (open || aiOpen) ? "spread" : "single") + '"><div class="' + bookClass + '" id="book">' +
       '<button type="button" class="text-btn view-toggle" id="view-toggle" aria-pressed="' + pressed + '">Single page</button>' +
       (aiOpen ? "" : '<button type="button" class="text-btn book-lock" id="lock">Lock</button>') +
+      searchChrome() +
       '<div class="spread' + (spread && (open || aiOpen) ? " open" : "") + (justOpened ? " opening" : "") + '">' + inner + "</div>" +
       '<p class="sr" id="page-announcer" aria-live="polite"></p></div></div>';
     var announce = document.getElementById("page-announcer");
@@ -626,6 +715,40 @@
       if (readGo) readGo.addEventListener("click", function () { readShots(); });
       var videoGo = document.getElementById("video-go");
       if (videoGo) videoGo.addEventListener("click", function () { readVideo(); });
+      var findForm = document.getElementById("book-find");
+      if (findForm) findForm.addEventListener("submit", function (event) { event.preventDefault(); });
+      var finder = document.getElementById("book-search");
+      if (finder) finder.addEventListener("input", function () {
+        findQuery = finder.value;
+        findOpen = !!findQuery.trim();
+        runFind();
+      });
+      book.querySelectorAll("[data-find]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          findMode = btn.getAttribute("data-find") || "all";
+          findOpen = !!findQuery.trim();
+          runFind();
+          render();
+          var again = document.getElementById("book-search");
+          if (again) again.focus();
+        });
+      });
+      var summarizeAll = document.getElementById("summarize-all");
+      if (summarizeAll) summarizeAll.addEventListener("click", function () {
+        queueSummary(recipes.filter(function (recipe) { return recipe && !recipe.taste; }).map(function (recipe) { return recipe.id; }));
+      });
+      book.querySelectorAll("[data-find-id]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          var id = btn.getAttribute("data-find-id");
+          findOpen = false;
+          var index = pageIndexOfId(id);
+          if (index >= 0) { open = true; page = clamp(index); }
+          render();
+        });
+      });
+      book.querySelectorAll(".retry-summary").forEach(function (btn) {
+        btn.addEventListener("click", function () { queueSummary([btn.getAttribute("data-id")]); });
+      });
       ["photo-camera", "photo-read"].forEach(function (id) {
         var input = document.getElementById(id);
         if (!input) return;
@@ -1594,6 +1717,7 @@
     };
     made.chapter = draft.chapter || assignChapter(made);
     recipes.push(made);
+    queueSummary([made.id]);
     draft = emptyDraft();
     clearPhotoRead();
     videoNote = "";
@@ -1635,6 +1759,7 @@
       };
       made.chapter = assignChapter(made);
       recipes.push(made);
+      queueSummary([made.id]);
       added[index] = true;
       updatedAt = Date.now();
       saveLocal();
@@ -1870,14 +1995,206 @@
     if (aiOpen) turnAi(nextKey ? 1 : -1);
     else go(nextKey ? 1 : -1);
   });
+  var TASTE_WORDS = {
+    creamy: ["creamy", "cream", "silky", "butter", "rich"],
+    tangy: ["tangy", "tart", "lemon", "lime", "vinegar", "bright", "acidic"],
+    savory: ["savory", "savoury", "umami", "salty", "broth"],
+    spicy: ["spicy", "chili", "chilli", "heat", "hot"],
+    sweet: ["sweet", "sugar", "honey", "maple", "dessert"],
+    smoky: ["smoky", "smoked", "smoke", "charred", "grill"],
+    rich: ["rich", "creamy", "butter", "decadent"],
+    fresh: ["fresh", "herb", "herbs", "bright", "crisp", "light"],
+    crisp: ["crisp", "crispy", "crunch", "crunchy"],
+    tender: ["tender", "soft", "silky"]
+  };
+  function findTokens(query) {
+    return String(query || "").toLowerCase().split(/[,/\n]+|\s+/).map(function (part) { return part.trim(); }).filter(function (part) { return part.length > 1; });
+  }
+  function tasteNeedles(query) {
+    var tokens = findTokens(query);
+    var needles = tokens.slice();
+    Object.keys(TASTE_WORDS).forEach(function (key) {
+      var family = TASTE_WORDS[key];
+      var hit = tokens.some(function (token) {
+        return key.indexOf(token) !== -1 || token.indexOf(key) !== -1 || family.some(function (word) {
+          return word.indexOf(token) !== -1 || token.indexOf(word) !== -1;
+        });
+      });
+      if (hit) needles = needles.concat(family, [key]);
+    });
+    var seen = {};
+    return needles.filter(function (word) {
+      if (!word || seen[word]) return false;
+      seen[word] = true;
+      return true;
+    });
+  }
+  function recipeHay(recipe) {
+    return [
+      recipe.title, recipe.summary, recipe.contents, recipe.taste, recipe.notes,
+      (recipe.tags || []).join(" "),
+      (recipe.ingredients || []).map(function (item) { return item.name; }).join(" "),
+      (recipe.steps || []).map(stepPlain).join(" ")
+    ].join(" ").toLowerCase();
+  }
+  function localFind(query) {
+    var tokens = findMode === "taste" ? tasteNeedles(query) : findTokens(query);
+    if (!tokens.length) return [];
+    return recipes.map(function (recipe) {
+      if (findMode === "ingredients") {
+        var names = (recipe.ingredients || []).map(function (item) { return String(item.name || "").toLowerCase(); });
+        var matched = tokens.filter(function (token) {
+          return names.some(function (name) { return name.indexOf(token) !== -1 || (name.length > 3 && token.indexOf(name) !== -1); });
+        });
+        return matched.length ? { id: recipe.id, title: recipe.title, score: matched.length, why: "Matches " + matched.join(", ") } : null;
+      }
+      var hay = recipeHay(recipe);
+      var matched = tokens.filter(function (token) { return hay.indexOf(token) !== -1; });
+      if (!matched.length) return null;
+      var why = findMode === "taste" ? "Taste notes mention " + matched.slice(0, 4).join(", ") : "Matches " + matched.slice(0, 4).join(", ");
+      return { id: recipe.id, title: recipe.title, score: matched.length, why: why };
+    }).filter(Boolean).sort(function (a, b) { return b.score - a.score; });
+  }
+  function runFind() {
+    clearTimeout(findTimer);
+    findNote = "";
+    findRemote = [];
+    var query = findQuery.trim();
+    if (!query) { findHits = []; findOpen = false; render(); return; }
+    findHits = localFind(query);
+    if (findMode === "taste" && !findHits.length && !preview()) {
+      findNote = "Nothing saved matches that taste yet.";
+      render();
+      keepFindFocus();
+      findTimer = setTimeout(function () { askTaste(query); }, 350);
+      return;
+    }
+    render();
+    keepFindFocus();
+  }
+  function keepFindFocus() {
+    var field = document.getElementById("book-search");
+    if (!field) return;
+    field.focus();
+    var end = field.value.length;
+    try { field.setSelectionRange(end, end); } catch (err) {}
+  }
+  function askTaste(query) {
+    if (findQuery.trim() !== query || findMode !== "taste" || findHits.length) return;
+    findNote = "Asking for a wider taste match…";
+    render();
+    WdApi.request("recipes", "/api/summarize", {
+      method: "POST",
+      body: {
+        query: query,
+        catalog: recipes.map(function (recipe) {
+          return { id: recipe.id, title: recipe.title, taste: recipe.taste || "", contents: recipe.contents || recipe.summary || "", tags: recipe.tags || [] };
+        })
+      }
+    }).then(function (res) {
+      if (findQuery.trim() !== query) return;
+      if (!res.ok) {
+        findNote = res.status === 404 || res.status === 503
+          ? "Nothing saved matches that taste, and wider taste search needs the recipe worker update."
+          : ((res.json && res.json.error) || "Taste search didn’t come back. Try again.");
+        render();
+        return;
+      }
+      var matches = res.json && res.json.matches || [];
+      findHits = matches.map(function (match) {
+        var recipe = recipes.filter(function (item) { return item.id === match.id; })[0];
+        return recipe ? { id: recipe.id, title: recipe.title, score: 1, why: match.why || "Matched the taste you asked for." } : null;
+      }).filter(Boolean);
+      findNote = findHits.length ? "" : "Nothing in the book tastes like that.";
+      render();
+    }, function () {
+      if (findQuery.trim() !== query) return;
+      findNote = "Couldn’t reach the recipe reader for a wider taste match.";
+      render();
+    });
+  }
+  function thinForSummary(recipe) {
+    return {
+      id: recipe.id,
+      title: recipe.title,
+      ingredients: (recipe.ingredients || []).map(function (item) { return item.name; }).slice(0, 30),
+      steps: (recipe.steps || []).map(stepPlain).slice(0, 12),
+      notes: recipe.notes || ""
+    };
+  }
+  function applySummaries(list) {
+    (list || []).forEach(function (item) {
+      var recipe = recipes.filter(function (entry) { return entry.id === item.id; })[0];
+      if (!recipe) return;
+      recipe.taste = item.taste || recipe.taste || "";
+      recipe.contents = item.contents || recipe.contents || "";
+      recipe.tags = item.tags || recipe.tags || [];
+      recipe.summaryError = "";
+    });
+    updatedAt = Date.now();
+    saveLocal();
+    pushBook();
+    render();
+  }
+  function queueSummary(ids) {
+    var wanted = recipes.filter(function (recipe) { return ids.indexOf(recipe.id) !== -1; });
+    if (!wanted.length || preview()) return;
+    wanted.forEach(function (recipe) { recipe.summaryError = ""; });
+    var batches = [];
+    for (var i = 0; i < wanted.length; i += 6) batches.push(wanted.slice(i, i + 6));
+    var chain = Promise.resolve();
+    batches.forEach(function (batch) {
+      chain = chain.then(function () {
+        return WdApi.request("recipes", "/api/summarize", { method: "POST", body: { recipes: batch.map(thinForSummary) } }).then(function (res) {
+          if (!res.ok || !res.json || !res.json.summaries) {
+            var note = res.status === 404 || res.status === 503
+              ? "Taste notes need the recipe worker update. Deploy wd-recipes, then try again."
+              : ((res.json && res.json.error) || "Couldn’t write the taste notes.");
+            batch.forEach(function (recipe) { recipe.summaryError = note; });
+            render();
+            return;
+          }
+          applySummaries(res.json.summaries);
+        }, function () {
+          batch.forEach(function (recipe) { recipe.summaryError = "Couldn’t reach the recipe reader."; });
+          render();
+        });
+      });
+    });
+  }
   function fitViewport() {
     var vv = window.visualViewport;
     var height = vv ? vv.height : window.innerHeight;
     var top = vv ? vv.offsetTop : 0;
+    var covered = Math.max(0, window.innerHeight - height - top);
+    var keyboard = covered > 140;
     var root = document.documentElement;
-    root.style.setProperty("--app-height", Math.max(1, Math.round(height)) + "px");
-    root.style.setProperty("--app-top", Math.round(top) + "px");
+    if (!keyboard) {
+      sheetHeight = Math.max(1, Math.round(height));
+      root.style.setProperty("--app-height", sheetHeight + "px");
+      root.style.setProperty("--app-top", Math.round(top) + "px");
+      root.style.setProperty("--keyboard", "0px");
+      return;
+    }
+    if (!sheetHeight) sheetHeight = Math.max(1, Math.round(window.innerHeight));
+    root.style.setProperty("--app-height", sheetHeight + "px");
+    root.style.setProperty("--app-top", "0px");
+    root.style.setProperty("--keyboard", Math.round(Math.max(covered, sheetHeight - height)) + "px");
   }
+  function settleField(el) {
+    fitViewport();
+    if (!el || !el.scrollIntoView) return;
+    try { el.scrollIntoView({ block: "center", inline: "nearest" }); }
+    catch (err) { el.scrollIntoView(); }
+  }
+  document.addEventListener("focusin", function (event) {
+    var el = event.target;
+    if (!el || !el.closest || !el.closest("#book, #app")) return;
+    var tag = el.tagName;
+    if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") return;
+    requestAnimationFrame(function () { settleField(el); });
+    setTimeout(function () { settleField(el); }, 280);
+  });
   function onResize() {
     fitViewport();
     if (flipJob) return;

@@ -162,7 +162,7 @@ html.standalone body { overscroll-behavior: none; }
   overflow: auto;
   flex: 1;
   min-height: 0;
-  padding: 2.85rem 1.15rem 0.45rem;
+  padding: 2.85rem 1.15rem calc(0.45rem + var(--keyboard, 0px));
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
   overscroll-behavior: contain;
@@ -554,3 +554,44 @@ html.standalone body { overscroll-behavior: none; }
 .video-row input { flex: 1; min-width: 0; }
 .video-row .btn { flex: none; }
 .step-frame { display: block; width: min(100%, 16rem); max-height: 12rem; object-fit: cover; margin: 0.35rem 0 0.55rem; border-radius: 0.35rem; background: #efe4d4; }
+.book-find {
+  position: absolute;
+  z-index: 7;
+  left: 0.45rem;
+  right: 0.45rem;
+  top: 3.25rem;
+}
+.book-find input[type="search"] {
+  width: 100%;
+  background: rgba(255, 250, 242, 0.96);
+  color: #241c16;
+  border: 1px solid rgba(90, 60, 30, 0.18);
+  border-radius: 999px;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.9rem;
+}
+.search-modes { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.35rem; }
+.search-modes button { min-height: 2.2rem; padding: 0.15rem 0.7rem; border-radius: 999px; background: rgba(255, 250, 242, 0.94); color: #241c16; border: 1px solid rgba(90, 60, 30, 0.16); }
+.search-modes button[aria-pressed="true"] { background: #2a2118; color: #f6efe2; }
+.search-tools { display: flex; justify-content: flex-end; margin-top: 0.25rem; }
+.search-panel {
+  position: absolute;
+  z-index: 7;
+  left: 0.45rem;
+  right: 0.45rem;
+  top: 8.6rem;
+  bottom: 0.6rem;
+  overflow: auto;
+  padding: 0.35rem 0.35rem calc(1rem + var(--keyboard, 0px));
+  background: rgba(247, 241, 230, 0.98);
+  border-radius: 0.8rem;
+}
+.search-hit { display: block; width: 100%; text-align: left; background: transparent; border: 0; border-bottom: 1px solid rgba(90, 60, 30, 0.16); padding: 0.55rem 0.15rem; color: inherit; min-height: 2.75rem; }
+.search-hit b { display: block; font-family: var(--serif); font-size: 1.05rem; }
+.search-hit span, .search-empty { color: #6d5844; font-size: 0.9rem; }
+mark { background: rgba(231, 201, 138, 0.85); color: inherit; padding: 0 0.08em; border-radius: 0.15em; }
+.taste-line { margin: 0.35rem 0; color: #5c3d22; font-family: var(--serif); font-style: italic; }
+.tag-row { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.35rem 0 0.6rem; }
+.tag-row i { font-style: normal; font-size: 0.78rem; letter-spacing: 0.04em; border: 1px solid rgba(90, 60, 30, 0.2); border-radius: 999px; padding: 0.15rem 0.5rem; color: #7a5430; }
+.book.is-open .page-links { padding-top: 8.8rem; }
+.book.is-open .page:not(.has-links) .page-body { padding-top: 8.6rem; }
