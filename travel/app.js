@@ -11,8 +11,8 @@
   };
   var view = "places";
   var keySecret = "";
-  var PARSE_URL = "https://wd-recipes.wtdaisey.workers.dev/api/travel/parse";
-  var SCAN_URL = "https://wd-recipes.wtdaisey.workers.dev/api/travel/scan";
+  var PARSE_PATH = "/api/travel/parse";
+  var SCAN_PATH = "/api/travel/scan";
   var importDraft = null;
   var importJob = null;
   var selectedTripId = "";
@@ -1119,46 +1119,27 @@
     status("Tap the map to place this contact.");
     if (map) map.getCanvas().style.cursor = "crosshair";
   }
-  function sha256hex(value) {
-    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then(function (buf) {
-      var bytes = new Uint8Array(buf);
-      var hex = "";
-      for (var i = 0; i < bytes.length; i++) {
-        var part = bytes[i].toString(16);
-        hex += part.length === 1 ? "0" + part : part;
+  function workerPost(path, body, missing) {
+    if (!window.WdApi) return Promise.reject(new Error("Unlock code failed to load."));
+    if (!keySecret && !previewMode) return Promise.reject(new Error("Unlock with the key file before sending a trip to the parser."));
+    return WdApi.request("recipes", path, { method: "POST", body: body }).then(function (res) {
+      var json = res.json || {};
+      if (!res.ok) {
+        var deployed = res.status === 0 || res.status === 404 || res.status === 503;
+        var message = deployed && !json.error ? missing : (json.error || "The parser answered " + res.status + ".");
+        if (res.status === 503 || /not bound|no assistant key/i.test(message)) message = "The travel parser isn’t ready yet. " + message;
+        throw new Error(message);
       }
-      return hex;
+      if (!json.trip) throw new Error("The parser returned nothing to review.");
+      return json;
+    }, function () {
+      throw new Error(missing);
     });
   }
   function parseMessage(message) {
     importDraft = importDraft || { text: "" };
     importDraft.text = message;
-    if (!keySecret && !previewMode) return Promise.reject(new Error("Unlock with the key file before sending a trip to the parser."));
-    return (keySecret ? sha256hex(keySecret) : Promise.resolve("preview")).then(function (bearer) {
-      return fetch(PARSE_URL, {
-        method: "POST",
-        mode: "cors",
-        headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + bearer },
-        body: JSON.stringify({ text: message })
-      });
-    }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (json) {
-        if (!res.ok) {
-          var deployed = res.status === 0 || res.status === 404 || res.status === 503;
-          var err = new Error(deployed && !json.error
-            ? "The travel parser isn’t on the recipes worker yet. Redeploy wd-recipes, then try again."
-            : (json.error || "The parser answered " + res.status + "."));
-          if (res.status === 503 || /not bound|no assistant key/i.test(err.message)) {
-            err.message = "The travel parser isn’t ready yet. " + err.message;
-          }
-          throw err;
-        }
-        if (!json.trip) throw new Error("The parser returned nothing to review.");
-        return json;
-      });
-    }, function () {
-      throw new Error("The travel parser isn’t on the recipes worker yet. Redeploy wd-recipes, then try again.");
-    });
+    return workerPost(PARSE_PATH, { text: message }, "The travel parser isn’t on the recipes worker yet. Redeploy wd-recipes, then try again.");
   }
   function loadScript(src, ready) {
     return new Promise(function (resolve, reject) {
@@ -1291,8 +1272,9 @@
   }
   function showImportError(err) {
     var message = (err && err.message) || "Import failed.";
-    setImportStatus(message, true);
     var node = document.getElementById("import-status");
+    setImportStatus(message, true);
+    node = document.getElementById("import-status");
     if (node && !node.parentElement.querySelector("[data-action=retry-parse]")) {
       var retry = document.createElement("button");
       retry.type = "button";
@@ -1301,7 +1283,7 @@
       retry.textContent = "Try again";
       node.insertAdjacentElement("afterend", retry);
     }
-    status(message);
+    if (!node) status(message);
   }
   function acceptParsed(message, json) {
     importDraft = { text: message, trip: json.trip, source: json.source, tab: importDraft && importDraft.tab };
@@ -1319,24 +1301,8 @@
     if (!images.length) { showImportError(new Error("Choose at least one image.")); return; }
     importJob = { type: "images", images: images };
     setImportStatus(note || "Reading the images…");
-    if (!keySecret && !previewMode) { showImportError(new Error("Unlock with the key file before sending a trip to the parser.")); return; }
-    (keySecret ? sha256hex(keySecret) : Promise.resolve("preview")).then(function (bearer) {
-      return fetch(SCAN_URL, {
-        method: "POST",
-        mode: "cors",
-        headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: "Bearer " + bearer },
-        body: JSON.stringify({ images: images })
-      });
-    }).then(function (res) {
-      return res.json().catch(function () { return {}; }).then(function (json) {
-        if (!res.ok || !json.trip) {
-          var missing = res.status === 404 || res.status === 503;
-          throw new Error(missing && !json.error ? "Image reading isn’t on the recipes worker yet. Redeploy wd-recipes, then try again." : (json.error || "The scanner answered " + res.status + "."));
-        }
-        acceptParsed(json.text || "", json);
-      });
-    }, function () {
-      throw new Error("Image reading isn’t on the recipes worker yet. Redeploy wd-recipes, then try again.");
+    workerPost(SCAN_PATH, { images: images }, "Image reading isn’t on the recipes worker yet. Redeploy wd-recipes, then try again.").then(function (json) {
+      acceptParsed(json.text || "", json);
     }).catch(showImportError);
   }
   function retryImport() {
@@ -2028,22 +1994,18 @@
       start();
       return;
     }
-    if (!window.WdGate || !window.crypto || !crypto.subtle) {
-      document.getElementById("app").innerHTML = "<p class='empty'>Unlocking needs a private browser connection.</p>";
-      return;
-    }
     WdGate.open({
       title: "Travel",
       kicker: "private",
       onReady: function (ctx) {
         var secret = ctx && ctx.secret || "";
-        keySecret = secret;
         if (!secret) {
-          state = blank();
-          start();
-          status("This phone has no saved key, so this visit stays in the tab.");
+          try { if (window.AssistantCrypto) AssistantCrypto.clearSession(); } catch (e) {}
+          location.reload();
           return;
         }
+        if (window.WdApi) WdApi.setSecret(secret);
+        keySecret = secret;
         return TravelVault.open(secret).then(function (opened) {
           vault = opened;
           return opened.load();
