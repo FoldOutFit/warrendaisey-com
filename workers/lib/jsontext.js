@@ -16,28 +16,37 @@ export function extractJson(text) {
   }
 }
 
+function mapRecipe(item) {
+  const source = item && typeof item === "object" ? item : {};
+  const ingredients = Array.isArray(source.ingredients) ? source.ingredients : [];
+  const steps = Array.isArray(source.steps) ? source.steps : [];
+  return {
+    title: String(source.title || "Recipe").slice(0, 120),
+    summary: String(source.summary || "").slice(0, 400),
+    cuisine: String(source.cuisine || "").slice(0, 80),
+    minutes: Number(source.minutes) > 0 ? Math.min(600, Math.round(Number(source.minutes))) : null,
+    servings: Number(source.servings) > 0 ? Math.min(24, Math.round(Number(source.servings))) : null,
+    tastes: Array.isArray(source.tastes) ? source.tastes.map((taste) => String(taste).slice(0, 40)).slice(0, 6) : [],
+    image_query: String(source.image_query || source.title || "home cooked meal").slice(0, 120),
+    notes: String(source.notes || "").replace(/\s+/g, " ").trim().slice(0, 600),
+    heat: ["microwave", "stovetop", "oven"].includes(source.heat) ? source.heat : "",
+    chapter: String(source.chapter || "").slice(0, 40),
+    ingredients: ingredients.slice(0, 24).map((entry) => ({
+      name: String(entry && (entry.name || entry.item) || "").slice(0, 80),
+      amount: String(entry && (entry.amount || entry.qty) || "").slice(0, 80),
+      from_list: Boolean(entry && entry.from_list)
+    })).filter((entry) => entry.name),
+    steps: steps.map((step) => String(typeof step === "string" ? step : step && (step.text || step.step) || "").slice(0, 500)).filter(Boolean).slice(0, 16)
+  };
+}
+
 export function asRecipes(value) {
   const list = Array.isArray(value) ? value : value && Array.isArray(value.recipes) ? value.recipes : [];
-  return list.slice(0, 4).map((item) => {
-    const ingredients = Array.isArray(item.ingredients) ? item.ingredients : [];
-    const steps = Array.isArray(item.steps) ? item.steps : [];
-    return {
-      title: String(item.title || "Recipe").slice(0, 120),
-      summary: String(item.summary || "").slice(0, 400),
-      cuisine: String(item.cuisine || "").slice(0, 80),
-      minutes: Number(item.minutes) > 0 ? Math.min(600, Math.round(Number(item.minutes))) : null,
-      servings: Number(item.servings) > 0 ? Math.min(24, Math.round(Number(item.servings))) : null,
-      tastes: Array.isArray(item.tastes) ? item.tastes.map((taste) => String(taste).slice(0, 40)).slice(0, 6) : [],
-      image_query: String(item.image_query || item.title || "home cooked meal").slice(0, 120),
-      notes: String(item.notes || "").replace(/\s+/g, " ").trim().slice(0, 600),
-      heat: ["microwave", "stovetop", "oven"].includes(item.heat) ? item.heat : "",
-      chapter: String(item.chapter || "").slice(0, 40),
-      ingredients: ingredients.slice(0, 24).map((entry) => ({
-        name: String(entry.name || entry.item || "").slice(0, 80),
-        amount: String(entry.amount || entry.qty || "").slice(0, 80),
-        from_list: Boolean(entry.from_list)
-      })).filter((entry) => entry.name),
-      steps: steps.map((step) => String(step).slice(0, 500)).filter(Boolean).slice(0, 16)
-    };
-  }).filter((item) => item.title && item.steps.length && item.ingredients.length);
+  return list.slice(0, 4).map(mapRecipe).filter((item) => item.title && item.steps.length && item.ingredients.length);
+}
+
+/* A title plus either list is enough. The missing list is filled in afterwards. */
+export function asRecipeDrafts(value) {
+  const list = Array.isArray(value) ? value : value && Array.isArray(value.recipes) ? value.recipes : [];
+  return list.slice(0, 4).map(mapRecipe).filter((item) => item.title && (item.steps.length || item.ingredients.length));
 }

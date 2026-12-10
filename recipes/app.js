@@ -54,6 +54,8 @@
   var findRemote = [];
   var findTimer = 0;
   var sheetHeight = 0;
+  var draftTouched = false;
+  var fillBusy = false;
   var photoTimer = null;
   var draft = emptyDraft();
   var justOpened = false;
@@ -80,7 +82,15 @@
       stepImages: [],
       notes: "",
       heat: "stovetop",
-      chapter: ""
+      chapter: "",
+      minutes: null,
+      servings: null,
+      minutesEstimated: false,
+      servingsEstimated: false,
+      partsNote: "",
+      partsError: "",
+      partsFilled: "",
+      fillReady: false
     };
   }
   function recipeBlob(recipe) {
@@ -288,7 +298,11 @@
       return '<button type="button" data-find="' + item[0] + '" aria-pressed="' + (findMode === item[0] ? "true" : "false") + '">' + item[1] + "</button>";
     }).join("");
     var missing = recipes.filter(function (recipe) { return recipe && recipe.id && !recipe.taste; }).length;
-    var tools = missing ? '<div class="search-tools"><button type="button" class="ink-link" id="summarize-all">Summarize all</button></div>' : "";
+    var incomplete = recipes.filter(function (recipe) { return needsFill(recipe); }).length;
+    var toolBits = [];
+    if (missing) toolBits.push('<button type="button" class="ink-link" id="summarize-all">Summarize all</button>');
+    if (incomplete) toolBits.push('<button type="button" class="ink-link" id="fill-missing">Fill in missing</button>');
+    var tools = toolBits.length ? '<div class="search-tools">' + toolBits.join("") + "</div>" : "";
     var panel = "";
     if (findOpen && findQuery.trim()) {
       var hits = findHits.slice(0, 20).map(function (hit) {
@@ -300,7 +314,7 @@
         "</div>";
     }
     return '<form class="book-find" id="book-find" role="search">' +
-      '<label class="visually-hidden" for="book-search">Search recipes</label>' +
+      '<label class="sr" for="book-search">Search recipes</label>' +
       '<input id="book-search" type="search" enterkeyhint="search" placeholder="Search the book" value="' + esc(findQuery) + '" autocomplete="off">' +
       '<div class="search-modes" role="tablist">' + chips + "</div>" + tools + "</form>" + panel;
   }
@@ -308,9 +322,10 @@
     opts = opts || {};
     var aiSlot = opts.ai;
     var isAi = aiSlot != null && aiSlot !== false;
-    var bits = [recipe.cuisine, recipe.minutes ? recipe.minutes + " min" : "", recipe.servings ? "Serves " + recipe.servings : ""].filter(Boolean);
+    var bits = [recipe.cuisine, recipe.minutes ? (recipe.minutesEstimated ? "about " : "") + recipe.minutes + " min" : "", recipe.servings ? "Serves " + (recipe.servingsEstimated ? "about " : "") + recipe.servings : ""].filter(Boolean);
     var place = [heatLabel(recipe.heat || inferHeat(recipe)), chapterName(recipe.chapter)].filter(Boolean).join(" · ");
     var words = focusWords(recipe);
+    var gaps = sectionGaps(recipe);
     var ingredients = (recipe.ingredients || []).map(function (item) {
       return '<li><span class="amt">' + esc(item.amount || "—") + '</span><span>' + highlightText(item.name, words) + "</span></li>";
     }).join("");
@@ -319,6 +334,8 @@
       var frame = step && typeof step === "object" ? safeImage(step.image) : null;
       return "<li>" + esc(line) + (frame ? '<img class="step-frame" src="' + esc(frame.url) + '" alt="">' : "") + "</li>";
     }).join("");
+    if (!ingredients) ingredients = '<li class="section-gap">No ingredients yet.</li>';
+    if (!steps) steps = '<li class="section-gap">No steps yet.</li>';
     var image = safeImage(recipe.image);
     var fromList = "";
     if (isAi && mode === "ingredients" && asked) {
@@ -350,6 +367,10 @@
       '<h3>Method</h3><ol class="method">' + steps + "</ol>" +
       tasteBlock(recipe) +
       (recipe.notes ? "<h3>Notes</h3><p class=\"note\">" + highlightText(recipe.notes, focusWords(recipe)) + "</p>" : "") +
+      (recipe.filling ? '<p class="status">Filling in the missing section…</p>' : "") +
+      (recipe.partsNote ? '<p class="parts-note">' + esc(recipe.partsNote) + "</p>" : "") +
+      (recipe.partsError ? '<p class="status bad">' + esc(recipe.partsError) + "</p>" : "") +
+      (opts.saved && (gaps.ingredients || gaps.steps || recipe.partsError) ? '<p><button type="button" class="ink-link fill-missing" data-id="' + esc(recipe.id) + '">' + (recipe.partsError ? "Try the fuller fill again" : "Fill in missing") + "</button></p>" : "") +
       (recipe.summaryError ? '<p class="status bad">' + esc(recipe.summaryError) + '</p><p><button type="button" class="ink-link retry-summary" data-id="' + esc(recipe.id) + '">Try the taste notes again</button></p>' : "") +
       credit + remove;
   }
@@ -693,7 +714,7 @@
     var form = document.getElementById("compose");
     if (form) {
       form.addEventListener("submit", function (event) { event.preventDefault(); saveDraft(); });
-      form.addEventListener("input", function () { readForm(); });
+      form.addEventListener("input", function () { draftTouched = true; readForm(); });
       var file = document.getElementById("photo-file");
       if (file) file.addEventListener("change", function () {
         var picked = file.files && file.files[0];
@@ -737,6 +758,10 @@
       if (summarizeAll) summarizeAll.addEventListener("click", function () {
         queueSummary(recipes.filter(function (recipe) { return recipe && !recipe.taste; }).map(function (recipe) { return recipe.id; }));
       });
+      var fillMissing = document.getElementById("fill-missing");
+      if (fillMissing) fillMissing.addEventListener("click", function () {
+        queueComplete(recipes.filter(needsFill).map(function (recipe) { return recipe.id; }));
+      });
       book.querySelectorAll("[data-find-id]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           var id = btn.getAttribute("data-find-id");
@@ -748,6 +773,9 @@
       });
       book.querySelectorAll(".retry-summary").forEach(function (btn) {
         btn.addEventListener("click", function () { queueSummary([btn.getAttribute("data-id")]); });
+      });
+      book.querySelectorAll(".fill-missing").forEach(function (btn) {
+        btn.addEventListener("click", function () { queueComplete([btn.getAttribute("data-id")]); });
       });
       ["photo-camera", "photo-read"].forEach(function (id) {
         var input = document.getElementById(id);
@@ -1509,24 +1537,55 @@
       handlePhotoFailure(run, err && err.res, err && err.res ? null : err, shots[0].url);
     });
   }
+  function settleImported(recipe, paint) {
+    var gaps = sectionGaps(recipe);
+    if ((gaps.ingredients && gaps.steps) || (!gaps.ingredients && !gaps.steps)) { paint(recipe); return; }
+    var local = fillRecipeParts(recipe);
+    paint(local);
+    if (preview()) return;
+    WdApi.request("recipes", "/api/complete", { method: "POST", body: { recipes: [{ title: recipe.title || "", notes: recipe.notes || "", heat: recipe.heat || "", ingredients: namedIngredients(recipe), steps: keptSteps(recipe).map(stepPlain) }] } }).then(function (res) {
+      if (draftTouched) return;
+      var got = res.ok && res.json && res.json.recipes && res.json.recipes[0];
+      if (got && got.ingredients && got.ingredients.length && got.steps && got.steps.length) { paint(Object.assign({}, recipe, got)); return; }
+      local.partsError = res.status === 404 || res.status === 503
+        ? "A fuller fill needs the recipe worker update. A basic version is in the form."
+        : ((res.json && res.json.error) || "The recipe reader didn’t finish that section. A basic version is in the form.");
+      paint(local);
+    }, function () {
+      if (draftTouched) return;
+      local.partsError = "Couldn’t reach the recipe reader. A basic version is in the form.";
+      paint(local);
+    });
+  }
   function applyPhotoDraft(payload, url) {
-    var recipe = payload.recipe || {};
+    settleImported(payload.recipe || {}, function (recipe) { paintPhotoDraft(payload, recipe, url); });
+  }
+  function paintPhotoDraft(payload, recipe, url) {
     draft = emptyDraft();
     draft.title = recipe.title || "";
     draft.heat = recipe.heat === "microwave" || recipe.heat === "oven" ? recipe.heat : "stovetop";
     draft.chapter = recipe.chapter || "";
     draft.notes = recipe.notes || "";
+    draft.minutes = recipe.minutes || null;
+    draft.servings = recipe.servings || null;
+    draft.minutesEstimated = !!recipe.minutesEstimated;
+    draft.servingsEstimated = !!recipe.servingsEstimated;
+    draft.partsNote = recipe.partsNote || "";
+    draft.partsError = recipe.partsError || "";
+    draft.partsFilled = recipe.partsFilled || "";
+    draft.fillReady = !!(recipe.partsFilled || recipe.partsNote);
     draft.ingredients = (recipe.ingredients || []).map(function (item) {
       return { amount: item.amount || "", name: item.name || "" };
     });
     if (!draft.ingredients.length) draft.ingredients = [{ amount: "", name: "" }];
-    draft.steps = (recipe.steps || []).slice();
+    draft.steps = (recipe.steps || []).map(stepPlain);
     if (!draft.steps.length) draft.steps = [""];
     draft.photoData = url || "";
     photoDraft = payload.kind === "card" ? "card" : "guess";
     photoBusy = false;
-    message = "";
-    bad = false;
+    message = recipe.partsError || recipe.partsNote || "";
+    bad = !!recipe.partsError;
+    draftTouched = false;
     open = true;
     aiOpen = false;
     page = 0;
@@ -1644,13 +1703,25 @@
     });
   }
   function applyVideoDraft(payload) {
-    var recipe = payload.recipe || {};
+    settleImported(payload.recipe || {}, function (recipe) { paintVideoDraft(payload, recipe); });
+  }
+  function paintVideoDraft(payload, recipe) {
     var steps = Array.isArray(recipe.steps) && recipe.steps.length ? recipe.steps : [""];
     draft = emptyDraft();
     draft.title = recipe.title || "";
     draft.heat = recipe.heat === "microwave" || recipe.heat === "oven" ? recipe.heat : "stovetop";
     draft.chapter = recipe.chapter || "";
     draft.notes = recipe.notes || "";
+    draft.minutes = recipe.minutes || null;
+    draft.servings = recipe.servings || null;
+    draft.minutesEstimated = !!recipe.minutesEstimated;
+    draft.servingsEstimated = !!recipe.servingsEstimated;
+    draft.partsNote = recipe.partsNote || "";
+    draft.partsError = recipe.partsError || "";
+    draft.partsFilled = recipe.partsFilled || "";
+    draft.fillReady = !!(recipe.partsFilled || recipe.partsNote);
+    draft.ingredients = (recipe.ingredients || []).map(function (item) { return { amount: item.amount || "", name: item.name || "" }; });
+    if (!draft.ingredients.length) draft.ingredients = [{ amount: "", name: "" }];
     draft.steps = steps.map(function (step) { return typeof step === "string" ? step : (step && step.text) || ""; });
     draft.stepImages = steps.map(function (step) {
       var image = step && typeof step === "object" ? safeImage(step.image) : null;
@@ -1660,19 +1731,219 @@
     if (cover && cover.url.indexOf("data:") === 0) draft.photoData = cover.url;
     else if (cover) draft.photoUrl = cover.url;
     videoBusy = false;
-    videoBad = false;
+    videoBad = !!recipe.partsError;
     videoMsg = (payload.limits || []).join(" ");
-    videoNote = "From the video. Check it, then tap Add page. Nothing is saved yet." + (videoMsg ? " " + videoMsg : "");
+    videoNote = "From the video. Check it, then tap Add page. Nothing is saved yet." + (videoMsg ? " " + videoMsg : "") + (recipe.partsNote ? " " + recipe.partsNote : "") + (recipe.partsError ? " " + recipe.partsError : "");
     photoDraft = "";
-    message = "";
-    bad = false;
+    message = recipe.partsError || "";
+    bad = !!recipe.partsError;
+    draftTouched = false;
     open = true;
     aiOpen = false;
     page = 0;
     saveLocal();
     render();
   }
+  var FOOD_WORDS = ["olive oil", "vegetable oil", "sesame oil", "soy sauce", "fish sauce", "black pepper", "bell pepper", "green onion", "spring onion", "baking powder", "baking soda", "brown sugar", "tomato paste", "chicken thighs", "chicken thigh", "chicken breast", "chicken breasts", "ground beef", "garlic cloves", "garlic clove", "lemon juice", "lime juice", "chicken stock", "vegetable broth", "heavy cream", "sour cream", "coconut milk", "almond flour", "parmesan cheese", "linguine", "spaghetti", "fettuccine", "macaroni", "noodles", "noodle", "pasta", "chicken", "beef", "pork", "bacon", "sausage", "shrimp", "salmon", "tuna", "tofu", "garlic", "onion", "shallot", "ginger", "lemon", "lime", "salt", "pepper", "oil", "butter", "flour", "sugar", "eggs", "egg", "milk", "cream", "cheese", "tomatoes", "tomato", "rice", "broth", "stock", "wine", "honey", "vinegar", "yogurt", "potatoes", "potato", "carrots", "carrot", "celery", "parsley", "basil", "cilantro", "thyme", "oregano", "cinnamon", "vanilla", "chocolate", "bread", "beans", "lentils", "spinach", "mushrooms", "mushroom", "scallion", "avocado", "cucumber", "broccoli", "zucchini", "apple", "oats", "almonds", "sesame", "coconut", "mustard", "corn", "peas", "cabbage", "lettuce", "kale", "chickpeas", "mayonnaise", "water", "cornstarch", "paprika", "cumin", "chili", "chilli", "jalapeno"];
+  var FOODS = FOOD_WORDS.slice().sort(function (a, b) { return b.length - a.length; });
+  var ESTIMATES = { salt: "1 tsp", "black pepper": "1/2 tsp", pepper: "1/2 tsp", "olive oil": "1 tbsp", "vegetable oil": "1 tbsp", "sesame oil": "1 tsp", oil: "1 tbsp", butter: "1 tbsp", garlic: "2 cloves", "garlic clove": "1 clove", "garlic cloves": "2 cloves", onion: "1", "green onion": "2", "spring onion": "2", lemon: "1", lime: "1", egg: "2", eggs: "2", flour: "120 g", "almond flour": "120 g", sugar: "1 tbsp", "brown sugar": "1 tbsp", "soy sauce": "1 tbsp", "chicken thighs": "500 g", "chicken thigh": "2", "chicken breast": "1", "chicken breasts": "2", chicken: "500 g", rice: "200 g", pasta: "200 g", linguine: "200 g", spaghetti: "200 g", noodles: "200 g", noodle: "200 g" };
+  function foodsIn(text) {
+    var lower = String(text || "").toLowerCase();
+    var ranges = [];
+    var found = [];
+    FOODS.forEach(function (food) {
+      var re = new RegExp("\\b" + food.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "g");
+      var match;
+      while ((match = re.exec(lower))) {
+        var start = match.index;
+        var end = start + food.length;
+        if (ranges.some(function (range) { return start < range.end && end > range.start; })) continue;
+        ranges.push({ start: start, end: end });
+        if (found.indexOf(food) === -1) found.push(food);
+      }
+    });
+    return found;
+  }
+  function namedIngredients(recipe) {
+    return (recipe && recipe.ingredients || []).map(function (entry) {
+      return { name: String(entry && entry.name || "").replace(/\s+/g, " ").trim(), amount: String(entry && entry.amount || "").replace(/\s+/g, " ").trim(), from_list: !!(entry && entry.from_list) };
+    }).filter(function (entry) { return entry.name; });
+  }
+  function keptSteps(recipe) {
+    return (recipe && recipe.steps || []).map(function (step) {
+      var text = stepPlain(step).replace(/\s+/g, " ").trim();
+      if (!text) return null;
+      return step && typeof step === "object" && step.image ? { text: text, image: step.image } : text;
+    }).filter(Boolean);
+  }
+  function sectionGaps(recipe) {
+    return { ingredients: !namedIngredients(recipe).length, steps: !keptSteps(recipe).length };
+  }
+  function needsFill(recipe) {
+    if (!recipe || !recipe.id) return false;
+    var gaps = sectionGaps(recipe);
+    return gaps.ingredients || gaps.steps || !!recipe.partsError;
+  }
+  function estimatedAmount(amount) {
+    var clean = String(amount || "").replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    return /estimated/i.test(clean) ? clean : clean + " (estimated)";
+  }
+  function estimateFor(name) {
+    var key = String(name || "").toLowerCase();
+    return Object.prototype.hasOwnProperty.call(ESTIMATES, key) ? estimatedAmount(ESTIMATES[key]) : "";
+  }
+  function inferIngredients(recipe) {
+    var text = [recipe.title, recipe.summary, recipe.notes].concat(keptSteps(recipe).map(stepPlain)).join("\n");
+    var foods = foodsIn(text);
+    var lower = text.toLowerCase();
+    var has = function (pattern) { return foods.some(function (food) { return pattern.test(food); }); };
+    if (/\b(saut[eé]|fry|pan-fry|stir-fry|stir fry)\b/.test(lower) && !has(/oil|butter/)) foods.push("olive oil");
+    if (/\bseason\b/.test(lower) && foods.indexOf("salt") === -1) foods.push("salt");
+    if (/\bseason\b/.test(lower) && !has(/pepper/)) foods.push("black pepper");
+    if (/\b(boil|simmer)\b/.test(lower) && /\b(pasta|noodle|spaghetti|linguine|fettuccine|macaroni|rice|potato)/.test(lower) && foods.indexOf("water") === -1) foods.push("water");
+    return foods.map(function (name) {
+      return { name: name.charAt(0).toUpperCase() + name.slice(1), amount: estimateFor(name), from_list: false };
+    });
+  }
+  function draftSteps(recipe) {
+    var names = namedIngredients(recipe).map(function (item) { return item.name; });
+    var list = names.slice(0, 8).join(", ") || "the ingredients";
+    var heat = recipe.heat === "oven" || recipe.heat === "microwave" ? recipe.heat : "stovetop";
+    var title = recipe.title || "the dish";
+    var steps = ["Set out " + list + "."];
+    if (heat === "oven") steps.push("Heat the oven to 190°C.", "Combine everything for " + title + " in a pan.", "Bake until cooked through, then rest a few minutes before serving.");
+    else if (heat === "microwave") steps.push("Put everything in a microwave-safe dish.", "Microwave in short bursts, stirring in between, until hot.", "Rest for a minute, then serve.");
+    else if (/\bsalad|salsa|dressing\b/i.test(title)) steps.push("Chop or slice anything that needs it.", "Toss everything together and season.", "Serve right away.");
+    else steps.push("Prep anything that needs chopping.", "Warm a pan and cook the ingredients until done, starting with whatever takes longest.", "Taste, adjust the seasoning, and serve " + title + ".");
+    return steps;
+  }
+  function fillRecipeParts(recipe) {
+    var draftRecipe = {
+      title: recipe.title || "",
+      summary: recipe.summary || "",
+      notes: recipe.notes || "",
+      heat: recipe.heat || "",
+      ingredients: namedIngredients(recipe),
+      steps: keptSteps(recipe),
+      minutes: recipe.minutes || null,
+      servings: recipe.servings || null,
+      minutesEstimated: !!recipe.minutesEstimated,
+      servingsEstimated: !!recipe.servingsEstimated,
+      partsNote: recipe.partsNote || "",
+      partsError: recipe.partsError || "",
+      partsFilled: recipe.partsFilled || ""
+    };
+    var gaps = sectionGaps(draftRecipe);
+    var filled = "";
+    if (gaps.ingredients) {
+      var inferred = inferIngredients(draftRecipe);
+      if (inferred.length) { draftRecipe.ingredients = inferred; filled = "ingredients"; }
+    }
+    if (gaps.steps && namedIngredients(draftRecipe).length) {
+      draftRecipe.steps = draftSteps(draftRecipe);
+      filled = filled ? "both" : "steps";
+    }
+    draftRecipe.ingredients = namedIngredients(draftRecipe).map(function (item) {
+      if (item.amount) return item;
+      var amount = estimateFor(item.name);
+      return amount ? { name: item.name, amount: amount, from_list: item.from_list } : item;
+    });
+    if (!draftRecipe.servings) { draftRecipe.servings = 4; draftRecipe.servingsEstimated = true; }
+    if (!draftRecipe.minutes) {
+      var blob = keptSteps(draftRecipe).map(stepPlain).join(" ").toLowerCase();
+      draftRecipe.minutes = /bake|roast/.test(blob) || draftRecipe.heat === "oven" ? 35 : /simmer|stew/.test(blob) ? 30 : /boil/.test(blob) ? 20 : draftRecipe.heat === "microwave" ? 8 : Math.min(60, 8 + Math.max(1, keptSteps(draftRecipe).length) * 4);
+      draftRecipe.minutesEstimated = true;
+    }
+    if (filled) {
+      draftRecipe.partsFilled = filled;
+      if (!draftRecipe.partsNote) {
+        draftRecipe.partsNote = filled === "steps"
+          ? "Steps were written from the ingredients. Anything marked estimated is a guess."
+          : "Ingredients were taken from the method. Anything marked estimated is a guess.";
+      }
+    }
+    return draftRecipe;
+  }
+  function applyFilled(recipe, filled) {
+    recipe.ingredients = filled.ingredients;
+    recipe.steps = filled.steps;
+    recipe.minutes = filled.minutes;
+    recipe.servings = filled.servings;
+    recipe.minutesEstimated = !!filled.minutesEstimated;
+    recipe.servingsEstimated = !!filled.servingsEstimated;
+    recipe.partsFilled = filled.partsFilled || "";
+    recipe.partsNote = filled.partsNote || "";
+    recipe.partsError = filled.partsError || "";
+  }
+  function queueComplete(ids) {
+    var wanted = recipes.filter(function (recipe) { return ids.indexOf(recipe.id) !== -1; });
+    if (!wanted.length) return;
+    if (preview()) {
+      wanted.forEach(function (recipe) {
+        var seed = Object.assign({}, recipe);
+        if (recipe.partsFilled === "ingredients" || recipe.partsFilled === "both") seed.ingredients = [];
+        if (recipe.partsFilled === "steps" || recipe.partsFilled === "both") seed.steps = [];
+        applyFilled(recipe, fillRecipeParts(seed));
+        recipe.filling = false;
+      });
+      saveLocal();
+      render();
+      return;
+    }
+    wanted.forEach(function (recipe) { recipe.filling = true; recipe.partsError = ""; });
+    render();
+    var chain = Promise.resolve();
+    for (var i = 0; i < wanted.length; i += 6) {
+      (function (batch) {
+        chain = chain.then(function () {
+          return WdApi.request("recipes", "/api/complete", {
+            method: "POST",
+            body: { recipes: batch.map(function (recipe) {
+              return { id: recipe.id, title: recipe.title, notes: recipe.notes || "", heat: recipe.heat || "", servings: recipe.servings, minutes: recipe.minutes, partsFilled: recipe.partsFilled || "", ingredients: namedIngredients(recipe), steps: keptSteps(recipe).map(stepPlain) };
+            }) }
+          }).then(function (res) {
+            batch.forEach(function (recipe) { recipe.filling = false; });
+            if (!res.ok || !res.json || !res.json.recipes) {
+              var note = res.status === 404 || res.status === 503
+                ? "A fuller fill needs the recipe worker update. A basic version is in the recipe."
+                : ((res.json && res.json.error) || "The recipe reader didn’t finish that section. A basic version is in the recipe.");
+              batch.forEach(function (recipe) {
+                if (sectionGaps(recipe).ingredients || sectionGaps(recipe).steps) applyFilled(recipe, fillRecipeParts(recipe));
+                recipe.partsError = note;
+              });
+              render();
+              return;
+            }
+            res.json.recipes.forEach(function (item) {
+              var recipe = batch.filter(function (entry) { return entry.id === item.id; })[0];
+              if (!recipe) return;
+              if (!item.ingredients || !item.steps || !item.steps.length) {
+                if (sectionGaps(recipe).ingredients || sectionGaps(recipe).steps) applyFilled(recipe, fillRecipeParts(recipe));
+                recipe.partsError = item.partsError || "There wasn’t enough written down to fill in the missing section.";
+                return;
+              }
+              applyFilled(recipe, item);
+              recipe.partsError = item.partsError || "";
+            });
+            saveLocal();
+            pushBook();
+            render();
+          }, function () {
+            batch.forEach(function (recipe) {
+              recipe.filling = false;
+              if (sectionGaps(recipe).ingredients || sectionGaps(recipe).steps) applyFilled(recipe, fillRecipeParts(recipe));
+              recipe.partsError = "Couldn’t reach the recipe reader. A basic version is in the recipe.";
+            });
+            saveLocal();
+            render();
+          });
+        });
+      })(wanted.slice(i, i + 6));
+    }
+  }
   function saveDraft() {
+    if (fillBusy) return;
     readForm();
     var title = draft.title.trim();
     var ingredients = draft.ingredients.map(function (row) {
@@ -1685,12 +1956,21 @@
       var frame = draft.stepImages && draft.stepImages[i];
       steps.push(frame ? { text: text, image: { source: "video", url: frame, credit: "", license: "", page: "" } } : text);
     });
-    if (!title || !ingredients.length || !steps.length) {
-      message = "Add a title, one ingredient, and one step.";
+    var gaps = sectionGaps({ ingredients: ingredients, steps: steps });
+    if (draft.fillReady && draft.partsFilled) {
+      var wiped = (draft.partsFilled === "ingredients" && gaps.ingredients) || (draft.partsFilled === "steps" && gaps.steps) || (draft.partsFilled === "both" && (gaps.ingredients || gaps.steps));
+      if (wiped) draft.fillReady = false;
+    }
+    if (!title || (gaps.ingredients && gaps.steps)) {
+      message = title ? "Add at least an ingredient or a step." : "Add a title.";
       bad = true;
       var status = document.getElementById("form-status");
       if (status) { status.textContent = message; status.classList.add("bad"); }
       else render();
+      return;
+    }
+    if ((gaps.ingredients || gaps.steps) && !draft.fillReady) {
+      askFillDraft(title, ingredients, steps);
       return;
     }
     var image = null;
@@ -1709,12 +1989,30 @@
       notes: draft.notes.trim(),
       heat: draft.heat || "stovetop",
       chapter: "",
+      minutes: draft.minutes || null,
+      servings: draft.servings || null,
+      minutesEstimated: !!draft.minutesEstimated,
+      servingsEstimated: !!draft.servingsEstimated,
+      partsNote: draft.partsNote || "",
+      partsError: draft.partsError || "",
+      partsFilled: draft.partsFilled || "",
       ingredients: ingredients,
       steps: steps,
       image: image,
       source: "user",
       createdAt: Date.now()
     };
+    var filled = fillRecipeParts(made);
+    made.ingredients = filled.ingredients;
+    if (filled.partsFilled === "steps" || filled.partsFilled === "both") made.steps = filled.steps;
+    made.minutes = filled.minutes;
+    made.servings = filled.servings;
+    made.minutesEstimated = !!filled.minutesEstimated;
+    made.servingsEstimated = !!filled.servingsEstimated;
+    if (filled.partsFilled) {
+      made.partsFilled = filled.partsFilled;
+      made.partsNote = filled.partsNote || made.partsNote;
+    }
     made.chapter = draft.chapter || assignChapter(made);
     recipes.push(made);
     queueSummary([made.id]);
@@ -1734,6 +2032,57 @@
     toast("Saved in the cookbook.");
     render();
   }
+  function askFillDraft(title, ingredients, steps) {
+    var seed = { title: title, ingredients: ingredients, steps: steps, notes: draft.notes, heat: draft.heat || "stovetop" };
+    var paint = function (filled, failed) {
+      fillBusy = false;
+      draft.fillReady = true;
+      draft.partsFilled = filled.partsFilled || "";
+      draft.partsNote = filled.partsNote || "";
+      draft.partsError = failed || filled.partsError || "";
+      draft.minutes = filled.minutes || null;
+      draft.servings = filled.servings || null;
+      draft.minutesEstimated = !!filled.minutesEstimated;
+      draft.servingsEstimated = !!filled.servingsEstimated;
+      if (filled.partsFilled === "ingredients" || filled.partsFilled === "both" || sectionGaps({ ingredients: ingredients, steps: steps }).ingredients) {
+        draft.ingredients = (filled.ingredients || []).map(function (item) { return { amount: item.amount || "", name: item.name || "" }; });
+      }
+      if (filled.partsFilled === "steps" || filled.partsFilled === "both" || sectionGaps({ ingredients: ingredients, steps: steps }).steps) {
+        draft.steps = (filled.steps || []).map(stepPlain);
+        draft.stepImages = [];
+      }
+      if (!draft.ingredients.length) draft.ingredients = [{ amount: "", name: "" }];
+      if (!draft.steps.length) draft.steps = [""];
+      message = failed
+        ? failed + " Check it, then tap Add page."
+        : ((filled.partsNote || "The missing section is filled in.") + " Check it, then tap Add page.");
+      bad = !!failed;
+      draftTouched = false;
+      render();
+      var status = document.getElementById("form-status");
+      if (status && status.scrollIntoView) {
+        try { status.scrollIntoView({ block: "nearest" }); } catch (err) { status.scrollIntoView(); }
+      }
+    };
+    fillBusy = true;
+    message = "Filling in the missing section…";
+    bad = false;
+    render();
+    if (preview()) { paint(fillRecipeParts(seed), ""); return; }
+    WdApi.request("recipes", "/api/complete", { method: "POST", body: { recipes: [seed] } }).then(function (res) {
+      var got = res.ok && res.json && res.json.recipes && res.json.recipes[0];
+      if (got && got.ingredients && got.ingredients.length && got.steps && got.steps.length) {
+        paint(got, got.partsError || "");
+        return;
+      }
+      var note = res.status === 404 || res.status === 503
+        ? "A fuller fill needs the recipe worker update."
+        : ((res.json && res.json.error) || (got && got.partsError) || "The recipe reader didn’t finish that section.");
+      paint(fillRecipeParts(seed), note + " A basic version is in the form.");
+    }, function () {
+      paint(fillRecipeParts(seed), "Couldn’t reach the recipe reader. A basic version is in the form.");
+    });
+  }
 
   function addAi(index) {
     var recipe = results[index];
@@ -1751,6 +2100,13 @@
         notes: recipe.notes || "",
         heat: heat,
         chapter: "",
+        minutes: recipe.minutes || null,
+        servings: recipe.servings || null,
+        minutesEstimated: !!recipe.minutesEstimated,
+        servingsEstimated: !!recipe.servingsEstimated,
+        partsNote: recipe.partsNote || "",
+        partsError: recipe.partsError || "",
+        partsFilled: recipe.partsFilled || "",
         ingredients: (recipe.ingredients || []).map(function (item) { return { name: item.name, amount: item.amount || "" }; }),
         steps: (recipe.steps || []).slice(),
         image: image,
@@ -1831,10 +2187,18 @@
 
   function stampAi(list) {
     return list.map(function (recipe) {
+      var filled = fillRecipeParts(recipe || {});
       var copy = {};
       Object.keys(recipe || {}).forEach(function (key) { copy[key] = recipe[key]; });
+      copy.ingredients = filled.ingredients;
+      copy.steps = filled.steps;
+      copy.minutes = filled.minutes;
+      copy.servings = filled.servings;
+      copy.minutesEstimated = filled.minutesEstimated;
+      copy.servingsEstimated = filled.servingsEstimated;
+      copy.partsNote = filled.partsNote;
+      copy.partsFilled = filled.partsFilled;
       copy.heat = heat;
-      copy.chapter = "";
       copy.chapter = assignChapter(copy);
       return copy;
     });
