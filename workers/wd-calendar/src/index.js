@@ -1,6 +1,12 @@
 import { allowedOrigin, guard, json } from "../../lib/http.js";
 import { deletePush, notifyAll, savePush } from "../../lib/pushstore.js";
 import { vapidFromEnv } from "../../lib/webpush.js";
+import { handleAuthed, handlePublic } from "./booking.js";
+
+const EVENT_COLORS = {
+  "1": "#7986cb", "2": "#33b679", "3": "#8e24aa", "4": "#e67c73", "5": "#f6bf26",
+  "6": "#f4511e", "7": "#039be5", "8": "#616161", "9": "#3f51b5", "10": "#0b8043", "11": "#d50000"
+};
 
 const MAX_SPAN_MS = 62 * 24 * 60 * 60 * 1000;
 let tokenCache = { value: "", exp: 0 };
@@ -70,14 +76,32 @@ function cleanColor(value) {
   return /^#[0-9a-fA-F]{6}$/.test(value || "") ? value : "#c4553a";
 }
 
+function meetLink(item) {
+  if (typeof item.hangoutLink === "string" && item.hangoutLink.startsWith("https://")) return item.hangoutLink;
+  const points = item.conferenceData?.entryPoints || [];
+  const video = points.find((point) => point.entryPointType === "video" && typeof point.uri === "string" && point.uri.startsWith("https://"));
+  return video ? video.uri : "";
+}
+
 function mapEvent(item, calendar) {
   const start = item.start?.dateTime || item.start?.date || "";
   const end = item.end?.dateTime || item.end?.date || "";
+  const colorId = /^([1-9]|10|11)$/.test(String(item.colorId || "")) ? String(item.colorId) : "";
+  const guests = (item.attendees || []).slice(0, 20).map((person) => ({
+    email: String(person.email || "").slice(0, 120),
+    name: String(person.displayName || "").slice(0, 80),
+    status: person.responseStatus || "needsAction",
+    optional: Boolean(person.optional),
+    organizer: Boolean(person.organizer),
+    self: Boolean(person.self)
+  })).filter((person) => person.email);
+  const popup = (item.reminders?.overrides || []).find((rule) => rule.method === "popup");
   return {
     id: item.id,
     calendarId: calendar.id,
     calendarName: calendar.summary || "Calendar",
-    color: cleanColor(calendar.backgroundColor),
+    color: colorId ? EVENT_COLORS[colorId] : cleanColor(calendar.backgroundColor),
+    colorId,
     title: item.summary || "",
     location: item.location || "",
     description: item.description || "",
@@ -85,24 +109,40 @@ function mapEvent(item, calendar) {
     end,
     allDay: Boolean(item.start?.date && !item.start?.dateTime),
     htmlLink: typeof item.htmlLink === "string" && item.htmlLink.startsWith("https://") ? item.htmlLink : "",
-    status: item.status || "confirmed"
+    status: item.status || "confirmed",
+    guests,
+    meet: meetLink(item),
+    recurringEventId: item.recurringEventId || "",
+    recurrence: Array.isArray(item.recurrence) ? String(item.recurrence[0] || "") : "",
+    reminderMinutes: Number.isFinite(popup?.minutes) ? popup.minutes : null
   };
 }
 
-async function listEvents(env, start, end) {
+async function listEvents(env, start, end, q, includeHidden = true) {
   const list = await google(env, "/users/me/calendarList?minAccessRole=reader&maxResults=20");
-  const calendars = (list.data.items || []).filter((item) => item.selected !== false).slice(0, 8);
+  const calendars = (list.data.items || []).filter((item) => includeHidden || item.selected !== false).slice(0, 12);
   if (!calendars.length) calendars.push({ id: "primary", summary: "Calendar", backgroundColor: "#c4553a" });
+  const query = q ? "&q=" + encodeURIComponent(String(q).slice(0, 200)) : "";
   const batches = await Promise.all(calendars.map(async (calendar) => {
     const path = "/calendars/" + encodeURIComponent(calendar.id) + "/events?singleEvents=true&orderBy=startTime&maxResults=250" +
-      "&timeMin=" + encodeURIComponent(start) + "&timeMax=" + encodeURIComponent(end);
+      "&timeMin=" + encodeURIComponent(start) + "&timeMax=" + encodeURIComponent(end) + query;
     const res = await google(env, path);
     return (res.data.items || [])
       .filter((item) => item.status !== "cancelled")
       .map((item) => mapEvent(item, calendar));
   }));
   const events = batches.flat().sort((a, b) => String(a.start).localeCompare(String(b.start)));
-  return { events, calendars: calendars.map((item) => ({ id: item.id, name: item.summary || "Calendar", color: cleanColor(item.backgroundColor) })) };
+  return {
+    events,
+    calendars: calendars.map((item) => ({
+      id: item.id,
+      name: item.summary || "Calendar",
+      color: cleanColor(item.backgroundColor),
+      primary: item.primary === true,
+      hidden: item.selected === false,
+      accessRole: item.accessRole || ""
+    }))
+  };
 }
 
 function readWindow(url) {
@@ -113,8 +153,9 @@ function readWindow(url) {
   if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
     return { error: "Pick a valid start and end." };
   }
-  if (endMs - startMs > MAX_SPAN_MS) return { error: "That range is too long." };
-  return { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString() };
+  const cap = url.searchParams.get("q") ? 400 * 24 * 60 * 60 * 1000 : MAX_SPAN_MS;
+  if (endMs - startMs > cap) return { error: "That range is too long." };
+  return { start: new Date(startMs).toISOString(), end: new Date(endMs).toISOString(), q: (url.searchParams.get("q") || "").trim() };
 }
 
 function eventBody(input, fallbackCalendar) {
@@ -141,16 +182,42 @@ function eventBody(input, fallbackCalendar) {
   }
   const calendarId = String(input.calendarId || fallbackCalendar || "primary");
   if (calendarId.length > 240) return { error: "Unknown calendar." };
+  const body = {
+    summary: title,
+    location: String(input.location || "").slice(0, 500),
+    description: String(input.description || "").slice(0, 8000),
+    start: googleStart,
+    end: googleEnd
+  };
+  if (Array.isArray(input.guests)) {
+    body.attendees = input.guests.slice(0, 20).map((person) => {
+      const email = String(person.email || person || "").trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+      return { email, displayName: String(person.name || "").slice(0, 80), optional: Boolean(person.optional) };
+    }).filter(Boolean);
+  }
+  const rule = String(input.recurrence || "");
+  if (rule && /^RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)/.test(rule) && rule.length < 200) body.recurrence = [rule];
+  if (EVENT_COLORS[String(input.colorId || "")]) body.colorId = String(input.colorId);
+  const reminder = Number(input.reminderMinutes);
+  if (Number.isFinite(reminder) && reminder >= 0 && reminder <= 40320) {
+    body.reminders = { useDefault: false, overrides: [{ method: "popup", minutes: Math.round(reminder) }] };
+  }
+  if (input.meet === true) {
+    body.conferenceData = {
+      createRequest: {
+        requestId: crypto.randomUUID(),
+        conferenceSolutionKey: { type: "hangoutsMeet" }
+      }
+    };
+  }
+  const series = input.scope === "series" ? String(input.recurringEventId || "") : "";
   return {
     calendarId,
-    id: input.id ? String(input.id) : "",
-    body: {
-      summary: title,
-      location: String(input.location || "").slice(0, 500),
-      description: String(input.description || "").slice(0, 8000),
-      start: googleStart,
-      end: googleEnd
-    }
+    id: series || (input.id ? String(input.id) : ""),
+    sendUpdates: input.sendInvites === true ? "all" : "none",
+    meet: input.meet === true,
+    body
   };
 }
 
@@ -158,6 +225,10 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/health") return json({ ok: true, service: "wd-calendar" }, 200, allowedOrigin(request, env));
+    if (url.pathname.startsWith("/book/")) {
+      const pub = await handlePublic(request, env, url);
+      if (pub) return pub;
+    }
     const gated = guard(request, env);
     if (gated.response) return gated.response;
     const origin = gated.origin;
@@ -181,10 +252,12 @@ export default {
       return json({ error: "wd-calendar needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REFRESH_TOKEN." }, 503, origin);
     }
     try {
+      const booked = await handleAuthed(request, env, url, origin, google);
+      if (booked) return booked;
       if (url.pathname === "/api/events" && request.method === "GET") {
         const window = readWindow(url);
         if (window.error) return json({ error: window.error }, 400, origin);
-        const data = await listEvents(env, window.start, window.end);
+        const data = await listEvents(env, window.start, window.end, window.q);
         return json({ synced_at: new Date().toISOString(), ...data }, 200, origin);
       }
       if (url.pathname === "/api/events" && (request.method === "POST" || request.method === "PATCH" || request.method === "DELETE")) {
@@ -192,17 +265,18 @@ export default {
         const parsed = eventBody(input);
         if (parsed.error) return json({ error: parsed.error }, 400, origin);
         const calendar = encodeURIComponent(parsed.calendarId);
+        const query = "?sendUpdates=" + parsed.sendUpdates + (parsed.meet ? "&conferenceDataVersion=1" : "");
         if (request.method === "POST") {
-          const created = await google(env, "/calendars/" + calendar + "/events", { method: "POST", body: parsed.body });
+          const created = await google(env, "/calendars/" + calendar + "/events" + query, { method: "POST", body: parsed.body });
           return json({ ok: true, id: created.data.id }, 200, origin);
         }
         if (!parsed.id || parsed.id.length > 1024) return json({ error: "Missing event id." }, 400, origin);
         const id = encodeURIComponent(parsed.id);
         if (request.method === "DELETE") {
-          await google(env, "/calendars/" + calendar + "/events/" + id, { method: "DELETE" });
+          await google(env, "/calendars/" + calendar + "/events/" + id + query, { method: "DELETE" });
           return json({ ok: true }, 200, origin);
         }
-        const updated = await google(env, "/calendars/" + calendar + "/events/" + id, { method: "PATCH", body: parsed.body });
+        const updated = await google(env, "/calendars/" + calendar + "/events/" + id + query, { method: "PATCH", body: parsed.body });
         return json({ ok: true, id: updated.data.id }, 200, origin);
       }
       return json({ error: "Not found." }, 404, origin);
@@ -218,7 +292,7 @@ export default {
 async function remind(env) {
   if (!env.PUSH || missingGoogle(env) || !vapidFromEnv(env)) return;
   const now = Date.now();
-  const data = await listEvents(env, new Date(now).toISOString(), new Date(now + 2 * 60 * 60 * 1000).toISOString());
+  const data = await listEvents(env, new Date(now).toISOString(), new Date(now + 2 * 60 * 60 * 1000).toISOString(), "", false);
   const sent = await env.PUSH.get("sent", "json") || {};
   for (const event of data.events) {
     if (event.allDay) continue;
