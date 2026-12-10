@@ -33,6 +33,13 @@
   var singlePref = false;
   var armRemove = "";
   var photoDraft = "";
+  var photoBusy = false;
+  var photoMsg = "";
+  var photoBad = false;
+  var photoFile = null;
+  var photoUrl = "";
+  var photoRun = 0;
+  var photoTimer = null;
   var draft = emptyDraft();
   var justOpened = false;
   var flipJob = null;
@@ -292,8 +299,9 @@
       '<label class="stack"><span>Photograph</span><div class="photo-row"><label class="ink-link file-label">Choose a photo<input type="file" id="photo-file" accept="image/*"></label>' +
       '<span>or</span></div><input type="url" name="photoUrl" placeholder="https://…" value="' + esc(draft.photoUrl) + '"></label>' +
       '<div class="stack"><span>Read a recipe from a photo</span><div class="photo-read">' +
-      '<label class="ink-link file-label">Take a photo<input type="file" id="photo-camera" accept="image/*" capture="environment"></label>' +
-      '<label class="ink-link file-label">Choose a photo<input type="file" id="photo-read" accept="image/*"></label></div></div>' +
+      '<label class="ink-link file-label' + (photoBusy ? " is-off" : "") + '">Take a photo<input type="file" id="photo-camera" accept="image/*" capture="environment"' + (photoBusy ? " disabled" : "") + '></label>' +
+      '<label class="ink-link file-label' + (photoBusy ? " is-off" : "") + '">Choose a photo<input type="file" id="photo-read" accept="image/*"' + (photoBusy ? " disabled" : "") + '></label></div>' +
+      photoStatusHtml() + '</div>' +
       preview +
       '<label class="stack"><span>Ingredients</span>' + ingredients +
       '<button type="button" class="ink-link" id="add-ing">Add an ingredient</button></label>' +
@@ -303,6 +311,19 @@
       '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit" id="save-page">' + (photoDraft ? "Add page" : "Save this page") + "</button></div>" +
       '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
       '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
+  }
+  function photoStatusHtml() {
+    if (!photoBusy && !photoMsg) return '<div class="photo-status" id="photo-status" role="status" aria-live="polite" hidden></div>';
+    var html = '<div class="photo-status' + (photoBad ? " bad" : "") + (photoBusy ? " busy" : "") + '" id="photo-status" role="status" aria-live="polite">';
+    if (photoBusy) html += '<span class="spinner" aria-hidden="true"></span>';
+    html += '<span id="photo-status-text">' + esc(photoMsg) + "</span>";
+    if (photoBad && (photoFile || photoUrl)) {
+      html += '<span class="photo-actions">';
+      if (photoFile) html += '<button type="button" class="ink-link" id="photo-retry">Try again</button>';
+      if (photoUrl) html += '<button type="button" class="ink-link" id="photo-device">Read it on this phone instead</button>';
+      html += "</span>";
+    }
+    return html + "</div>";
   }
   function formArticle(index, which) {
     return '<article class="page has-links compose"><div class="page-links">' +
@@ -491,7 +512,7 @@
     var addNew = document.getElementById("add-new");
     if (addNew) addNew.addEventListener("click", function () {
       draft = emptyDraft();
-      photoDraft = "";
+      photoDraft = ""; photoMsg = ""; photoBad = false; photoBusy = false; photoFile = null; photoUrl = ""; photoRun++; stopPhotoTimer();
       message = "";
       bad = false;
       render();
@@ -549,6 +570,10 @@
           if (img) { img.hidden = false; img.src = url; img.alt = "Recipe photo preview"; }
         }, function () { toast("That photo didn’t load. Try a JPEG or PNG."); });
       });
+      var retry = document.getElementById("photo-retry");
+      if (retry) retry.addEventListener("click", function () { if (photoFile) readPhoto(photoFile); });
+      var onPhone = document.getElementById("photo-device");
+      if (onPhone) onPhone.addEventListener("click", function () { if (photoUrl) readOnDevice(photoUrl); });
       ["photo-camera", "photo-read"].forEach(function (id) {
         var input = document.getElementById(id);
         if (!input) return;
@@ -906,7 +931,7 @@
       var cleaned = line.replace(/^[-*•]\s*/, "").replace(/^\d+[\).]\s*/, "");
       if (mode === "step" || /^\d+[\).]/.test(line)) steps.push(cleaned);
       else if (mode === "ing") {
-        var amt = cleaned.match(/^([\d./½¼¾]+\s*(?:g|kg|ml|l|tsp|tbsp|cups?|oz|lb|cloves?)?)\s+(.+)/i);
+        var amt = cleaned.match(/^((?:\d+\s+)?[\d./½¼¾]+\s*(?:g|kg|ml|l|tsp|tbsp|tablespoons?|teaspoons?|cups?|oz|lbs?|pounds?|cloves?)?)\s+(?:of\s+)?(.+)/i);
         if (amt) ingredients.push({ amount: amt[1], name: amt[2] });
         else ingredients.push({ amount: "", name: cleaned });
       }
@@ -935,19 +960,64 @@
       }
     };
   }
-  function readOnDevice(url) {
-    message = "Reading the photo on this phone…";
-    bad = false;
+  /* ---- photo reading: visible progress, visible errors, a retry ---- */
+  function setPhoto(text, isBad, busyNow) {
+    photoMsg = text;
+    photoBad = !!isBad;
+    photoBusy = !!busyNow;
+  }
+  function stopPhotoTimer() {
+    if (photoTimer) { clearInterval(photoTimer); photoTimer = null; }
+  }
+  function showPhotoStatus() {
+    var node = document.getElementById("photo-status");
+    if (node && node.scrollIntoView) {
+      try { node.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { node.scrollIntoView(); }
+    }
+  }
+  function photoProgress(run, started, local) {
+    stopPhotoTimer();
+    photoTimer = setInterval(function () {
+      if (run !== photoRun || !photoBusy) { stopPhotoTimer(); return; }
+      var secs = Math.round((Date.now() - started) / 1000);
+      var text = local ? "Reading the photo on this phone… " + secs + " seconds. This can take about a minute."
+        : secs < 6 ? "Reading the photo…"
+        : secs < 20 ? "Reading the photo… about " + Math.max(3, 15 - secs) + " seconds left"
+        : secs < 45 ? "Still reading. Pages with a lot of writing take longer…"
+        : "Taking longer than usual. Hang on, or stop and try again.";
+      photoMsg = text;
+      var node = document.getElementById("photo-status-text");
+      if (node) node.textContent = text;
+    }, 1000);
+  }
+  function failPhoto(run, text, url) {
+    if (run !== photoRun) return;
+    stopPhotoTimer();
+    photoUrl = url || photoUrl;
+    setPhoto(text, true, false);
     render();
-    loadTesseract().then(function (Tesseract) {
+    showPhotoStatus();
+  }
+  function readOnDevice(url, run, why) {
+    var mine = run || ++photoRun;
+    photoUrl = url;
+    setPhoto((why ? why + " " : "") + "Reading the photo on this phone. This can take about a minute…", false, true);
+    render();
+    showPhotoStatus();
+    photoProgress(mine, Date.now(), true);
+    var ocr = loadTesseract().then(function (Tesseract) {
       return Tesseract.recognize(url, "eng");
-    }).then(function (result) {
+    });
+    ocr.then(function (result) {
+      if (mine !== photoRun) return;
+      stopPhotoTimer();
       var text = result && result.data && result.data.text ? result.data.text : "";
+      if (!text.replace(/\s+/g, "").length) throw new Error("empty");
+      setPhoto("Read on this phone. Check every line, then tap Add page.", false, false);
       applyPhotoDraft(draftFromOcr(text), url);
-      message = "Read on this phone. Check it, then tap Add page.";
-      bad = false;
-      render();
-    }, function () {
+    }).catch(function () {
+      if (mine !== photoRun) return;
+      stopPhotoTimer();
       applyPhotoDraft({
         kind: "dish",
         recipe: {
@@ -957,21 +1027,37 @@
           steps: [""]
         }
       }, url);
-      message = "Couldn’t read the words on this phone. The photo is attached. Type the recipe, then tap Add page.";
-      bad = false;
+      photoDraft = "";
+      setPhoto("This phone couldn’t read the words either. The photo is attached. Type the recipe, or try another photo.", true, false);
       render();
+      showPhotoStatus();
     });
   }
   function photoRouteDown(res) {
     return !res || res.status === 404 || res.status === 503 || (res.json && res.json.code === "vision");
   }
+  function withTimeout(promise, ms) {
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { reject(new Error("timeout")); }, ms);
+      promise.then(function (value) { clearTimeout(timer); resolve(value); }, function (err) { clearTimeout(timer); reject(err); });
+    });
+  }
   function readPhoto(file) {
     readForm();
-    message = "Reading the photo…";
-    bad = false;
+    var run = ++photoRun;
+    photoFile = file;
+    photoUrl = "";
+    setPhoto("Getting the photo ready…", false, true);
     render();
-    compressFile(file, 768).then(function (url) {
+    showPhotoStatus();
+    var started = Date.now();
+    photoProgress(run, started);
+    compressFile(file, 1024).then(function (url) {
+      if (run !== photoRun) return;
+      photoUrl = url;
       if (preview()) {
+        stopPhotoTimer();
+        setPhoto("", false, false);
         applyPhotoDraft({
           kind: "dish",
           recipe: {
@@ -989,20 +1075,30 @@
         }, url);
         return;
       }
-      WdApi.request("recipes", "/api/photo", { method: "POST", body: { image: url } }).then(function (res) {
+      photoMsg = "Reading the photo…";
+      withTimeout(WdApi.request("recipes", "/api/photo", { method: "POST", body: { image: url } }), 90000).then(function (res) {
+        if (run !== photoRun) return;
         if (res.ok && res.json && res.json.recipe) {
+          stopPhotoTimer();
+          setPhoto("", false, false);
           applyPhotoDraft(res.json, url);
           return;
         }
-        if (photoRouteDown(res)) { readOnDevice(url); return; }
-        message = (res.json && res.json.error) || "That photo didn’t come back as a recipe.";
-        bad = true;
-        render();
-      }, function () { readOnDevice(url); });
-    }, function () {
-      message = "That photo didn’t load. Try a JPEG or PNG.";
-      bad = true;
-      render();
+        if (res.status === 401) { failPhoto(run, "The recipe reader didn’t accept the unlock key. Lock and unlock the app, then try again.", url); return; }
+        if (res.status === 429) { failPhoto(run, (res.json && res.json.error) || "Too many photos this hour. Try again later.", url); return; }
+        if (photoRouteDown(res)) { readOnDevice(url, run, "The recipe reader isn’t available right now."); return; }
+        failPhoto(run, ((res.json && res.json.error) || "That photo didn’t come back as a recipe.") + " You can try again.", url);
+      }, function (err) {
+        if (run !== photoRun) return;
+        if (err && err.message === "timeout") failPhoto(run, "The recipe reader took too long to answer.", url);
+        else failPhoto(run, "Couldn’t reach the recipe reader. Check your connection.", url);
+      });
+    }, function (err) {
+      var big = err && err.message === "large";
+      var heic = /heic|heif/i.test((file && (file.type || file.name)) || "");
+      failPhoto(run, big ? "That photo is too large for this browser. Try a smaller photo or a screenshot."
+        : heic ? "This browser can’t open HEIC photos. In the Photos app, share it as a JPEG, or take a new photo."
+        : "That photo didn’t load. Try a JPEG or PNG.", "");
     });
   }
   function applyPhotoDraft(payload, url) {
@@ -1020,6 +1116,7 @@
     if (!draft.steps.length) draft.steps = [""];
     draft.photoData = url || "";
     photoDraft = payload.kind === "card" ? "card" : "guess";
+    photoBusy = false;
     message = "";
     bad = false;
     open = true;
@@ -1028,23 +1125,35 @@
     saveLocal();
     render();
   }
+  /* Browsers apply the EXIF rotation when they decode an <img>, so drawing it to a
+     canvas gives an upright JPEG. Step the quality and then the size down until it fits. */
   function compressFile(file, maxSize) {
     return new Promise(function (resolve, reject) {
       var objectUrl = URL.createObjectURL(file);
       var img = new Image();
       img.onload = function () {
-        var max = maxSize || 1000;
-        var scale = Math.min(1, max / Math.max(img.width, img.height));
-        var canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
         URL.revokeObjectURL(objectUrl);
-        var url = canvas.toDataURL("image/jpeg", 0.72);
-        if (url.length > 380000) url = canvas.toDataURL("image/jpeg", 0.52);
-        if (url.length > 380000) url = canvas.toDataURL("image/jpeg", 0.38);
-        if (url.length > 400000) reject(new Error("large"));
-        else resolve(url);
+        if (!img.width || !img.height) { reject(new Error("decode")); return; }
+        var longest = maxSize || 1000;
+        var url = "";
+        for (var attempt = 0; attempt < 4 && !url; attempt++) {
+          var scale = Math.min(1, longest / Math.max(img.width, img.height));
+          var canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          var ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          var qualities = [0.8, 0.65, 0.5, 0.38];
+          for (var q = 0; q < qualities.length; q++) {
+            var out = canvas.toDataURL("image/jpeg", qualities[q]);
+            if (out.indexOf("data:image/jpeg") === 0 && out.length <= 380000) { url = out; break; }
+          }
+          longest = Math.round(longest * 0.75);
+        }
+        if (url) resolve(url);
+        else reject(new Error("large"));
       };
       img.onerror = function () { URL.revokeObjectURL(objectUrl); reject(new Error("decode")); };
       img.src = objectUrl;
@@ -1109,7 +1218,7 @@
     made.chapter = draft.chapter || assignChapter(made);
     recipes.push(made);
     draft = emptyDraft();
-    photoDraft = "";
+    photoDraft = ""; photoMsg = ""; photoBad = false; photoBusy = false; photoFile = null; photoUrl = ""; photoRun++; stopPhotoTimer();
     message = "";
     bad = false;
     updatedAt = Date.now();

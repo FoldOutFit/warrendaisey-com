@@ -510,3 +510,34 @@ html.standalone body { overscroll-behavior: none; }
 @media (prefers-reduced-motion: reduce) {
   .spread.opening { animation: none; }
 }
+
+/* Photo reading: progress and errors sit right under the photo buttons */
+.photo-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.6rem;
+  margin: 0.55rem 0 0;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.4rem;
+  background: rgba(231, 201, 138, 0.35);
+  color: #5c3d22;
+  font-family: var(--serif);
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+.photo-status[hidden] { display: none; }
+.photo-status.bad { background: rgba(176, 58, 46, 0.12); color: #8a2b20; }
+.photo-status .photo-actions { display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; flex-basis: 100%; }
+.photo-status .spinner {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  border: 2px solid rgba(92, 61, 34, 0.25);
+  border-top-color: #5c3d22;
+  border-radius: 50%;
+  animation: photo-spin 0.8s linear infinite;
+}
+@keyframes photo-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .photo-status .spinner { animation-duration: 2.4s; } }
+.file-label.is-off { opacity: 0.45; pointer-events: none; }

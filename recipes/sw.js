@@ -1,4 +1,4 @@
-var CACHE = "wd-recipes-v10";
+var CACHE = "wd-recipes-v11";
 var STATIC = /\.(?:css|js|png|svg|webmanifest)$/;
 
 self.addEventListener("install", function (event) {
