@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { asRecipes, extractJson } from "../lib/jsontext.js";
 import { buildSlots, stillOpen } from "../wd-calendar/src/slots.js";
-import { assignChapter, packBook, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
+import { assignChapter, packBook, photoRecipe, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
@@ -145,6 +145,17 @@ test("sanitizeBook keeps the cooking method and fills a missing chapter", () => 
   const book = sanitizeBook({ updatedAt: 5, recipes: [{ id: "a", title: "Cookies", heat: "oven", ingredients: [{ name: "flour", amount: "200 g" }], steps: ["Bake."] }] });
   assert.equal(book.recipes[0].heat, "oven");
   assert.equal(book.recipes[0].chapter, "desserts");
+});
+
+test("photoRecipe marks a dish as a guess and keeps a written card", () => {
+  const guess = photoRecipe({ kind: "dish", title: "Roast chicken", ingredients: [{ name: "chicken", amount: "1" }], steps: ["Roast it."] });
+  assert.equal(guess.guess, true);
+  assert.equal(guess.recipe.chapter, "chicken");
+  const card = photoRecipe({ kind: "card", title: "Pancakes", heat: "stovetop", ingredients: [{ name: "flour", amount: "200 g" }], steps: ["Flip."] });
+  assert.equal(card.kind, "card");
+  assert.equal(card.guess, false);
+  assert.equal(card.recipe.chapter, "breakfast");
+  assert.equal(photoRecipe({ kind: "dish", title: "Nope", steps: [] }), null);
 });
 
 test("packBook round-trips a data-url photo through KV-shaped keys", () => {

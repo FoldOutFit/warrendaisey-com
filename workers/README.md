@@ -67,6 +67,8 @@ npx wrangler deploy
 
 `npx wrangler kv namespace create RECIPES` prints an id. That id is the only new value. The binding name in wrangler must stay `RECIPES`. No new secret. The page still saves on the device if this binding is missing, and starts syncing after the deploy.
 
+Photo-to-recipe (`POST /api/photo`) uses the existing Workers AI binding. The model is `@cf/meta/llama-3.2-11b-vision-instruct`. There is no extra binding for vision. Until this worker is deployed, the page says photo recipes need a cookbook update and does not save anything.
+
 A first-time worker (no key hash yet) still needs the existing secret before the API will answer. Skip this when the secret is already there:
 
 ```bash
