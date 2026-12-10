@@ -193,6 +193,51 @@ function visionPrompt() {
   ].join(" ");
 }
 
+/* Meta's vision model answers 403 until the account sends prompt "agree" once.
+   The message tells Warren to allow the license. Accept it here and retry. */
+export function modelNeedsAgreement(value) {
+  const text = agreementText(value);
+  return /model agreement|submit the prompt|prompt\s*['"‘’]agree['"‘’]/i.test(text);
+}
+
+function agreementText(value) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  const parts = [];
+  if (value.message) parts.push(String(value.message));
+  if (typeof value.error === "string") parts.push(value.error);
+  else if (value.error && value.error.message) parts.push(String(value.error.message));
+  if (Array.isArray(value.errors)) {
+    for (const item of value.errors) if (item && item.message) parts.push(String(item.message));
+  }
+  if (value.cause && value.cause.message) parts.push(String(value.cause.message));
+  return parts.join(" ");
+}
+
+export async function withAgreement(run, model, payload) {
+  const first = await attempt(run, model, payload);
+  if (!first.agree) return first.value;
+  await run(model, { prompt: "agree" });
+  const second = await attempt(run, model, payload);
+  if (second.agree) {
+    const error = new Error("Photo reading needs a one-time model approval. Try the photo once more.");
+    error.status = 503;
+    throw error;
+  }
+  return second.value;
+}
+
+async function attempt(run, model, payload) {
+  try {
+    const value = await run(model, payload);
+    if (modelNeedsAgreement(value)) return { agree: true };
+    return { agree: false, value };
+  } catch (err) {
+    if (modelNeedsAgreement(err)) return { agree: true };
+    throw err;
+  }
+}
+
 function visionText(result) {
   if (!result) return "";
   if (typeof result === "string") return result;
@@ -216,12 +261,13 @@ async function readPhoto(env, dataUrl) {
   ];
   let last = "Workers AI could not read that photo.";
   try {
-    const result = await env.AI.run(VISION_MODEL, { messages, max_tokens: 1400 });
+    const result = await withAgreement(env.AI.run.bind(env.AI), VISION_MODEL, { messages, max_tokens: 1400 });
     const parsed = photoRecipe(extractJson(visionText(result)));
     if (parsed) return parsed;
     last = "The photo model returned no usable recipe.";
   } catch (err) {
     last = err.message || last;
+    if (err.status === 503) throw err;
   }
   const bare = dataUrl.replace(/^data:image\/\w+;base64,/, "");
   let bytes;
@@ -233,7 +279,7 @@ async function readPhoto(env, dataUrl) {
     throw new Error(last);
   }
   try {
-    const result = await env.AI.run(VISION_MODEL, {
+    const result = await withAgreement(env.AI.run.bind(env.AI), VISION_MODEL, {
       prompt: visionPrompt(),
       image: Array.from(bytes),
       max_tokens: 1400

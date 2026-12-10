@@ -714,38 +714,72 @@
     node.innerHTML = '<div class="sheet front">' + stripIds(opts.frontHTML) + '<div class="shade"></div><div class="curl"></div></div>' +
       '<div class="sheet back">' + stripIds(opts.backHTML) + '<div class="shade"></div></div>';
     var shadow = document.createElement("div");
-    shadow.className = "flip-shadow";
+    shadow.className = "flip-shadow is-live";
     shadow.style.left = (rect.left - host.left + rect.width * 0.12) + "px";
     shadow.style.top = (rect.top - host.top + rect.height * 0.08) + "px";
     shadow.style.width = (rect.width * 0.76) + "px";
     shadow.style.height = (rect.height * 0.84) + "px";
+    node.classList.add("is-live");
     book.appendChild(shadow);
     book.appendChild(node);
     if (opts.clip) book.classList.add("clip-flip");
-    flipJob = { node: node, shadow: shadow, book: book, underEl: opts.underEl, original: original, onCommit: opts.onCommit, hinge: opts.hinge, width: rect.width, p: 0 };
-    setFlipProgress(0);
+    flipJob = {
+      node: node,
+      shadow: shadow,
+      book: book,
+      underEl: opts.underEl,
+      original: original,
+      onCommit: opts.onCommit,
+      hinge: opts.hinge,
+      width: rect.width,
+      p: 0,
+      shade: node.querySelector(".sheet.front .shade"),
+      curl: node.querySelector(".curl")
+    };
+    paintFlip();
     return flipJob;
+  }
+  function progressFromTravel(travel, width) {
+    var w = width || 1;
+    var fromHinge = w - Math.max(0, travel);
+    var ratio = fromHinge / w;
+    if (ratio > 1) ratio = 1;
+    if (ratio < -1) ratio = -1;
+    var theta = ratio >= 0 ? Math.acos(ratio) : Math.PI - Math.acos(-ratio);
+    return theta / Math.PI;
+  }
+  function paintFlip() {
+    var job = flipJob;
+    if (!job) return;
+    var p = job.p;
+    var deg = (job.hinge === "left" ? -180 : 180) * p;
+    var lift = Math.sin(p * Math.PI) * 18;
+    job.node.style.transform = "rotateY(" + deg.toFixed(3) + "deg) translate3d(0,0," + lift.toFixed(2) + "px)";
+    if (job.shade) job.shade.style.opacity = String(Math.sin(p * Math.PI) * 0.55);
+    if (job.curl) {
+      var slide = (job.hinge === "left" ? -62 : 62) * p;
+      job.curl.style.transform = "translate3d(" + slide.toFixed(2) + "%,0,0)";
+      job.curl.style.opacity = String(0.35 + p * 0.65);
+    }
+    if (job.shadow) {
+      var shift = (job.hinge === "left" ? -1 : 1) * p * Math.min(job.width * 0.22, 72);
+      job.shadow.style.transform = "translate3d(" + shift.toFixed(2) + "px,10px,0)";
+      job.shadow.style.opacity = String(Math.sin(p * Math.PI) * 0.85);
+    }
   }
   function setFlipProgress(p) {
     if (!flipJob) return;
     flipJob.p = Math.max(0, Math.min(1, p));
-    var deg = (flipJob.hinge === "left" ? -180 : 180) * flipJob.p;
-    var lift = Math.sin(flipJob.p * Math.PI) * 22;
-    flipJob.node.style.setProperty("--p", String(flipJob.p));
-    flipJob.node.style.transform = "rotateY(" + deg + "deg) translateZ(" + lift + "px)";
-    if (flipJob.shadow) {
-      var shift = (flipJob.hinge === "left" ? -1 : 1) * flipJob.p * Math.min(flipJob.width * 0.22, 72);
-      flipJob.shadow.style.transform = "translate3d(" + shift + "px, 10px, 0)";
-      flipJob.shadow.style.opacity = String(Math.sin(flipJob.p * Math.PI) * 0.85);
-    }
+    paintFlip();
   }
   function finishFlip(commit) {
     var job = flipJob;
-    if (!job) return;
+    if (!job || job.settling) return;
+    job.settling = true;
     var from = job.p;
     var target = commit ? 1 : 0;
     var start = performance.now();
-    var ms = 280 + 460 * Math.abs(target - from);
+    var ms = 240 + 420 * Math.abs(target - from);
     function frame(now) {
       if (flipJob !== job) return;
       var t = Math.min(1, (now - start) / ms);
@@ -759,6 +793,8 @@
   }
   function settleFlip(job, commit) {
     if (flipJob !== job) return;
+    job.node.classList.remove("is-live");
+    if (job.shadow) job.shadow.classList.remove("is-live");
     job.node.remove();
     if (job.shadow) job.shadow.remove();
     job.book.classList.remove("clip-flip");
@@ -767,7 +803,7 @@
     else render();
   }
   function onPointerDown(event) {
-    if (flipJob && flipJob.playing) return;
+    if (flipJob && (flipJob.playing || flipJob.settling)) return;
     if (event.button != null && event.button !== 0) return;
     if (event.target.closest("input, textarea, button, select, a, label")) return;
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, lx: event.clientX, lt: Date.now(), active: false };
@@ -789,8 +825,15 @@
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch (err) {}
     }
     if (!flipJob) return;
-    var delta = pointer.dir > 0 ? -dx : dx;
-    setFlipProgress(delta / (flipJob.width || 280));
+    pointer.latestX = event.clientX;
+    if (!pointer.frame) {
+      pointer.frame = requestAnimationFrame(function () {
+        if (!pointer || !flipJob) return;
+        pointer.frame = 0;
+        var moved = pointer.dir > 0 ? pointer.x - pointer.latestX : pointer.latestX - pointer.x;
+        setFlipProgress(progressFromTravel(moved, flipJob.width));
+      });
+    }
     pointer.lx = event.clientX;
     pointer.lt = Date.now();
     event.preventDefault();
@@ -798,8 +841,16 @@
   function onPointerUp(event) {
     if (!pointer || (event.pointerId != null && event.pointerId !== pointer.id)) return;
     var active = pointer.active;
+    var latest = pointer.latestX;
+    var dir = pointer.dir;
+    var origin = pointer.x;
+    if (pointer.frame) cancelAnimationFrame(pointer.frame);
     pointer = null;
     if (!active || !flipJob) return;
+    if (latest != null) {
+      var moved = dir > 0 ? origin - latest : latest - origin;
+      setFlipProgress(progressFromTravel(moved, flipJob.width));
+    }
     finishFlip(flipJob.p >= 0.5);
   }
   function beginDrag(dir) {
@@ -1329,13 +1380,28 @@
     if (aiOpen) turnAi(nextKey ? 1 : -1);
     else go(nextKey ? 1 : -1);
   });
-  window.addEventListener("resize", function () {
+  function fitViewport() {
+    var vv = window.visualViewport;
+    var height = vv ? vv.height : window.innerHeight;
+    var top = vv ? vv.offsetTop : 0;
+    var root = document.documentElement;
+    root.style.setProperty("--app-height", Math.max(1, Math.round(height)) + "px");
+    root.style.setProperty("--app-top", Math.round(top) + "px");
+  }
+  function onResize() {
+    fitViewport();
     if (flipJob) return;
     var now = spreadMode();
     var wrap = document.querySelector(".book-wrap");
     var was = wrap && wrap.getAttribute("data-layout") === "spread";
     if (now !== was) { page = clamp(page); render(); }
-  });
+  }
+  window.addEventListener("resize", onResize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", onResize);
+    window.visualViewport.addEventListener("scroll", onResize);
+  }
+  fitViewport();
 
   function boot() {
     var params = new URLSearchParams(location.search);

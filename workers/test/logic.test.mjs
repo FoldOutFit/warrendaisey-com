@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { buildSlots, stillOpen } from "../wd-calendar/src/slots.js";
 import { eventBody } from "../wd-calendar/src/index.js";
 import { assignChapter, packBook, photoRecipe, unpackBook, sanitizeBook } from "../lib/recipesbook.js";
+import { modelNeedsAgreement, withAgreement } from "../wd-recipes/src/index.js";
 import { authorize } from "../lib/http.js";
 import { parseFeed } from "../lib/rss.js";
 import { mergeFeed } from "../wd-ai-news/src/merge.js";
@@ -320,6 +321,24 @@ test("eventBody forwards guests, Meet, repeat, color, and reminders", () => {
   assert.equal(parsed.sendUpdates, "none");
   const listed = readFileSync(new URL("../wd-calendar/src/index.js", import.meta.url), "utf8");
   assert.match(listed, /events\?singleEvents=true&orderBy=startTime&maxResults=250&conferenceDataVersion=1/);
+});
+
+test("the vision model agreement is accepted once, then the photo is retried", async () => {
+  const license = new Error("AiError: Model Agreement: Prior to using this model, you must submit the prompt 'agree'. By submitting ‘agree’, you agree to the license.");
+  assert.equal(modelNeedsAgreement(license), true);
+  assert.equal(modelNeedsAgreement(new Error("Workers AI could not read that photo.")), false);
+  const calls = [];
+  let photos = 0;
+  const run = async (model, payload) => {
+    calls.push(payload.prompt);
+    if (payload.prompt === "agree") return { response: "ok" };
+    photos += 1;
+    if (photos === 1) throw license;
+    return { response: '{"kind":"card","title":"Pancakes","ingredients":[{"name":"flour","amount":"200 g"}],"steps":["Flip."]}' };
+  };
+  const result = await withAgreement(run, "@cf/meta/llama-3.2-11b-vision-instruct", { prompt: "Read this photo" });
+  assert.deepEqual(calls, ["Read this photo", "agree", "Read this photo"]);
+  assert.match(result.response, /Pancakes/);
 });
 
 test("authorize accepts only the assistant key hash", () => {

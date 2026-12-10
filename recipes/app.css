@@ -1,6 +1,10 @@
 .book-wrap {
-  min-height: 100dvh;
-  height: 100dvh;
+  position: fixed;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100dvh);
+  min-height: 0;
   display: flex;
   justify-content: center;
   align-items: stretch;
@@ -12,7 +16,7 @@
   background:
     radial-gradient(ellipse at 50% 0%, rgba(231, 201, 138, 0.28), transparent 46%),
     linear-gradient(180deg, #efe2cc 0%, #e4d2b8 55%, #d9c4a6 100%);
-  overflow: visible;
+  overflow: hidden;
 }
 html.standalone body { overscroll-behavior: none; }
 @media (prefers-color-scheme: dark) {
@@ -24,14 +28,14 @@ html.standalone body { overscroll-behavior: none; }
 }
 
 .book {
-  width: min(34rem, 100%);
+  width: 100%;
   height: 100%;
   min-height: 0;
   position: relative;
   perspective: 2200px;
   perspective-origin: 50% 45%;
 }
-.book.is-open:not(.is-spread) { width: min(42rem, 100%); }
+.book.is-open:not(.is-spread),
 .book.is-open.is-spread { width: 100%; }
 .book-wrap:has(.book.is-spread) {
   padding-left: 0;
@@ -161,6 +165,7 @@ html.standalone body { overscroll-behavior: none; }
   padding: 2.85rem 1.15rem 0.45rem;
   -webkit-overflow-scrolling: touch;
   touch-action: pan-y;
+  overscroll-behavior: contain;
 }
 .page.has-links .page-body { padding-top: 0.55rem; }
 .page h2 {
@@ -351,16 +356,16 @@ html.standalone body { overscroll-behavior: none; }
   pointer-events: none;
   border-radius: 40%;
   background: radial-gradient(ellipse at center, rgba(40, 24, 8, 0.42), rgba(40, 24, 8, 0) 68%);
-  will-change: transform, opacity;
+  opacity: 0;
 }
 .flip {
-  --p: 0;
   position: absolute;
   z-index: 7;
   transform-style: preserve-3d;
   pointer-events: none;
-  will-change: transform;
 }
+.flip.is-live,
+.flip-shadow.is-live { will-change: transform, opacity; }
 .flip .sheet {
   position: absolute;
   inset: 0;
@@ -382,7 +387,7 @@ html.standalone body { overscroll-behavior: none; }
 }
 .flip .shade {
   inset: 0;
-  opacity: calc(var(--p) * (1 - var(--p)) * 3.4);
+  opacity: 0;
 }
 .flip.hinge-left .shade { background: linear-gradient(90deg, rgba(40, 24, 8, 0.45), rgba(40, 24, 8, 0) 42%); }
 .flip.hinge-right .shade { background: linear-gradient(270deg, rgba(40, 24, 8, 0.45), rgba(40, 24, 8, 0) 42%); }
@@ -390,11 +395,10 @@ html.standalone body { overscroll-behavior: none; }
   top: -4%;
   bottom: -4%;
   width: 46%;
-  opacity: calc(0.35 + var(--p) * 0.65);
+  opacity: 0.35;
 }
 .flip.hinge-left .curl {
   right: 0;
-  transform: translate3d(calc(var(--p) * -62%), 0, 0);
   background: linear-gradient(90deg,
     rgba(40, 24, 8, 0) 0%,
     rgba(40, 24, 8, 0.16) 38%,
@@ -404,7 +408,6 @@ html.standalone body { overscroll-behavior: none; }
 }
 .flip.hinge-right .curl {
   left: 0;
-  transform: translate3d(calc(var(--p) * 62%), 0, 0);
   background: linear-gradient(270deg,
     rgba(40, 24, 8, 0) 0%,
     rgba(40, 24, 8, 0.16) 38%,
