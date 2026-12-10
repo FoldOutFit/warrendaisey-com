@@ -25,6 +25,7 @@
   var searchTimer = 0;
   var schedLinks = [];
   var schedBookings = [];
+  var workerGeneration = "unknown";
   try {
     targetCal = localStorage.getItem("wd-cal-target") || "primary";
     secondZone = localStorage.getItem("wd-cal-zone2") || "";
@@ -163,7 +164,7 @@
   }
   function dayList(ymd, title, openable) {
     var items = eventsOn(ymd);
-    var body = items.length ? items.map(function (event) { return eventButton(event, "chip"); }).join("") : '<p class="status">Nothing scheduled.</p>';
+    var body = items.length ? items.map(function (event) { return eventButton(event, "chip"); }).join("") : '<p class="empty-day">Nothing scheduled. <span>Try “dentist tomorrow 3–4” above.</span></p>';
     var head = openable
       ? '<button type="button" class="text-btn" data-open-day="' + esc(ymd) + '">Open day</button>'
       : "";
@@ -219,7 +220,11 @@
       '<div class="grid ' + (showAxis ? "has-axis" : "no-axis") + (secondZone ? " has-zone2" : "") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
       '</div><div class="canvas" style="--rows:' + rows + '" data-start="' + bounds.startHour + '" data-end="' + bounds.endHour + '">' + blocks + "</div></div></div>";
   }
+  function skeletonHtml() {
+    return '<div class="skeleton" aria-hidden="true"><span></span><span></span><span class="short"></span><span></span></div>';
+  }
   function paintBody() {
+    if (!events.length && !searchQuery && !statusBad && /sync|load/i.test(statusText)) return skeletonHtml();
     if (searchQuery) return searchHtml();
     if (view === "month") return monthHtml();
     if (view === "week") return weekHtml();
@@ -269,7 +274,10 @@
     var upcoming = events.filter(function (event) {
       if (hiddenCals[event.calendarId] || event.allDay) return false;
       var start = parseWhen(event.start);
-      return start && start.getTime() >= now - 15 * 60000;
+      var end = parseWhen(event.end);
+      if (!start) return false;
+      if (end && end.getTime() > now) return true;
+      return start.getTime() >= now - 15 * 60000;
     }).sort(function (a, b) { return String(a.start).localeCompare(String(b.start)); });
     var next = upcoming[0];
     if (!next) return '<div class="next-up"><span>Nothing coming up.</span></div>';
@@ -324,6 +332,10 @@
       '<button type="button" class="text-btn" id="help-open" aria-label="Shortcuts">?</button>' +
       '<button type="button" class="text-btn" id="lock">Lock</button></div></header>' +
       nextUpHtml() +
+      '<form id="quick-add" class="quick-add"><label class="visually-hidden" for="quick-text">Quick add</label>' +
+      '<input id="quick-text" type="text" maxlength="160" placeholder="Lunch with Sam Fri 1pm" autocomplete="off" enterkeyhint="done">' +
+      '<button class="btn" type="submit">Add</button></form>' +
+      '<p class="when-err" id="quick-err" hidden></p>' +
       '<label class="search-row"><span class="visually-hidden">Search</span><input id="cal-search" type="search" placeholder="Search events" value="' + esc(searchQuery) + '"></label>' +
       calendarToggles() +
       '<div class="seg" role="tablist">' + segs + "</div>" +
@@ -360,6 +372,8 @@
     document.getElementById("next").addEventListener("click", function () { shift(1); });
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
     document.getElementById("add").addEventListener("click", function () { openEditor(blankDraft()); });
+    var quick = document.getElementById("quick-add");
+    if (quick) quick.addEventListener("submit", onQuickAdd);
     var searchBox = document.getElementById("cal-search");
     if (searchBox) searchBox.addEventListener("input", function () {
       var value = searchBox.value;
@@ -513,7 +527,7 @@
     form.innerHTML =
       "<h2>" + (item.id ? "Edit event" : "New event") + "</h2>" +
       '<label class="stack"><span>Title</span><input name="title" type="text" required value="' + esc(item.title) + '"></label>' +
-      '<label class="stack"><span>Calendar</span><select name="calendarId">' + calendars.map(function (cal) {
+      '<label class="stack"><span>Calendar</span><select name="calendarId">' + (calendars.length ? calendars : [{ id: "primary", name: "Primary" }]).map(function (cal) {
         return '<option value="' + esc(cal.id) + '"' + (cal.id === (item.calendarId || targetCal) ? " selected" : "") + ">" + esc(cal.name) + "</option>";
       }).join("") + "</select></label>" +
       '<label class="checks"><input name="allDay" type="checkbox"' + (item.allDay ? " checked" : "") + "> All day</label>" +
@@ -525,6 +539,10 @@
       "</div>" +
       '<p class="when-err" id="when-err" hidden></p>' +
       '<p class="zone-note">Times are Eastern. An all-day event includes the end date.</p>' +
+      '<label class="stack"><span>Place</span><input name="location" type="text" value="' + esc(item.location) + '"></label>' +
+      '<label class="stack"><span>Notes</span><textarea name="description">' + esc(item.description) + "</textarea></label>" +
+      '<fieldset class="later"' + (workerGeneration === "old" ? " disabled" : "") + "><legend>" +
+      (workerGeneration === "old" ? "Needs a calendar update" : "More") + "</legend>" +
       '<label class="stack"><span>Repeats</span><select name="recurrence">' +
       [["", "Does not repeat"], ["RRULE:FREQ=DAILY", "Daily"], ["RRULE:FREQ=WEEKLY", "Weekly"], ["RRULE:FREQ=MONTHLY", "Monthly"], ["RRULE:FREQ=YEARLY", "Yearly"]].map(function (opt) {
         return '<option value="' + opt[0] + '"' + (item.recurrence === opt[0] ? " selected" : "") + ">" + opt[1] + "</option>";
@@ -536,8 +554,8 @@
       '<label class="checks"><input name="addMeet" type="checkbox"' + (item.addMeet ? " checked" : "") + "> Add a Google Meet link</label>" +
       (item.meetUrl ? '<p class="zone-note">Meet: ' + esc(item.meetUrl) + "</p>" : "") +
       '<label class="stack"><span>Popup reminder (minutes)</span><input name="reminderMinutes" type="number" min="0" max="40320" value="' + esc(item.reminderMinutes || "") + '"></label>' +
-      '<label class="stack"><span>Place</span><input name="location" type="text" value="' + esc(item.location) + '"></label>' +
-      '<label class="stack"><span>Notes</span><textarea name="description">' + esc(item.description) + "</textarea></label>" +
+      "</fieldset>" +
+      (workerGeneration === "old" ? '<p class="zone-note">Title, times, place, notes, and calendar save to Google now. Guests, Meet, repeat, color, and reminders need the calendar update.</p>' : "") +
       '<div class="row" style="margin-top:14px"><button class="btn" type="submit">Review</button>' +
       '<button class="text-btn" type="button" id="editor-cancel">Cancel</button></div>';
     var startDateInput = form.querySelector('[name="startDate"]');
@@ -682,14 +700,16 @@
       timeZone: L.TZ
     };
     if (item.id) body.id = item.id;
-    if (item.guests) body.guests = item.guests;
-    if (item.addMeet) body.meet = true;
-    if (item.recurrence) body.recurrence = item.recurrence;
-    if (item.colorId) body.colorId = item.colorId;
-    if (item.reminderMinutes !== "" && item.reminderMinutes != null) body.reminderMinutes = Number(item.reminderMinutes);
-    body.sendInvites = item.sendInvites === true;
-    if (item.scope) body.scope = item.scope;
-    if (item.recurringEventId) body.recurringEventId = item.recurringEventId;
+    if (workerGeneration !== "old") {
+      if (item.guests && item.guests.length) body.guests = item.guests;
+      if (item.addMeet) body.meet = true;
+      if (item.recurrence) body.recurrence = item.recurrence;
+      if (item.colorId) body.colorId = item.colorId;
+      if (item.reminderMinutes !== "" && item.reminderMinutes != null) body.reminderMinutes = Number(item.reminderMinutes);
+      body.sendInvites = item.sendInvites === true;
+      if (item.scope) body.scope = item.scope;
+      if (item.recurringEventId) body.recurringEventId = item.recurringEventId;
+    }
     if (item.allDay) {
       body.start = L.ymd(item.start);
       body.end = L.ymd(item.end);
@@ -714,10 +734,10 @@
         ? dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + clock(item.end)
         : dayLabel(L.ymd(item.start)) + ", " + clock(item.start) + " – " + dayLabel(L.ymd(item.end)) + ", " + clock(item.end));
     var form = document.getElementById("confirm-form");
-    var mail = (item.guests || []).length && action !== "delete"
+    var mail = workerGeneration !== "old" && (item.guests || []).length && action !== "delete"
       ? '<label class="checks"><input type="checkbox" id="send-invites"> Email these guests</label><p class="zone-note">Leave this off and Google is not asked to send mail.</p>'
       : "";
-    var series = item.recurringEventId && action === "save"
+    var series = workerGeneration !== "old" && item.recurringEventId && action === "save"
       ? '<label class="checks"><input type="radio" name="scope" value="instance" checked> This event</label><label class="checks"><input type="radio" name="scope" value="series"> The whole series</label>'
       : "";
     form.innerHTML = "<h2>Confirm</h2><p>" + esc(verb) + "</p><p><b>" + esc(item.title) + "</b><br>" + esc(when) + "</p>" + series + mail +
@@ -928,6 +948,45 @@
       window.scrollBy({ top: delta, left: 0, behavior: "smooth" });
     });
   }
+  function onQuickAdd(event) {
+    event.preventDefault();
+    var input = document.getElementById("quick-text");
+    var err = document.getElementById("quick-err");
+    if (!window.CalQuick) return;
+    var parsed = window.CalQuick.parse(input.value, {
+      today: L.ymd(new Date()),
+      addDays: L.addDays,
+      weekday: function (ymd) {
+        return { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[L.label(ymd, { weekday: "short" })];
+      }
+    });
+    if (parsed.error) {
+      err.hidden = false;
+      err.textContent = parsed.error;
+      return;
+    }
+    err.hidden = true;
+    var draft = blankDraft();
+    draft.title = parsed.title;
+    draft.allDay = !!parsed.allDay;
+    if (parsed.allDay) {
+      draft.start = L.instant(parsed.startYmd, 0, 0);
+      draft.end = L.instant(parsed.endYmd, 0, 0);
+    } else {
+      draft.start = L.instant(parsed.startYmd, Math.floor(parsed.startMin / 60), parsed.startMin % 60);
+      draft.end = L.instant(parsed.endYmd, Math.floor(parsed.endMin / 60), parsed.endMin % 60);
+    }
+    input.value = "";
+    askConfirm("create", draft);
+  }
+  function probeWorker() {
+    if (preview()) { workerGeneration = "old"; return Promise.resolve(); }
+    return WdApi.request("calendar", "/api/links").then(function (res) {
+      if (res.status === 404) workerGeneration = "old";
+      else if (res.ok) workerGeneration = "full";
+      else workerGeneration = "events";
+    }, function () { workerGeneration = "old"; });
+  }
   function runSearch(q) {
     searchQuery = q;
     if (!q) { searchHits = null; paint(); return; }
@@ -1079,6 +1138,7 @@
       return keysCtx();
     });
     if (preview()) {
+      workerGeneration = "old";
       calendars = [
         { id: "primary", name: "Warren", color: "#c4553a", primary: true },
         { id: "work", name: "Work", color: "#2a6f97" }
@@ -1095,7 +1155,7 @@
       kicker: "private",
       onReady: function (ctx) {
         WdApi.setSecret(ctx.secret);
-        return refresh();
+        return probeWorker().then(refresh);
       }
     });
     document.addEventListener("visibilitychange", function () {

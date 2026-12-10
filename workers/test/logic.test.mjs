@@ -158,6 +158,132 @@ test("packBook round-trips a data-url photo through KV-shaped keys", () => {
   assert.equal(back.recipes[0].image.source, "upload");
 });
 
+function liveWorkerEventBody(input) {
+  if (!input || typeof input !== "object") return { error: "Missing event." };
+  const title = String(input.title || "").trim();
+  if (!title || title.length > 300) return { error: "Add a title under 300 characters." };
+  const allDay = Boolean(input.allDay);
+  const start = String(input.start || "");
+  const end = String(input.end || "");
+  const zone = String(input.timeZone || "UTC");
+  if (!/^[\w/+.-]{1,64}$/.test(zone)) return { error: "Unknown time zone." };
+  let googleStart;
+  let googleEnd;
+  if (allDay) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end)) return { error: "All-day events need dates." };
+    googleStart = { date: start };
+    googleEnd = { date: end };
+  } else {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(end)) {
+      return { error: "Timed events need a start and end." };
+    }
+    googleStart = { dateTime: start, timeZone: zone };
+    googleEnd = { dateTime: end, timeZone: zone };
+  }
+  const calendarId = String(input.calendarId || "primary");
+  if (calendarId.length > 240) return { error: "Unknown calendar." };
+  return {
+    calendarId,
+    body: {
+      summary: title,
+      location: String(input.location || "").slice(0, 500),
+      description: String(input.description || "").slice(0, 8000),
+      start: googleStart,
+      end: googleEnd
+    }
+  };
+}
+
+function clientPayload(item) {
+  const { ymd, parts } = createRequire(import.meta.url)("../../calendar/layout.js");
+  const body = {
+    calendarId: item.calendarId || "primary",
+    title: item.title,
+    location: item.location || "",
+    description: item.description || "",
+    allDay: !!item.allDay,
+    timeZone: "America/New_York"
+  };
+  if (item.allDay) {
+    body.start = ymd(item.start);
+    body.end = ymd(item.end);
+  } else {
+    const stamp = (date) => {
+      const part = parts(date);
+      return part.year + "-" + part.month + "-" + part.day + "T" + part.hour + ":" + part.minute + ":00";
+    };
+    body.start = stamp(item.start);
+    body.end = stamp(item.end);
+  }
+  body.guests = item.guests || [];
+  body.meet = !!item.addMeet;
+  body.sendInvites = false;
+  return body;
+}
+
+test("quick add understands the phrases Warren asked for", () => {
+  const { parse } = createRequire(import.meta.url)("../../calendar/quick.js");
+  const { addDays, label } = createRequire(import.meta.url)("../../calendar/layout.js");
+  const clock = {
+    today: "2026-12-09",
+    addDays,
+    weekday: (ymd) => ({ Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[label(ymd, { weekday: "short" })])
+  };
+  const lunch = parse("lunch with Sam Fri 1pm", clock);
+  assert.equal(lunch.title, "Lunch with Sam");
+  assert.equal(lunch.allDay, false);
+  assert.equal(lunch.startYmd, "2026-12-11");
+  assert.equal(lunch.startMin, 13 * 60);
+  assert.equal(lunch.endMin, 14 * 60);
+  const dentist = parse("dentist tomorrow 3-4", clock);
+  assert.equal(dentist.title, "Dentist");
+  assert.equal(dentist.startYmd, "2026-12-10");
+  assert.equal(dentist.startMin, 15 * 60);
+  assert.equal(dentist.endMin, 16 * 60);
+  const birthday = parse("birthday Saturday", clock);
+  assert.equal(birthday.allDay, true);
+  assert.equal(birthday.startYmd, "2026-12-12");
+  assert.equal(birthday.endYmd, "2026-12-13");
+});
+
+test("the live calendar worker accepts basic create and edit payloads", () => {
+  const { instant } = createRequire(import.meta.url)("../../calendar/layout.js");
+  const sameDay = liveWorkerEventBody(clientPayload({
+    title: "Office hours",
+    location: "Room 118",
+    calendarId: "primary",
+    allDay: false,
+    start: instant("2026-12-09", 9, 30),
+    end: instant("2026-12-09", 10, 15),
+    guests: [{ email: "sam@example.com" }],
+    addMeet: true
+  }));
+  assert.equal(sameDay.body.summary, "Office hours");
+  assert.equal(sameDay.body.location, "Room 118");
+  assert.equal(sameDay.body.start.dateTime, "2026-12-09T09:30:00");
+  assert.equal(sameDay.body.start.timeZone, "America/New_York");
+  assert.equal(sameDay.body.end.dateTime, "2026-12-09T10:15:00");
+  assert.equal(sameDay.body.attendees, undefined);
+  const span = liveWorkerEventBody(clientPayload({
+    title: "Train home",
+    calendarId: "work@group.calendar.google.com",
+    allDay: false,
+    start: instant("2026-12-09", 21, 30),
+    end: instant("2026-12-10", 8, 15)
+  }));
+  assert.equal(span.calendarId, "work@group.calendar.google.com");
+  assert.equal(span.body.start.dateTime, "2026-12-09T21:30:00");
+  assert.equal(span.body.end.dateTime, "2026-12-10T08:15:00");
+  const days = liveWorkerEventBody(clientPayload({
+    title: "Conference",
+    allDay: true,
+    start: instant("2026-12-09", 0, 0),
+    end: instant("2026-12-12", 0, 0)
+  }));
+  assert.equal(days.body.start.date, "2026-12-09");
+  assert.equal(days.body.end.date, "2026-12-12");
+});
+
 test("authorize accepts only the assistant key hash", () => {
   const secret = "correct horse battery";
   const hex = createHash("sha256").update(secret, "utf8").digest("hex");
