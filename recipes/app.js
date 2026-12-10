@@ -314,7 +314,7 @@
         "</div>";
     }
     return '<form class="book-find" id="book-find" role="search">' +
-      '<label class="sr" for="book-search">Search recipes</label>' +
+      '<label class="visually-hidden" for="book-search">Search recipes</label>' +
       '<input id="book-search" type="search" enterkeyhint="search" placeholder="Search the book" value="' + esc(findQuery) + '" autocomplete="off">' +
       '<div class="search-modes" role="tablist">' + chips + "</div>" + tools + "</form>" + panel;
   }
@@ -327,7 +327,10 @@
     var words = focusWords(recipe);
     var gaps = sectionGaps(recipe);
     var ingredients = (recipe.ingredients || []).map(function (item) {
-      return '<li><span class="amt">' + esc(item.amount || "—") + '</span><span>' + highlightText(item.name, words) + "</span></li>";
+      var amount = String(item.amount || "");
+      var estimated = /\(estimated\)/i.test(amount);
+      var shown = amount.replace(/\s*\(estimated\)\s*/ig, "").trim();
+      return '<li><span class="amt">' + esc(shown || "—") + (estimated ? '<i class="est">estimated</i>' : "") + '</span><span>' + highlightText(item.name, words) + "</span></li>";
     }).join("");
     var steps = (recipe.steps || []).map(function (step) {
       var line = typeof step === "string" ? step : (step && step.text) || "";
