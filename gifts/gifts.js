@@ -29,22 +29,26 @@ function buildIdea(g, index) {
 
   const body = el("div", "idea-body");
 
-  const fig = el("figure", "idea-figure");
-  const frame = el("div", "idea-img");
-  const img = el("img");
-  img.src = g.sample.img;
-  img.alt = g.sample.alt || "";
-  img.loading = "lazy";
-  img.decoding = "async";
-  img.addEventListener("error", () => frame.classList.add("is-broken"));
-  frame.appendChild(img);
-  const badge = el("span", "badge " + (g.sample.kind === "real" ? "badge-real" : "badge-example"),
-    g.sample.kind === "real" ? "Warren’s work" : "Example image");
-  frame.appendChild(badge);
-  fig.appendChild(frame);
-  const cap = el("figcaption", "card-credit", g.sample.caption || "");
-  fig.appendChild(cap);
-  body.appendChild(fig);
+  const figs = el("div", "idea-figs");
+  const samples = (Array.isArray(g.samples) && g.samples.length) ? g.samples : [g.sample];
+  for (const sample of samples) {
+    const fig = el("figure", "idea-figure");
+    const frame = el("div", "idea-img");
+    const img = el("img");
+    img.src = sample.img;
+    img.alt = sample.alt || "";
+    img.loading = "lazy";
+    img.decoding = "async";
+    img.addEventListener("error", () => frame.classList.add("is-broken"));
+    frame.appendChild(img);
+    const badge = el("span", "badge " + (sample.kind === "real" ? "badge-real" : "badge-example"),
+      sample.kind === "real" ? "Warren’s work" : "Example image");
+    frame.appendChild(badge);
+    fig.appendChild(frame);
+    fig.appendChild(el("figcaption", "card-credit", sample.caption || ""));
+    figs.appendChild(fig);
+  }
+  body.appendChild(figs);
 
   const text = el("div", "idea-text");
   text.appendChild(el("h3", "subgroup-title", "How to do it"));

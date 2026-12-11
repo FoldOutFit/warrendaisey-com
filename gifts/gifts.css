@@ -64,6 +64,7 @@
 }
 
 .idea-figure { margin: 0; }
+.idea-figs { display: flex; flex-direction: column; gap: 1.2rem; min-width: 0; }
 .idea-img {
   position: relative;
   border-radius: 12px;
