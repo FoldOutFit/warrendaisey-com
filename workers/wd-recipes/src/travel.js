@@ -1,18 +1,22 @@
 import { extractJson } from "../../lib/jsontext.js";
 
 const KINDS = ["flight", "stay", "activity", "reservation", "transport", "note"];
-const TEXT_MODELS = ["@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"];
+const TEXT_MODELS = ["@cf/meta/llama-3.3-70b-instruct-fp8-fast", "@cf/meta/llama-3.1-8b-instruct-fast", "@cf/meta/llama-3.2-3b-instruct"];
 
 export const SYSTEM = [
-  "You turn travel confirmations and messages into one JSON object. No markdown.",
+  "You turn travel confirmations, itineraries, and messages into one JSON object. No markdown.",
   "Return {title, start, end, stops, items}. Days and legs are filled in after you answer.",
   "start and end are YYYY-MM-DD or empty.",
-  "stops is an array of {city, country, arrive, depart}. arrive and depart are YYYY-MM-DD or empty. country is a common English name.",
-  "items is an array of {kind, title, date, time, endDate, endTime, airline, flightNo, confirmation, address, link, note}.",
+  "stops is an array of {city, country, arrive, depart}: the cities the trip visits. arrive and depart are YYYY-MM-DD or empty. country is a common English name.",
+  "items is an array of {kind, title, date, time, endDate, endTime, from, to, airline, flightNo, seat, confirmation, address, link, note}.",
   "kind is flight, stay, activity, reservation, transport, or note.",
-  "time and endTime are HH:MM in 24-hour form, or empty.",
-  "Put each flight, hotel, activity, reservation, train, and note in items. Put cities in stops.",
-  "Copy confirmation numbers, addresses, and links exactly when they appear. Do not invent them."
+  "Make one item for every individual scheduled thing, each with its own date and time: every flight segment, every hotel, and every small event in a day such as a tea ceremony, a museum visit, a tour, a class, a show, or a meal.",
+  "flight: date and time are the local departure, endDate and endTime the local arrival; from and to are the airport codes or cities; airline, flightNo like TP202, seat if shown.",
+  "stay: title is the hotel name; date and time are check-in, endDate and endTime are check-out; address if shown.",
+  "activity: tours, ceremonies, museums, classes, shows, sights. reservation: restaurants and other bookings. transport: trains, buses, ferries, transfers, car rentals, with from and to.",
+  "title is short, like Tea ceremony at Camellia or TAP TP202 Charlotte to Lisbon. address is the place or street address if shown.",
+  "time and endTime are HH:MM in 24-hour form, or empty. Convert 3:30 PM to 15:30.",
+  "Copy confirmation numbers, addresses, seats, and links exactly when they appear. Do not invent them."
 ].join(" ");
 
 function clip(value, max) {
@@ -28,6 +32,12 @@ function day(value) {
 
 function clock(value) {
   const text = clip(value, 16);
+  const ampm = text.match(/(\d{1,2})(?::(\d{2}))?\s*([ap])\.?m\.?/i);
+  if (ampm) {
+    let h = Number(ampm[1]) % 12;
+    if (/p/i.test(ampm[3])) h += 12;
+    return String(h).padStart(2, "0") + ":" + String(Math.min(59, Number(ampm[2] || 0))).padStart(2, "0");
+  }
   const match = text.match(/(\d{1,2}):(\d{2})/);
   if (!match) return "";
   const hour = Math.min(23, Number(match[1]));
@@ -52,13 +62,19 @@ export function normalizeTrip(raw) {
       time: clock(item.time),
       endDate: day(item.endDate || item.end),
       endTime: clock(item.endTime),
+      from: clip(item.from || item.origin || item.departAirport, 60),
+      to: clip(item.to || item.destination || item.arriveAirport, 60),
       airline: clip(item.airline, 40),
       flightNo: clip(item.flightNo || item.flight || item.number, 16),
+      seat: clip(item.seat, 12),
       confirmation: clip(item.confirmation || item.conf, 40),
       address: clip(item.address, 180),
       link: /^https?:\/\//i.test(String(item.link || "")) ? clip(item.link, 300) : "",
       note: clip(item.note, 240)
     };
+  }).map((item) => {
+    if (!item.title && item.kind === "flight") item.title = [item.airline, item.flightNo, item.from && item.to ? item.from + " to " + item.to : ""].filter(Boolean).join(" ");
+    return item;
   }).filter((item) => item.title);
   const dates = [day(source.start), day(source.end)].concat(stops.flatMap((stop) => [stop.arrive, stop.depart]), items.flatMap((item) => [item.date, item.endDate])).filter(Boolean).sort();
   const plan = buildPlan(stops, items, dates[0] || "");
@@ -141,13 +157,15 @@ export function fallbackParse(text) {
     const confirm = confirmOf(line);
     let made = null;
     if (flight && /flight|air|depart|airline/i.test(line)) {
-      made = { kind: "flight", title: line.slice(0, 140), date: findDay(line), time: findClock(line), flightNo: flight[1] + flight[2], confirmation: confirm };
+      const route = line.match(/\b([A-Z]{3})\s*(?:→|->|–|-|to)\s*([A-Z]{3})\b/);
+      const seat = line.match(/\bseat\s*:?\s*(\d{1,2}[A-K])\b/i);
+      made = { kind: "flight", title: line.slice(0, 140), date: findDay(line), time: findClock(line), flightNo: flight[1] + flight[2], from: route ? route[1] : "", to: route ? route[2] : "", seat: seat ? seat[1] : "", confirmation: confirm };
     } else if (/hotel|check-?in|check-?out/i.test(line)) {
       made = { kind: "stay", title: line.slice(0, 140), date: findDay(line), time: findClock(line), address: /hotel|rua|street|ave|road/i.test(line) ? line.slice(0, 180) : "", confirmation: confirm };
     } else if (/train|tram|bus|ferry|transfer/i.test(line)) {
       made = { kind: "transport", title: line.slice(0, 140), date: findDay(line), time: findClock(line), confirmation: confirm };
-    } else if (/reserv|dinner|table|tour|museum|walk/i.test(line)) {
-      made = { kind: /reserv|dinner|table/i.test(line) ? "reservation" : "activity", title: line.slice(0, 140), date: findDay(line), time: findClock(line), confirmation: confirm };
+    } else if (/reserv|dinner|lunch|breakfast|restaurant|table|tour|museum|walk|ceremony|class|show|visit|temple|garden|gallery|concert/i.test(line)) {
+      made = { kind: /reserv|dinner|lunch|breakfast|restaurant|table/i.test(line) ? "reservation" : "activity", title: line.slice(0, 140), date: findDay(line), time: findClock(line), confirmation: confirm };
     }
     if (made) {
       items.push(made);
@@ -158,6 +176,8 @@ export function fallbackParse(text) {
       if (!last.time && findClock(line)) last.time = findClock(line);
       else if (last.time && !last.endTime && findClock(line) && findClock(line) !== last.time) last.endTime = findClock(line);
       if (!last.confirmation && confirm) last.confirmation = confirm;
+      const seatLine = line.match(/\bseat\s*:?\s*(\d{1,2}[A-K])\b/i);
+      if (last.kind === "flight" && !last.seat && seatLine) last.seat = seatLine[1];
     }
     const to = line.match(/\bto\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)?)/);
     if (to) stops.push({ city: to[1], arrive: findDay(line) || (last && last.date) || "" });

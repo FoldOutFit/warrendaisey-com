@@ -35,7 +35,7 @@ button { cursor: pointer; }
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 2px;
-  padding: 4px max(6px, var(--safe-r)) calc(22px + var(--safe-b)) max(6px, var(--safe-l));
+  padding: 4px max(6px, var(--safe-r)) max(12px, calc(var(--safe-b) + 2px)) max(6px, var(--safe-l));
   background: rgba(7, 11, 18, 0.96);
   border-top: 1px solid var(--line);
   z-index: 8;
@@ -168,7 +168,7 @@ textarea, .sheet textarea {
 .shell:not([data-open="places"]) .map-stats { display: none; }
 .only-contacts, .only-itinerary { display: none; }
 .shell[data-open="contacts"] .only-contacts,
-.shell[data-open="itinerary"] .only-itinerary { display: inline-flex; }
+.shell[data-open="itinerary"] .only-itinerary { display: inline-flex; align-items: center; justify-content: center; }
 .people-switch {
   display: none;
   align-items: center;
@@ -349,6 +349,9 @@ textarea, .sheet textarea {
 .hud-controls button {
   min-height: 44px;
   padding: 0 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   background: rgba(255, 255, 255, 0.08);
   font-size: 13px;
 }
@@ -445,6 +448,30 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 .seg button[aria-pressed="true"] { background: rgba(255, 176, 32, 0.22); color: white; }
 .item-row { display: flex; gap: 6px; align-items: center; }
 .item-row .row { width: auto; flex: 1; min-width: 0; text-align: left; }
+/* Day timeline: a time gutter, then the booking card. */
+.tl { align-items: stretch; position: relative; }
+.tl-time {
+  flex: 0 0 50px; display: flex; flex-direction: column; align-items: flex-end; justify-content: flex-start;
+  padding: 10px 2px 0 0; font-size: 13px; font-weight: 750; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap;
+}
+.tl-time small { color: var(--muted); font-weight: 600; font-size: 11px; }
+.tl .row { align-items: flex-start; border-left: 3px solid var(--tl, #4cc3ff); }
+.tl .row span { display: flex; flex-direction: column; gap: 1px; }
+.tl .row strong { overflow-wrap: anywhere; }
+.tl .row small { overflow-wrap: anywhere; }
+.tl .item-tools { align-self: center; }
+.tl-flight { --tl: #4cc3ff; }
+.tl-stay { --tl: #b58cff; }
+.tl-activity { --tl: #ffb020; }
+.tl-reservation { --tl: #ff7a8a; }
+.tl-transport { --tl: #3fd39a; }
+.tl-note { --tl: #9aa6b8; }
+.tl-place { --tl: #ffb020; }
+.tl-place .row { margin: 0 0 6px; border: 1px solid var(--line); border-left: 3px solid var(--tl); border-radius: 12px; padding: 8px 10px; }
+.tl-mid .row { opacity: 0.78; min-height: 40px; }
+.tl-mid .tl-time { font-size: 11px; color: var(--muted); }
+.sheet-body [hidden] { display: none !important; }
+.dates.one { grid-template-columns: 1fr; }
 .item-tools { display: flex; gap: 4px; flex: none; }
 .item-tools .ghost { min-height: 44px; display: inline-flex; align-items: center; }
 .leg { margin: 4px 0 8px 8px; padding: 4px 0 4px 10px; border-left: 2px solid rgba(255, 176, 32, 0.5); }
@@ -659,8 +686,10 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 .now-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .now-card { border: 1px solid var(--line); border-radius: 14px; padding: 10px; background: rgba(255,255,255,0.04); min-width: 0; }
 .now-card h2 { margin: 0 0 4px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.now-card strong { display: block; }
-.now-card small { color: var(--muted); }
+.now-card strong { display: block; overflow-wrap: anywhere; }
+.now-card small { display: block; color: var(--muted); font-variant-numeric: tabular-nums; }
+.now-card p { margin: 0 0 8px; }
+.now-card p:last-child { margin-bottom: 0; }
 .day h3 { margin: 12px 0 6px; font-size: 0.92rem; }
 .kind { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #9fd0ff; }
 @keyframes spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
@@ -672,4 +701,40 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 @media (max-height: 720px) {
   .slide h1 { font-size: clamp(36px, 10vw, 56px); }
   .orbit { top: 26%; }
+}
+
+/* Recap frame: size the label and the counter to the 9:16 frame, not the
+   window, so they never collide in a short frame. */
+.shell[data-open="recap"] .map-wrap { container-type: size; }
+@supports (height: 1cqh) {
+  .hud-label { top: 9cqh; font-size: clamp(20px, 11cqw, 54px); }
+  .hud-km { bottom: max(118px, 24cqh); font-size: clamp(24px, 13cqw, 64px); }
+}
+@media (max-width: 520px) {
+  .tl-time { flex-basis: 44px; font-size: 12px; }
+  .tl .item-tools .tbtn.icon { width: 36px; min-width: 36px; padding: 0; }
+}
+/* Phones on their side: one compact header row and a slim tab bar so the
+   map and lists keep most of the height. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .topbar { flex-direction: row; align-items: center; gap: 8px; padding-top: calc(4px + var(--safe-t)); padding-bottom: 4px; }
+  .top-row { flex: 1; min-width: 0; order: 2; }
+  #page-title { text-align: left; font-size: 1rem; }
+  .people-switch { margin: 0; min-height: 36px; order: 1; }
+  .people-switch span:last-child { white-space: nowrap; }
+  .banner { display: none; }
+  .tbtn { min-height: 36px; }
+  .tbtn.icon { width: 36px; }
+  .tabbar { padding-top: 2px; padding-bottom: max(4px, var(--safe-b)); }
+  .tabbar button { flex-direction: row; gap: 6px; min-height: 36px; font-size: 12px; }
+  .tabbar button svg { width: 18px; height: 18px; }
+  .hud-controls { left: 4px; right: 4px; bottom: 4px; padding: 4px; gap: 4px; grid-template-columns: 1fr 1fr; }
+  .hud-controls button { min-height: 30px; font-size: 11px; }
+  .hud-credit { font-size: 8px; }
+  .shell[data-open="recap"] .hud-km { bottom: max(92px, 34cqh); }
+  .now-grid { grid-template-columns: 1fr 1fr; }
+}
+@container (max-width: 400px) {
+  .hud-controls { grid-template-columns: 1fr 1fr; }
+  .hud-km { bottom: max(142px, 26cqh); }
 }

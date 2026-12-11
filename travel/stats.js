@@ -200,6 +200,22 @@
       return String(a.start || "").localeCompare(String(b.start || ""));
     });
     trips.forEach(function (trip) {
+      /* Flights on the itinerary are the real routes, so they win over the
+         city-to-city guess when both ends are on the map. */
+      var flights = (trip.items || []).filter(function (item) {
+        return item.kind === "flight" && item.fromLat != null && item.toLat != null;
+      }).sort(function (a, b) {
+        return String(a.date || "").localeCompare(String(b.date || "")) || String(a.time || "").localeCompare(String(b.time || ""));
+      });
+      if (flights.length) {
+        flights.forEach(function (item) {
+          var from = { name: item.fromName || item.from || "Departure", country: item.fromCountry || "", lat: item.fromLat, lon: item.fromLon };
+          var to = { name: item.toName || item.to || "Arrival", country: item.toCountry || "", lat: item.toLat, lon: item.toLon };
+          var km = global.TravelGeo.haversine(from, to);
+          if (km >= 40) out.push({ from: from, to: to, km: km });
+        });
+        return;
+      }
       var prev = { name: home.name || "Home", country: home.country, lat: home.lat, lon: home.lon };
       (trip.stops || []).forEach(function (stop) {
         if (stop.lat == null || stop.lon == null || prev.lat == null) return;

@@ -88,7 +88,10 @@
       { id: "rom", title: "Rome", start: "2025-10-01", end: "2025-10-06", stops: [stop("Rome", "IT", "", 41.9028, 12.4964, "2025-10-01", "2025-10-06")] },
       { id: "mex", title: "Mexico City", start: "2026-01-20", end: "2026-01-24", stops: [stop("Mexico City", "MX", "", 19.4326, -99.1332, "2026-01-20", "2026-01-24")] },
       { id: "lis", title: "Lisbon", start: "2026-12-09", end: "2026-12-14", stops: [stop("Lisbon", "PT", "", 38.7223, -9.1393, "2026-12-09", "2026-12-14")], items: [
-        { id: "lf", kind: "flight", title: "Charlotte to Lisbon", date: "2026-12-09", time: "18:40", endDate: "2026-12-10", endTime: "07:55", airline: "TAP", flightNo: "TP202", confirmation: "ABC123" },
+        { id: "lf", kind: "flight", title: "Charlotte to Lisbon", date: "2026-12-09", time: "18:40", endDate: "2026-12-10", endTime: "07:55", from: "CLT", to: "LIS", airline: "TAP", flightNo: "TP202", seat: "14A", confirmation: "ABC123" },
+        { id: "lz", kind: "activity", title: "Museu Nacional do Azulejo", date: "2026-12-12", time: "10:00", endTime: "12:00", address: "R. Me. Deus 4, Lisbon", note: "Tiles, cafe in the cloister", lat: 38.7247, lon: -9.1137 },
+        { id: "lc", kind: "activity", title: "Tea ceremony", date: "2026-12-12", time: "15:30", endTime: "16:30", address: "Casa do Chá, Lisbon", note: "Bring socks" },
+        { id: "lb", kind: "flight", title: "Lisbon to Charlotte", date: "2026-12-14", time: "11:20", endTime: "15:35", from: "LIS", to: "CLT", airline: "TAP", flightNo: "TP201", seat: "22C", confirmation: "ABC123" },
         { id: "lh", kind: "stay", title: "Hotel da Baixa", date: "2026-12-10", time: "15:00", endDate: "2026-12-14", endTime: "11:00", address: "Rua da Prata 80, Lisbon", confirmation: "HTL9", lat: 38.7126, lon: -9.1372 },
         { id: "la", kind: "activity", title: "Belém walk", date: "2026-12-10", time: "16:30", lat: 38.6916, lon: -9.216 },
         { id: "ln", kind: "reservation", title: "Time Out Market", date: "2026-12-11", time: "13:00", note: "Table under Warren", lat: 38.7071, lon: -9.1457 },
@@ -344,34 +347,71 @@
     return item.date <= day && end >= day;
   }
   function kindLabel(kind) {
-    return { flight: "Flight", stay: "Stay", activity: "Activity", reservation: "Reservation", transport: "Transport", note: "Note" }[kind] || "Item";
+    return { flight: "Flight", stay: "Hotel", activity: "Activity", reservation: "Reservation", transport: "Transport", note: "Note" }[kind] || "Item";
   }
-  function itemLine(item, tripId) {
-    var when = [item.time, item.endTime].filter(Boolean).join("–");
-    var meta = item.kind === "flight"
-      ? [item.airline, item.flightNo, item.confirmation && ("Conf " + item.confirmation)].filter(Boolean).join(" · ")
-      : [item.address, item.confirmation && ("Conf " + item.confirmation), item.note].filter(Boolean).join(" · ");
-    return '<div class="item-row"><button type="button" class="row" data-action="edit-item" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '"><span><span class="kind">' +
-      esc(kindLabel(item.kind)) + (when ? " · " + esc(when) : "") + '</span><br><strong>' + esc(item.title) + '</strong>' +
-      (meta ? '<br><small>' + esc(meta) + '</small>' : "") + '</span></button>' +
+  function roleLabel(item, role) {
+    var moving = item.kind === "flight" || item.kind === "transport";
+    if (item.kind === "stay") return role === "end" ? "Check-out" : (role === "mid" ? "Staying" : "Check-in");
+    if (moving) return role === "end" ? "Arrives" : "Departs";
+    return "";
+  }
+  function placeName(item, side) {
+    var code = item[side] || "";
+    var name = item[side + "Name"] || "";
+    if (name && code && TravelGeo.norm(name) !== TravelGeo.norm(code)) return name + " (" + code + ")";
+    return code || name;
+  }
+  function itemMeta(item, role) {
+    var route = (item.from || item.to) ? [placeName(item, "from"), placeName(item, "to")].filter(Boolean).join(" → ") : "";
+    if (role === "mid") return item.address || "";
+    if (item.kind === "flight") return [route, [item.airline, item.flightNo].filter(Boolean).join(" "), item.seat && ("Seat " + item.seat), item.confirmation && ("Conf " + item.confirmation)].filter(Boolean).join(" · ");
+    if (item.kind === "transport") return [route, item.address, item.seat && ("Seat " + item.seat), item.confirmation && ("Conf " + item.confirmation), item.note].filter(Boolean).join(" · ");
+    return [item.address, item.confirmation && ("Conf " + item.confirmation), item.note].filter(Boolean).join(" · ");
+  }
+  function itemLine(item, tripId, role, time) {
+    role = role || "start";
+    var multi = item.endDate && item.endDate > item.date;
+    var shown = time != null ? time : item.time;
+    var until = !multi && role === "start" && item.endTime ? item.endTime : "";
+    var label = roleLabel(item, role);
+    var head = kindLabel(item.kind) + (label ? " · " + label : "") + (multi && role === "start" && item.endDate ? " · until " + item.endDate.slice(5).replace("-", "/") : "");
+    var meta = itemMeta(item, role);
+    var movable = role === "start";
+    return '<div class="item-row tl tl-' + esc(item.kind) + (role === "mid" ? " tl-mid" : "") + '">' +
+      '<span class="tl-time">' + (shown ? esc(shown) : (role === "mid" ? "All day" : "—")) + (until ? "<small>" + esc(until) + "</small>" : "") + '</span>' +
+      '<button type="button" class="row" data-action="edit-item" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '"><span><span class="kind">' +
+      esc(head) + '</span><strong>' + esc(item.title) + '</strong>' +
+      (meta ? '<small>' + esc(meta) + '</small>' : "") + '</span></button>' +
       '<span class="item-tools">' +
-      '<button type="button" class="tbtn icon" data-action="move-item" data-dir="-1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move earlier">↑</button>' +
-      '<button type="button" class="tbtn icon" data-action="move-item" data-dir="1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move later">↓</button>' +
-      (item.link ? '<a class="ghost" href="' + esc(item.link) + '" target="_blank" rel="noopener">Link</a>' : "") +
+      (movable ? '<button type="button" class="tbtn icon" data-action="move-item" data-dir="-1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move earlier">↑</button>' +
+      '<button type="button" class="tbtn icon" data-action="move-item" data-dir="1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move later">↓</button>' : "") +
+      (item.link && /^https?:\/\//i.test(item.link) ? '<a class="ghost" href="' + esc(item.link) + '" target="_blank" rel="noopener">Link</a>' : "") +
       '</span></div>';
   }
   function todayBlock(trip) {
     var today = isoToday(new Date());
-    var items = (trip.items || []).filter(function (item) { return onDay(item, today); });
+    var events = dayEvents(trip, today).events.filter(function (event) { return event.item; });
     var now = new Date();
-    var upcoming = (trip.items || []).map(function (item) { return { item: item, at: itemStamp(item, false) }; }).filter(function (row) {
-      return row.at && row.at >= now;
-    }).sort(function (a, b) { return a.at - b.at; });
-    var next = upcoming[0] && upcoming[0].item;
+    var upcoming = [];
+    (trip.items || []).forEach(function (item) {
+      var at = itemStamp(item, false);
+      if (at && at >= now) upcoming.push({ item: item, at: at, role: "start" });
+      var multi = item.endDate && item.endDate > item.date;
+      if (multi && item.endTime && (item.kind === "flight" || item.kind === "stay" || item.kind === "transport")) {
+        var end = itemStamp(item, true);
+        if (end && end >= now) upcoming.push({ item: item, at: end, role: "end" });
+      }
+    });
+    upcoming.sort(function (a, b) { return a.at - b.at; });
+    var next = upcoming[0];
+    function line(item, role, when) {
+      var label = roleLabel(item, role);
+      return '<p><small>' + esc([when, label || kindLabel(item.kind)].filter(Boolean).join(" · ")) + '</small><strong>' + esc(item.title) + '</strong></p>';
+    }
     return '<div class="now-grid"><article class="now-card"><h2>Today</h2>' +
-      (items.length ? items.map(function (item) { return '<p><strong>' + esc(item.title) + '</strong><br><small>' + esc(item.time || kindLabel(item.kind)) + '</small></p>'; }).join("") : '<p class="muted">Nothing scheduled today.</p>') +
+      (events.length ? events.map(function (event) { return line(event.item, event.role, event.time); }).join("") : '<p class="muted">Nothing scheduled today.</p>') +
       '</article><article class="now-card"><h2>Next up</h2>' +
-      (next ? '<p><strong>' + esc(next.title) + '</strong><br><small>' + esc((next.date || "") + (next.time ? " · " + next.time : "")) + '</small></p>' : '<p class="muted">Nothing else on this trip.</p>') +
+      (next ? line(next.item, next.role, (next.role === "end" ? next.item.endDate : next.item.date) + " " + ((next.role === "end" ? next.item.endTime : next.item.time) || "")) : '<p class="muted">Nothing coming up.</p>') +
       '</article></div>';
   }
   function addIsoDays(iso, count) {
@@ -415,16 +455,66 @@
     })[0];
     return stop ? stop.city : "";
   }
+  function occurrence(item, day) {
+    var multi = !!(item.endDate && item.endDate > item.date);
+    var role = !multi || day === item.date ? "start" : (day === item.endDate ? "end" : "mid");
+    var time = role === "start" ? (item.time || "") : (role === "end" ? (item.endTime || "") : "");
+    var lat = item.lat, lon = item.lon, alat = item.lat, alon = item.lon;
+    var moving = item.kind === "flight" || item.kind === "transport";
+    if (moving && (item.from || item.to)) {
+      var from = item.fromLat != null ? [item.fromLat, item.fromLon] : [null, null];
+      var to = item.toLat != null ? [item.toLat, item.toLon] : [null, null];
+      if (role === "start") { lat = from[0]; lon = from[1]; alat = multi ? null : to[0]; alon = multi ? null : to[1]; }
+      else { lat = to[0]; lon = to[1]; alat = to[0]; alon = to[1]; }
+    } else if (item.kind === "flight") {
+      lat = lon = alat = alon = null;
+    }
+    if (item.kind === "stay" && role === "start") { alat = item.lat; alon = item.lon; }
+    return {
+      id: role === "start" ? item.id : item.id + "~" + role,
+      kind: item.kind,
+      role: role,
+      title: item.title,
+      time: time,
+      lat: lat == null ? null : lat,
+      lon: lon == null ? null : lon,
+      alat: alat == null ? null : alat,
+      alon: alon == null ? null : alon,
+      address: item.address || "",
+      passive: item.kind === "note" || role === "mid",
+      item: item
+    };
+  }
   function dayEvents(trip, day) {
     var events = (trip.items || []).filter(function (item) { return onDay(item, day); }).map(function (item) {
-      return { id: item.id, kind: item.kind, title: item.title, time: item.time || "", lat: item.lat, lon: item.lon, address: item.address || "", item: item };
-    }).sort(function (a, b) { return String(a.time || "99:99").localeCompare(String(b.time || "99:99")); });
+      return occurrence(item, day);
+    }).sort(function (a, b) {
+      var ka = a.role === "mid" ? "00:00-" : (a.time || "99:99");
+      var kb = b.role === "mid" ? "00:00-" : (b.time || "99:99");
+      return ka.localeCompare(kb);
+    });
     if (!events.length) {
       (trip.stops || []).forEach(function (stop) {
-        if ((stop.arrive || trip.start) === day) events.push({ id: stop.id, kind: "place", title: stop.city, time: "", lat: stop.lat, lon: stop.lon, stop: stop });
+        if ((stop.arrive || trip.start) === day) events.push({ id: stop.id, kind: "place", title: stop.city, time: "", lat: stop.lat, lon: stop.lon, alat: stop.lat, alon: stop.lon, stop: stop });
       });
     }
     return { city: dayCity(trip, day), events: events };
+  }
+  /* Pairs of neighbouring events in a day that a travel leg can join. The
+     first point is where the earlier event leaves you (a flight's arrival
+     airport), the second is where the next one starts. */
+  function dayPairs(trip, day) {
+    var pairs = [];
+    var prev = null;
+    dayEvents(trip, day).events.forEach(function (event) {
+      if (event.passive) return;
+      if (prev) pairs.push({ a: prev, b: event });
+      prev = event;
+    });
+    return pairs;
+  }
+  function legFrom(event) {
+    return { id: event.id, title: event.title, lat: event.alat, lon: event.alon };
   }
   function formatMinutes(mins) {
     if (!mins) return "";
@@ -458,15 +548,16 @@
     var html = "";
     var prev = null;
     events.forEach(function (event) {
-      if (prev && event.kind !== "note") {
-        if (prev.lat != null && event.lat != null) html += legHtml(trip, prev, event);
-        else html += '<p class="leg muted">Needs a place to estimate ' + esc(prev.title) + " → " + esc(event.title) + ".</p>";
+      if (prev && !event.passive) {
+        var from = legFrom(prev);
+        if (from.lat != null && event.lat != null) html += legHtml(trip, from, event);
+        else if (prev.kind !== "flight" && event.kind !== "flight" && prev.kind !== "place" && event.kind !== "place") html += '<p class="leg muted">Add an address to estimate ' + esc(prev.title) + " → " + esc(event.title) + ".</p>";
       }
-      if (event.item) html += itemLine(event.item, trip.id);
-      else html += '<div class="item-row"><p class="row"><strong>' + esc(event.title) + '</strong></p><span class="item-tools">' +
+      if (event.item) html += itemLine(event.item, trip.id, event.role, event.time);
+      else html += '<div class="item-row tl tl-place"><span class="tl-time">—</span><p class="row"><span><span class="kind">Destination</span><strong>' + esc(event.title) + '</strong></span></p><span class="item-tools">' +
         '<button type="button" class="tbtn icon" data-action="move-stop" data-dir="-1" data-trip="' + esc(trip.id) + '" data-id="' + esc(event.id) + '" aria-label="Move stop earlier">↑</button>' +
         '<button type="button" class="tbtn icon" data-action="move-stop" data-dir="1" data-trip="' + esc(trip.id) + '" data-id="' + esc(event.id) + '" aria-label="Move stop later">↓</button></span></div>';
-      if (event.kind !== "note") prev = event;
+      if (!event.passive) prev = event;
     });
     return html;
   }
@@ -474,6 +565,7 @@
     (trip.items || []).forEach(function (item) {
       if (item.lat != null || locating[item.id]) return;
       if (item.kind === "note" || item.kind === "flight") return;
+      if (item.kind === "transport" && (item.from || item.to) && !item.address) return;
       var place = item.address || "";
       if (!place && (item.kind === "activity" || item.kind === "reservation" || item.kind === "stay" || item.kind === "transport")) {
         var city = dayCity(trip, item.date);
@@ -500,19 +592,88 @@
       }, function () { delete locating[item.id]; });
     });
   }
+  var airports = null;
+  var airportsJob = null;
+  function loadAirports() {
+    if (airports) return Promise.resolve(airports);
+    if (!airportsJob) {
+      airportsJob = fetch("airports.json?v=1").then(function (res) { return res.json(); }).then(function (json) {
+        airports = json || {};
+        return airports;
+      }, function () { airportsJob = null; return {}; });
+    }
+    return airportsJob;
+  }
+  function airportHit(text, table) {
+    var raw = String(text || "").toUpperCase();
+    var paren = /\(([A-Z]{3})\)/.exec(raw);
+    if (paren && table[paren[1]]) return paren[1];
+    var tokens = raw.match(/\b[A-Z]{3}\b/g) || [];
+    for (var i = tokens.length - 1; i >= 0; i--) if (table[tokens[i]]) return tokens[i];
+    return "";
+  }
+  /* Puts both ends of each flight and transfer on the map. Airport codes come
+     from a built-in table (OurAirports, public domain); anything else goes to
+     the geocoder. */
+  function locateRoutes(trip) {
+    var todo = (trip.items || []).filter(function (item) {
+      return (item.kind === "flight" || item.kind === "transport") &&
+        ((item.from && item.fromLat == null && !locating[item.id + ":from"]) || (item.to && item.toLat == null && !locating[item.id + ":to"]));
+    });
+    if (!todo.length) return;
+    loadAirports().then(function (table) {
+      var changed = false;
+      var done = function () {
+        if (!changed) return;
+        changed = false;
+        persist();
+        if (view === "itinerary" || view === "recap") refresh();
+        if (view === "itinerary") paintRoute();
+      };
+      todo.forEach(function (item) {
+        ["from", "to"].forEach(function (side) {
+          var key = item.id + ":" + side;
+          if (!item[side] || item[side + "Lat"] != null || locating[key]) return;
+          var code = item.kind === "flight" ? airportHit(item[side], table) : "";
+          if (code) {
+            var row = table[code];
+            item[side + "Lat"] = row[0]; item[side + "Lon"] = row[1];
+            item[side + "Name"] = row[2] || code; item[side + "Country"] = row[3] || "";
+            changed = true;
+            return;
+          }
+          var query = item[side] + (item.kind === "flight" && !/airport|aeroporto|aeropuerto|a[ée]roport|flughafen/i.test(item[side]) ? " airport" : "");
+          var cacheKey = TravelGeo.norm(query);
+          var apply = function (hit) {
+            delete locating[key];
+            if (!hit) return;
+            item[side + "Lat"] = hit.lat; item[side + "Lon"] = hit.lon;
+            item[side + "Name"] = hit.city || item[side]; item[side + "Country"] = hit.country || "";
+            changed = true;
+            done();
+          };
+          locating[key] = true;
+          if (state.geoCache[cacheKey]) { apply(state.geoCache[cacheKey]); return; }
+          TravelGeo.search(query).then(function (hit) {
+            if (hit) state.geoCache[cacheKey] = { lat: hit.lat, lon: hit.lon, country: hit.country, city: hit.city };
+            apply(hit);
+          }, function () { delete locating[key]; });
+        });
+      });
+      done();
+    });
+  }
   function ensureLegs(trip) {
     if (!window.TravelRoute) return;
     var jobs = [];
     listDays(trip).forEach(function (day) {
-      var prev = null;
-      dayEvents(trip, day).events.forEach(function (event) {
-        if (event.kind === "note") return;
-        if (prev && prev.lat != null && event.lat != null) {
-          var key = prev.id + ">" + event.id;
-          var existing = legRecord(trip, key);
-          if (!(existing && existing.minutes && !existing.stale)) jobs.push({ key: key, a: prev, b: event, mode: existing && existing.mode });
-        }
-        prev = event;
+      dayPairs(trip, day).forEach(function (pair) {
+        var a = legFrom(pair.a);
+        var b = pair.b;
+        if (a.lat == null || b.lat == null) return;
+        var key = a.id + ">" + b.id;
+        var existing = legRecord(trip, key);
+        if (!(existing && existing.minutes && !existing.stale)) jobs.push({ key: key, a: a, b: b, mode: existing && existing.mode });
       });
     });
     if (!jobs.length) return;
@@ -540,7 +701,7 @@
   function routePoints(trip) {
     if (!trip) return [];
     function pointsFor(day) {
-      var events = dayEvents(trip, day).events.filter(function (event) { return event.kind !== "note" && event.lat != null && event.lon != null; });
+      var events = dayEvents(trip, day).events.filter(function (event) { return !event.passive && event.kind !== "flight" && event.lat != null && event.lon != null; });
       if (events.length) return events;
       return (trip.stops || []).filter(function (stop) {
         var arrive = stop.arrive || trip.start;
@@ -552,7 +713,7 @@
     var timed = [];
     listDays(trip).forEach(function (day) {
       dayEvents(trip, day).events.forEach(function (event) {
-        if (event.kind !== "note" && event.lat != null) timed.push(event);
+        if (!event.passive && event.kind !== "flight" && event.lat != null) timed.push(event);
       });
     });
     if (timed.length) return timed;
@@ -626,6 +787,7 @@
     }
     if (!selectedTripId) selectedTripId = trip.id;
     locateItems(trip);
+    locateRoutes(trip);
     ensureLegs(trip);
     var route = (trip.stops || []).map(function (stop) { return stop.city; }).filter(Boolean).join(" → ");
     var body = itinView === "calendar" ? renderCalendar(trip) : (itinView === "map"
@@ -1173,7 +1335,7 @@
           chain = chain.then(function (text) {
             return doc.getPage(n).then(function (page) {
               return page.getTextContent().then(function (content) {
-                return text + "\n" + content.items.map(function (item) { return item.str; }).join(" ");
+                return text + "\n" + content.items.map(function (item) { return item.str + (item.hasEOL ? "\n" : " "); }).join("");
               });
             });
           });
@@ -1316,8 +1478,9 @@
       return '<label class="check"><input type="checkbox" data-stop="' + index + '" checked> ' + esc(stop.city) + (stop.country ? ", " + esc(stop.country) : "") + '</label>';
     }).join("");
     var items = (trip.items || []).map(function (item, index) {
+      var when = [item.date, item.time].filter(Boolean).join(" ") + (item.endDate || item.endTime ? " → " + [item.endDate, item.endTime].filter(Boolean).join(" ") : "");
       return '<label class="check"><input type="checkbox" data-item="' + index + '" checked> <span class="kind">' + esc(kindLabel(item.kind)) + '</span> ' +
-        esc(item.title) + '<br><small>' + esc([item.date, item.time, item.flightNo, item.confirmation, item.address].filter(Boolean).join(" · ")) + '</small></label>';
+        esc(item.title) + '<br><small>' + esc([when, item.from && item.to ? item.from + " → " + item.to : "", item.flightNo, item.seat && "Seat " + item.seat, item.confirmation, item.address].filter(Boolean).join(" · ")) + '</small></label>';
     }).join("");
     var current = chosenTrip();
     openSheet(
@@ -1371,6 +1534,7 @@
     refresh();
     status("Imported. Places and the recap use this trip too.");
     locateImportedStops();
+    if (chosenTrip()) locateRoutes(chosenTrip());
   }
   function locateImportedStops() {
     var trip = chosenTrip();
@@ -1391,49 +1555,114 @@
       });
     });
   }
+  var ITEM_FORM = {
+    flight: { title: ["Title (optional)", "TAP TP202 to Lisbon"], date: "Departure date", time: "Departs", endDate: "Arrival date", endTime: "Arrives", from: ["From airport", "CLT"], to: ["To airport", "LIS"], show: "from to airline flightNo seat confirmation link note endDate endTime" },
+    stay: { title: ["Hotel", "Hotel da Baixa"], date: "Check-in date", time: "Check-in time", endDate: "Check-out date", endTime: "Check-out time", address: "Address", show: "address confirmation link note endDate endTime" },
+    activity: { title: ["What", "Tea ceremony, museum visit…"], date: "Date", time: "Starts", endDate: "Ends on (if another day)", endTime: "Ends", address: "Place or address", show: "address confirmation link note endDate endTime" },
+    reservation: { title: ["Restaurant or booking", "Dinner at Taberna"], date: "Date", time: "Time", endDate: "Ends on (if another day)", endTime: "Ends", address: "Place or address", show: "address confirmation link note endTime" },
+    transport: { title: ["What", "Train to Porto"], date: "Date", time: "Departs", endDate: "Arrival date", endTime: "Arrives", from: ["From", "Lisboa Oriente"], to: ["To", "Porto Campanhã"], address: "Pickup address", show: "from to seat confirmation address link note endDate endTime" },
+    note: { title: ["Note", "Buy a transit card"], date: "Date", time: "Time (optional)", show: "note" }
+  };
+  function field(name, label, value, extra) {
+    return '<label data-field="' + name + '"><span data-label>' + esc(label) + '</span><input name="' + name + '" value="' + esc(value || "") + '"' + (extra || "") + '></label>';
+  }
+  function applyItemForm(form) {
+    var kind = form.elements.namedItem("kind").value;
+    var spec = ITEM_FORM[kind] || ITEM_FORM.activity;
+    var show = " " + spec.show + " ";
+    form.querySelectorAll("[data-field]").forEach(function (node) {
+      var name = node.dataset.field;
+      var always = name === "title" || name === "date" || name === "time";
+      node.hidden = !always && show.indexOf(" " + name + " ") < 0;
+      var label = node.querySelector("[data-label]");
+      var input = node.querySelector("input");
+      var text = spec[name];
+      if (!label || !text) return;
+      if (Array.isArray(text)) { label.textContent = text[0]; if (input) input.placeholder = text[1]; }
+      else label.textContent = text;
+    });
+    var title = form.elements.namedItem("title");
+    if (title) title.required = kind !== "flight";
+    form.querySelectorAll(".dates").forEach(function (row) {
+      var visible = Array.prototype.filter.call(row.querySelectorAll("[data-field]"), function (node) { return !node.hidden; });
+      row.hidden = !visible.length;
+      row.classList.toggle("one", visible.length === 1);
+    });
+  }
   function openItem(tripId, itemId) {
     var trip = findTrip(tripId);
     if (!trip) return;
-    var item = (trip.items || []).filter(function (entry) { return entry.id === itemId; })[0] || { kind: "flight", title: "", date: trip.start || "", time: "", endDate: "", endTime: "", airline: "", flightNo: "", confirmation: "", address: "", link: "", note: "" };
+    var item = (trip.items || []).filter(function (entry) { return entry.id === itemId; })[0] || { kind: "activity", title: "", date: focusDay || trip.start || "", time: "" };
     var kinds = ["flight", "stay", "activity", "reservation", "transport", "note"];
+    var names = { flight: "Flight", stay: "Hotel", activity: "Activity or event", reservation: "Restaurant or reservation", transport: "Train, bus, or transfer", note: "Note" };
     openSheet(
-      '<h2>' + (itemId ? "Edit item" : "Add item") + '</h2>' +
-      '<form class="stack" data-form="item" data-trip="' + esc(trip.id) + '" data-id="' + esc(item.id || "") + '">' +
-        '<label>Kind<select name="kind">' + kinds.map(function (kind) {
-          return '<option value="' + kind + '"' + (item.kind === kind ? " selected" : "") + '>' + esc(kindLabel(kind)) + '</option>';
+      '<h2>' + (itemId ? "Edit " + esc(kindLabel(item.kind).toLowerCase()) : "Add to the itinerary") + '</h2>' +
+      '<form class="stack item-form" data-form="item" data-trip="' + esc(trip.id) + '" data-id="' + esc(item.id || "") + '">' +
+        '<label>Type<select name="kind">' + kinds.map(function (kind) {
+          return '<option value="' + kind + '"' + (item.kind === kind ? " selected" : "") + '>' + esc(names[kind]) + '</option>';
         }).join("") + '</select></label>' +
-        '<label>Title<input name="title" required value="' + esc(item.title || "") + '"></label>' +
-        '<div class="dates"><label>Date<input name="date" type="date" required value="' + esc(item.date || "") + '"></label><label>Time<input name="time" type="time" value="' + esc(item.time || "") + '"></label></div>' +
-        '<div class="dates"><label>End date<input name="endDate" type="date" value="' + esc(item.endDate || "") + '"></label><label>End time<input name="endTime" type="time" value="' + esc(item.endTime || "") + '"></label></div>' +
-        '<div class="dates"><label>Airline<input name="airline" value="' + esc(item.airline || "") + '"></label><label>Flight<input name="flightNo" value="' + esc(item.flightNo || "") + '"></label></div>' +
-        '<label>Confirmation<input name="confirmation" value="' + esc(item.confirmation || "") + '"></label>' +
-        '<label>Address<input name="address" value="' + esc(item.address || "") + '"></label>' +
-        '<label>Link<input name="link" type="url" placeholder="https://" value="' + esc(item.link || "") + '"></label>' +
-        '<label>Note<input name="note" value="' + esc(item.note || "") + '"></label>' +
-        '<button class="primary" type="submit">Save item</button>' +
-        (itemId ? '<button type="button" class="danger" data-action="delete-item" data-trip="' + esc(trip.id) + '" data-id="' + esc(itemId) + '">Delete item</button>' : '') +
+        field("title", "Title", item.title) +
+        '<div class="dates">' + field("from", "From", item.from) + field("to", "To", item.to) + '</div>' +
+        '<div class="dates">' + field("date", "Date", item.date, ' type="date" required') + field("time", "Time", item.time, ' type="time"') + '</div>' +
+        '<div class="dates">' + field("endDate", "End date", item.endDate, ' type="date"') + field("endTime", "End time", item.endTime, ' type="time"') + '</div>' +
+        '<div class="dates">' + field("airline", "Airline", item.airline) + field("flightNo", "Flight number", item.flightNo, ' autocapitalize="characters"') + '</div>' +
+        '<div class="dates">' + field("seat", "Seat", item.seat, ' autocapitalize="characters"') + field("confirmation", "Confirmation", item.confirmation, ' autocapitalize="characters"') + '</div>' +
+        field("address", "Address", item.address) +
+        field("link", "Link", item.link, ' type="url" placeholder="https://"') +
+        field("note", "Notes", item.note) +
+        '<button class="primary" type="submit">' + (itemId ? "Save changes" : "Add to the itinerary") + '</button>' +
+        (itemId ? '<button type="button" class="danger" data-action="delete-item" data-trip="' + esc(trip.id) + '" data-id="' + esc(itemId) + '">Delete</button>' : '') +
       '</form>'
     );
+    var form = document.querySelector('#sheet form[data-form="item"]');
+    if (form) applyItemForm(form);
   }
   function saveItem(form) {
     var trip = findTrip(form.dataset.trip);
     if (!trip) return;
+    var get = function (name) { var node = form.elements.namedItem(name); return node && !node.closest("[hidden]") ? String(node.value || "").trim() : ""; };
+    var old = (trip.items || []).filter(function (entry) { return entry.id === form.dataset.id; })[0] || null;
     var item = {
       id: form.dataset.id || uid(),
-      kind: form.kind.value,
-      title: form.title.value.trim(),
-      date: form.date.value,
-      time: form.time.value,
-      endDate: form.endDate.value,
-      endTime: form.endTime.value,
-      airline: form.airline.value.trim(),
-      flightNo: form.flightNo.value.trim(),
-      confirmation: form.confirmation.value.trim(),
-      address: form.address.value.trim(),
-      link: form.link.value.trim(),
-      note: form.note.value.trim()
+      kind: form.elements.namedItem("kind").value,
+      title: get("title"),
+      date: get("date"),
+      time: get("time"),
+      endDate: get("endDate"),
+      endTime: get("endTime"),
+      from: get("from"),
+      to: get("to"),
+      airline: get("airline"),
+      flightNo: get("flightNo").toUpperCase(),
+      seat: get("seat").toUpperCase(),
+      confirmation: get("confirmation"),
+      address: get("address"),
+      link: get("link"),
+      note: get("note")
     };
+    if (item.kind === "flight" && !item.title) {
+      var short = function (text) {
+        var paren = /\(([A-Za-z]{3})\)/.exec(text);
+        if (paren) return paren[1].toUpperCase();
+        return /^[A-Za-z]{3}$/.test(text) ? text.toUpperCase() : text;
+      };
+      item.title = [[item.airline, item.flightNo].filter(Boolean).join(" "), item.from && item.to ? short(item.from) + " to " + short(item.to) : ""].filter(Boolean).join(" · ") || "Flight";
+    }
     if (!item.title || !item.date) { status("Add a title and a date."); return; }
+    if (item.endDate && item.endDate < item.date) { status("The end date is before the start date."); return; }
+    if (item.endTime && item.time && (!item.endDate || item.endDate === item.date) && item.endTime < item.time && item.kind !== "flight" && item.kind !== "transport") { status("The end time is before the start time."); return; }
+    if (item.endDate === item.date) item.endDate = "";
+    if (item.kind === "flight" && item.endTime && item.time && !item.endDate && item.endTime < item.time) item.endDate = addIsoDays(item.date, 1);
+    if (old) {
+      if (old.address === item.address && old.title === item.title && old.lat != null) { item.lat = old.lat; item.lon = old.lon; }
+      ["from", "to"].forEach(function (side) {
+        if (old[side] === item[side] && old[side + "Lat"] != null) {
+          item[side + "Lat"] = old[side + "Lat"]; item[side + "Lon"] = old[side + "Lon"];
+          item[side + "Name"] = old[side + "Name"]; item[side + "Country"] = old[side + "Country"];
+        }
+      });
+      trip.legs = (trip.legs || []).filter(function (leg) { return String(leg.key || "").indexOf(item.id) < 0; });
+    }
     trip.items = trip.items || [];
     var replaced = false;
     trip.items = trip.items.map(function (entry) {
@@ -1442,15 +1671,22 @@
       return item;
     });
     if (!replaced) trip.items.push(item);
+    if (item.date && (!trip.start || item.date < trip.start)) trip.start = item.date;
+    var last = item.endDate || item.date;
+    if (last && (!trip.end || last > trip.end)) trip.end = last;
     selectedTripId = trip.id;
+    sheetDirty = false;
     closeSheet();
     refresh();
+    locateRoutes(trip);
     status("Saved to the itinerary.");
   }
   function deleteItem(tripId, itemId) {
     var trip = findTrip(tripId);
     if (!trip) return;
+    if (!window.confirm("Delete this from the itinerary?")) return;
     trip.items = (trip.items || []).filter(function (item) { return item.id !== itemId; });
+    trip.legs = (trip.legs || []).filter(function (leg) { return String(leg.key || "").indexOf(itemId) < 0; });
     closeSheet();
     refresh();
   }
@@ -1730,6 +1966,7 @@
       canvasContextAttributes: { antialias: false, preserveDrawingBuffer: true, failIfMajorPerformanceCaveat: false },
       fadeDuration: 0
     });
+    if (previewMode) window.__travelMap = map;
     var compact = window.matchMedia("(max-width: 700px)").matches;
     map.addControl(new maplibregl.AttributionControl({ compact: compact, customAttribution: "Search © OpenStreetMap" }), "bottom-right");
     if (window.matchMedia("(min-width: 840px) and (pointer: fine)").matches) {
@@ -1852,6 +2089,7 @@
     });
     document.addEventListener("change", function (event) {
       if (event.target.dataset && event.target.dataset.action === "leg-mode") { setLegMode(event.target); return; }
+      if (event.target.name === "kind" && event.target.form && event.target.form.dataset.form === "item") applyItemForm(event.target.form);
       if (event.target.closest && event.target.closest("form")) sheetDirty = true;
       if (event.target.id !== "custom-start" && event.target.id !== "custom-end") return;
       state.custom.start = document.getElementById("custom-start").value;
@@ -1912,7 +2150,7 @@
         file.arrayBuffer().then(function (buf) {
           return loadMammoth().then(function (mammoth) { return mammoth.extractRawText({ arrayBuffer: buf }); });
         }).then(function (result) {
-          var clean = String(result && result.value || "").replace(/\s+/g, " ").trim();
+          var clean = String(result && result.value || "").replace(/[ \t\u00a0]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
           if (clean.length < 20) throw new Error("That document didn’t contain enough text.");
           if (importDraft) importDraft.text = clean;
           var box = document.getElementById("import-text");
@@ -1924,7 +2162,7 @@
       }
       setImportStatus("Reading the PDF…");
       textFromPdf(file).then(function (parsed) {
-        var clean = String(parsed.text || "").replace(/\s+/g, " ").trim();
+        var clean = String(parsed.text || "").replace(/[ \t\u00a0]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
         if (clean.length >= 20) {
           if (importDraft) importDraft.text = clean;
           importJob = { type: "text", text: clean };
