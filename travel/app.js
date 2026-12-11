@@ -1478,7 +1478,8 @@
       return '<label class="check"><input type="checkbox" data-stop="' + index + '" checked> ' + esc(stop.city) + (stop.country ? ", " + esc(stop.country) : "") + '</label>';
     }).join("");
     var items = (trip.items || []).map(function (item, index) {
-      var when = [item.date, item.time].filter(Boolean).join(" ") + (item.endDate || item.endTime ? " → " + [item.endDate, item.endTime].filter(Boolean).join(" ") : "");
+      var endDay = item.endDate && item.endDate !== item.date ? item.endDate : "";
+      var when = [item.date, item.time].filter(Boolean).join(" ") + (endDay || item.endTime ? (endDay ? " → " : "–") + [endDay, item.endTime].filter(Boolean).join(" ") : "");
       return '<label class="check"><input type="checkbox" data-item="' + index + '" checked> <span class="kind">' + esc(kindLabel(item.kind)) + '</span> ' +
         esc(item.title) + '<br><small>' + esc([when, item.from && item.to ? item.from + " → " + item.to : "", item.flightNo, item.seat && "Seat " + item.seat, item.confirmation, item.address].filter(Boolean).join(" · ")) + '</small></label>';
     }).join("");
@@ -1509,6 +1510,7 @@
       return box && box.checked;
     }).map(function (item) {
       item.id = uid();
+      if (item.endDate && item.endDate <= item.date) item.endDate = "";
       return item;
     });
     if (mode === "merge") {
@@ -2009,6 +2011,9 @@
         if (km) km.textContent = frame.km;
         if (play) play.textContent = frame.phase === "play" ? "Pause" : "Play";
       });
+      /* Opening the app straight onto the recap (a reload or a Home Screen
+         resume) builds the route here, since the tab switch already ran. */
+      if (view === "recap") recap.build(state.home, TravelStats.legs(state));
       Promise.all([
         fetch("countries.geojson").then(function (res) { return res.json(); }),
         fetch("states.geojson").then(function (res) { return res.json(); })

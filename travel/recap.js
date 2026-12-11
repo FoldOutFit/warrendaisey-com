@@ -67,6 +67,7 @@
     markerEl.innerHTML = '<span class="pulse-dot"></span>';
     var marker = new maplibregl.Marker({ element: markerEl, anchor: "center" });
     var recording = null;
+    var drawnKey = null;
     var reduced = global.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     function emit() {
@@ -107,7 +108,10 @@
         cursor += plan.segments[i].dur;
       }
       var local = seg.dur ? Math.max(0, Math.min(1, (t - cursor) / seg.dur)) : 1;
+      /* Arcs are computed once per leg, and the map source is only
+         updated when the drawn length actually changes. */
       var lines = [];
+      var shape = [];
       plan.legs.forEach(function (leg, index) {
         var reveal = 1;
         if (seg.type === "intro") reveal = 0;
@@ -115,12 +119,18 @@
         else if (seg.type === "leg" && index === seg.index) reveal = ease(local);
         if (reveal <= 0) return;
         var count = Math.max(2, Math.round(reveal * 72));
-        arcLine(leg.from, leg.to, 72).forEach(function (part) {
+        shape.push(count);
+        if (!leg.arc) leg.arc = arcLine(leg.from, leg.to, 72);
+        leg.arc.forEach(function (part) {
           var cut = Math.max(2, Math.round(part.length * (count / 73)));
           lines.push(part.slice(0, cut));
         });
       });
-      setArcs(lines);
+      var shapeKey = shape.join(",");
+      if (shapeKey !== drawnKey) {
+        drawnKey = shapeKey;
+        setArcs(lines);
+      }
 
       if (seg.type === "intro") {
         var z = 3.15 + ease(local) * 0.25;
@@ -175,6 +185,7 @@
     }
 
     function build(home, routeLegs) {
+      drawnKey = null;
       var distance = 0;
       var before = routeLegs.map(function (leg) {
         var at = distance;
@@ -325,6 +336,7 @@
       recording = null;
       marker.remove();
       setArcs([]);
+      drawnKey = null;
     }
 
     return {

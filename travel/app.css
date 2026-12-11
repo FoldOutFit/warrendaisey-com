@@ -70,7 +70,10 @@ textarea, .sheet textarea {
   width: 100%; min-height: 140px; font-size: 16px; border-radius: 10px;
   border: 1px solid var(--line); background: #0c1218; color: inherit; padding: 8px 10px;
 }
-.check { display: block; text-align: left; padding: 8px 0; border-bottom: 1px solid var(--line); font-weight: 550; }
+.check { display: block; position: relative; text-align: left; padding: 10px 0 10px 34px; border-bottom: 1px solid var(--line); font-weight: 550; }
+.sheet-body .check input[type="checkbox"], .check input[type="checkbox"] {
+  position: absolute; left: 2px; top: 12px; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; accent-color: var(--blue-2);
+}
 #import-status[data-state="error"] { color: #ffb4ad; }
 .shell[data-open="titles"] .page { display: none; }
 .shell:not([data-open="titles"]) .deck-wrap { display: none; }
@@ -737,4 +740,8 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 @container (max-width: 400px) {
   .hud-controls { grid-template-columns: 1fr 1fr; }
   .hud-km { bottom: max(142px, 26cqh); }
+}
+@media (min-width: 1800px) {
+  .body { grid-template-columns: 460px minmax(0, 1fr); }
+  .shell[data-open="recap"] .body { grid-template-columns: 1fr; }
 }
