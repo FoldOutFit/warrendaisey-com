@@ -9,6 +9,7 @@
   var STORE = "vault";
   var KEY = "main";
   var FALLBACK = "wd-travel-vault";
+  var PHOTOS = "photos";
 
   function fail(code, message) {
     var err = new Error(message);
@@ -100,11 +101,15 @@
         reject(fail("store", "This browser has no on-device database."));
         return;
       }
-      var req = indexedDB.open(DB, 1);
+      var req = indexedDB.open(DB, 2);
       req.onupgradeneeded = function () {
         if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
+        if (!req.result.objectStoreNames.contains(PHOTOS)) req.result.createObjectStore(PHOTOS);
       };
-      req.onsuccess = function () { resolve(req.result); };
+      req.onsuccess = function () {
+        req.result.onversionchange = function () { req.result.close(); };
+        resolve(req.result);
+      };
       req.onerror = function () { reject(req.error || fail("store", "Couldn’t open on-device storage.")); };
     });
   }
@@ -137,6 +142,19 @@
         var tx = db.transaction(STORE, "readwrite");
         tx.objectStore(STORE).delete(KEY);
         tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+
+  /* Trip photos live in their own store, one encrypted record per image, so
+     the main file stays small. */
+  function photoTx(mode, run) {
+    return idb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction(PHOTOS, mode);
+        var out = run(tx.objectStore(PHOTOS));
+        tx.oncomplete = function () { resolve(out && "result" in out ? out.result : undefined); };
         tx.onerror = function () { reject(tx.error); };
       });
     });
@@ -187,12 +205,17 @@
       });
     }
 
-    function save(data) {
-      var ready = saltBytes ? Promise.resolve(saltBytes) : readFile().then(function (file) {
+    function ensureSalt() {
+      return saltBytes ? Promise.resolve(saltBytes) : readFile().then(function (file) {
+        if (saltBytes) return saltBytes;
         if (file && file.salt) saltBytes = b64decode(file.salt);
         else saltBytes = crypto.getRandomValues(new Uint8Array(16));
         return saltBytes;
       });
+    }
+
+    function save(data) {
+      var ready = ensureSalt();
       return ready.then(function (salt) {
         return keyFor(salt).then(function (key) {
           var iv = crypto.getRandomValues(new Uint8Array(12));
@@ -204,14 +227,38 @@
       });
     }
 
+    function putPhoto(id, bytes) {
+      return ensureSalt().then(keyFor).then(function (key) {
+        var iv = crypto.getRandomValues(new Uint8Array(12));
+        return crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, key, bytes).then(function (buf) {
+          return photoTx("readwrite", function (store) { store.put({ iv: iv, data: buf }, id); });
+        });
+      });
+    }
+
+    function getPhoto(id) {
+      return photoTx("readonly", function (store) { return store.get(id); }).then(function (record) {
+        if (!record) return null;
+        return ensureSalt().then(keyFor).then(function (key) {
+          return crypto.subtle.decrypt({ name: "AES-GCM", iv: record.iv }, key, record.data);
+        });
+      });
+    }
+
+    function delPhoto(id) {
+      return photoTx("readwrite", function (store) { store.delete(id); }).catch(function () {});
+    }
+
     function erase() {
       saltBytes = null;
       keyPromise = null;
       try { localStorage.removeItem(FALLBACK); } catch (e) {}
-      return idbDel().catch(function () {});
+      return idbDel().catch(function () {}).then(function () {
+        return photoTx("readwrite", function (store) { store.clear(); }).catch(function () {});
+      });
     }
 
-    return Promise.resolve({ load: load, save: save, erase: erase });
+    return Promise.resolve({ load: load, save: save, erase: erase, putPhoto: putPhoto, getPhoto: getPhoto, delPhoto: delPhoto });
   }
 
   global.TravelVault = { open: open, encrypt: encrypt, decrypt: decrypt };

@@ -17,7 +17,14 @@
   var importJob = null;
   var selectedTripId = "";
   var fitNext = false;
-  var itinView = "list";
+  var itinView = (function () { try { return localStorage.getItem("wd-travel-itin-view") || "calendar"; } catch (e) { return "calendar"; } })();
+  if (["calendar", "places", "list", "map"].indexOf(itinView) < 0) itinView = "calendar";
+  var thumbUrls = {};
+  var thumbJobs = {};
+  var fullUrl = "";
+  var previewBlobs = {};
+  var dragPid = "";
+  var photoBusy = false;
   var calMode = "month";
   var calCursor = "";
   var focusDay = "";
@@ -64,6 +71,7 @@
       trips: [],
       marks: { countries: {}, states: {}, cities: [] },
       geoCache: {},
+      photos: [],
       period: "all",
       custom: { start: "", end: "" }
     };
@@ -117,6 +125,7 @@
     data.marks.states = data.marks.states || {};
     data.marks.cities = data.marks.cities || [];
     data.geoCache = data.geoCache || {};
+    data.photos = Array.isArray(data.photos) ? data.photos : [];
     data.period = data.period || "all";
     data.custom = data.custom || { start: "", end: "" };
     data.v = 1;
@@ -221,6 +230,7 @@
         '<input id="file" type="file" accept=".vcf,.vcard,.csv,text/vcard,text/csv,text/x-vcard" hidden>' +
         '<input id="pdf-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>' +
         '<input id="shot-file" type="file" accept="image/jpeg,image/png,image/webp,image/*" multiple hidden>' +
+        '<input id="photo-file" type="file" accept="image/*,.heic,.heif" multiple hidden>' +
         '<dialog class="sheet" id="sheet"></dialog>' +
       '</div>';
   }
@@ -278,7 +288,9 @@
         '<div class="actions"><button type="button" class="ghost" data-action="add-country">Country</button><button type="button" class="ghost" data-action="add-state">State</button><button type="button" class="ghost" data-action="add-city">City</button></div>' +
         stateRows() + cityRows();
     } else if (view === "itinerary") html = renderItinerary();
+    var keepScroll = panel.scrollTop;
     panel.innerHTML = html;
+    if (view === "itinerary") { panel.scrollTop = keepScroll; hydrateThumbs(panel); }
     var title = document.getElementById("page-title");
     if (title && TITLES[view]) title.textContent = TITLES[view][0];
     document.querySelectorAll(".tabbar button").forEach(function (btn) {
@@ -377,7 +389,7 @@
     var head = kindLabel(item.kind) + (label ? " · " + label : "") + (multi && role === "start" && item.endDate ? " · until " + item.endDate.slice(5).replace("-", "/") : "");
     var meta = itemMeta(item, role);
     var movable = role === "start";
-    return '<div class="item-row tl tl-' + esc(item.kind) + (role === "mid" ? " tl-mid" : "") + '">' +
+    return '<div class="item-row tl tl-' + esc(item.kind) + (role === "mid" ? " tl-mid" : "") + '" data-drop="item:' + esc(tripId) + ':' + esc(item.id) + '">' +
       '<span class="tl-time">' + (shown ? esc(shown) : (role === "mid" ? "All day" : "—")) + (until ? "<small>" + esc(until) + "</small>" : "") + '</span>' +
       '<button type="button" class="row" data-action="edit-item" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '"><span><span class="kind">' +
       esc(head) + '</span><strong>' + esc(item.title) + '</strong>' +
@@ -386,7 +398,7 @@
       (movable ? '<button type="button" class="tbtn icon" data-action="move-item" data-dir="-1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move earlier">↑</button>' +
       '<button type="button" class="tbtn icon" data-action="move-item" data-dir="1" data-trip="' + esc(tripId) + '" data-id="' + esc(item.id) + '" aria-label="Move later">↓</button>' : "") +
       (item.link && /^https?:\/\//i.test(item.link) ? '<a class="ghost" href="' + esc(item.link) + '" target="_blank" rel="noopener">Link</a>' : "") +
-      '</span></div>';
+      '</span></div>' + (role === "start" ? photoStrip(photosForItem(tripId, item.id), 10, "ph-under") : "");
   }
   function todayBlock(trip) {
     var today = isoToday(new Date());
@@ -748,39 +760,513 @@
       return trip.start && trip.start <= day && (trip.end || trip.start) >= day;
     });
   }
-  function renderCalendar(trip) {
-    var anchor = focusDay || (trip && trip.start) || isoToday(new Date());
-    if (!calCursor) calCursor = anchor.slice(0, 7) + "-01";
-    var cells = calMode === "week" ? weekCells(anchor) : monthCells(calCursor);
-    var label = calMode === "week" ? (cells[0].slice(5) + " – " + cells[6].slice(5)) : calCursor.slice(0, 7);
-    var head = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map(function (name) { return "<span>" + name + "</span>"; }).join("");
-    var grid = cells.map(function (day) {
-      if (!day) return '<span class="cal-cell cal-empty"></span>';
-      var covering = tripsOn(day);
-      var count = 0;
-      covering.forEach(function (item) { count += dayEvents(item, day).events.length; });
-      var names = calMode === "week" ? covering.slice(0, 1).map(function (item) {
-        return dayEvents(item, day).events.slice(0, 3).map(function (event) {
-          return "<em>" + esc((event.time ? event.time + " " : "") + event.title) + "</em>";
-        }).join("");
-      }).join("") : "";
-      return '<button type="button" class="cal-cell" data-action="cal-day" data-day="' + day + '" aria-pressed="' + (focusDay === day ? "true" : "false") + '"><strong>' + Number(day.slice(8)) + '</strong>' +
-        covering.slice(0, 3).map(function () { return '<i class="cal-span"></i>'; }).join("") +
-        (count ? '<small>' + count + "</small>" : "") + names + "</button>";
+  var TRIP_COLORS = ["#ffb020", "#4cc3ff", "#b58cff", "#3fd39a", "#ff7a8a", "#f5d76e", "#7fb2ff", "#ff9f5a"];
+  var WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  var CAMERA = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+  function byStart(a, b) { return String(a.start || "").localeCompare(String(b.start || "")); }
+  function tripColor(trip) {
+    var list = state.trips.slice().sort(byStart);
+    var index = list.indexOf(trip);
+    return TRIP_COLORS[(index < 0 ? 0 : index) % TRIP_COLORS.length];
+  }
+  function dateObj(iso) {
+    var parts = String(iso || "").split("-");
+    return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2] || 1));
+  }
+  function longDay(iso) { return dateObj(iso).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" }); }
+  function shortDay(iso) { return dateObj(iso).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }); }
+  function monthLabel(iso) { return dateObj(iso).toLocaleDateString("en-US", { month: "long", year: "numeric" }); }
+  function tripCovers(trip, day) { return !!(trip.start && trip.start <= day && (trip.end || trip.start) >= day); }
+  function tripsFor(day) {
+    return state.trips.filter(function (trip) {
+      return tripCovers(trip, day) || (trip.items || []).some(function (item) { return onDay(item, day); });
+    }).sort(byStart);
+  }
+  function calDayEvents(day) {
+    var out = [];
+    tripsFor(day).forEach(function (trip) {
+      dayEvents(trip, day).events.forEach(function (event) { if (event.role !== "mid") out.push({ trip: trip, event: event }); });
+    });
+    return out.sort(function (a, b) { return String(a.event.time || "99:99").localeCompare(String(b.event.time || "99:99")); });
+  }
+  function eventTitle(event) {
+    var label = event.item && event.role === "end" ? roleLabel(event.item, "end") : "";
+    return (label ? label + " · " : "") + (event.title || kindLabel(event.kind));
+  }
+  function stopCovers(trip, stop, day) {
+    var arrive = stop.arrive || trip.start;
+    var depart = stop.depart || stop.arrive || trip.end || arrive;
+    return !!(arrive && arrive <= day && depart >= day);
+  }
+  function stopForDay(trip, day) {
+    return (trip.stops || []).filter(function (stop) { return stopCovers(trip, stop, day); })[0] || null;
+  }
+  /* Which destination an event belongs to: the stop it is near (for a flight,
+     where it leaves from, then where it lands), else the stop for its date. */
+  function stopForItem(trip, item) {
+    var stops = (trip.stops || []).filter(function (stop) { return stop.lat != null && stop.lon != null; });
+    var points = item.kind === "flight" || item.kind === "transport"
+      ? [[item.fromLat, item.fromLon], [item.toLat, item.toLon], [item.lat, item.lon]]
+      : [[item.lat, item.lon]];
+    for (var i = 0; i < points.length; i++) {
+      if (points[i][0] == null || points[i][1] == null) continue;
+      var best = null;
+      var bestKm = 80;
+      stops.forEach(function (stop) {
+        var d = TravelPhotos.km({ lat: points[i][0], lon: points[i][1] }, stop);
+        if (d <= bestKm) { bestKm = d; best = stop; }
+      });
+      if (best) return best;
+    }
+    return item.date ? stopForDay(trip, item.date) : null;
+  }
+
+  /* Photos: metadata lives in the encrypted travel data; the images live in
+     their own encrypted store on this phone (memory only in preview). */
+  function photoList() { if (!state.photos) state.photos = []; return state.photos; }
+  function findPhoto(id) { return photoList().filter(function (photo) { return photo.id === id; })[0] || null; }
+  function findItem(trip, id) { return (trip.items || []).filter(function (item) { return item.id === id; })[0] || null; }
+  function findStop(trip, id) { return (trip.stops || []).filter(function (stop) { return stop.id === id; })[0] || null; }
+  function photoHome(photo) {
+    var trip = photo.tripId ? findTrip(photo.tripId) : null;
+    if (!trip) return null;
+    if (photo.itemId) { var item = findItem(trip, photo.itemId); return item ? { trip: trip, item: item } : null; }
+    if (photo.stopId) { var stop = findStop(trip, photo.stopId); return stop ? { trip: trip, stop: stop } : null; }
+    return null;
+  }
+  function byTaken(a, b) { return String(a.taken || "").localeCompare(String(b.taken || "")); }
+  function photosForItem(tripId, itemId) {
+    return photoList().filter(function (photo) { return photo.tripId === tripId && photo.itemId === itemId; }).sort(byTaken);
+  }
+  function photosForStop(tripId, stopId) {
+    return photoList().filter(function (photo) { return photo.tripId === tripId && !photo.itemId && photo.stopId === stopId; }).sort(byTaken);
+  }
+  function unmatchedPhotos() { return photoList().filter(function (photo) { return !photoHome(photo); }).sort(byTaken); }
+  function photosOnDay(day) {
+    return photoList().filter(function (photo) { return photo.taken && photo.taken.slice(0, 10) === day && photoHome(photo); });
+  }
+  function thumb(photo) {
+    var url = thumbUrls[photo.id];
+    return '<button type="button" class="ph" data-action="photo" data-pid="' + esc(photo.id) + '" draggable="true" title="' + esc(photo.name || "Photo") + '">' +
+      '<img alt="" draggable="false" data-thumb="' + esc(photo.id) + '"' + (url ? ' src="' + url + '"' : "") + '></button>';
+  }
+  function photoStrip(list, limit, extra) {
+    if (!list || !list.length) return "";
+    var shown = limit ? list.slice(0, limit) : list;
+    return '<div class="ph-strip' + (extra ? " " + extra : "") + '">' + shown.map(thumb).join("") +
+      (limit && list.length > limit ? '<button type="button" class="ph ph-more" data-action="photo" data-pid="' + esc(list[limit].id) + '">+' + (list.length - limit) + '</button>' : "") + '</div>';
+  }
+  function blobFor(key) {
+    if (previewMode) return Promise.resolve(previewBlobs[key] || null);
+    if (!vault || !vault.getPhoto) return Promise.resolve(null);
+    return vault.getPhoto(key).then(function (buf) { return buf ? new Blob([buf], { type: "image/jpeg" }) : null; });
+  }
+  function storeBlob(key, blob) {
+    if (previewMode) { previewBlobs[key] = blob; return Promise.resolve(); }
+    return blob.arrayBuffer().then(function (buf) { return vault.putPhoto(key, buf); });
+  }
+  function thumbUrl(id) {
+    if (thumbUrls[id]) return Promise.resolve(thumbUrls[id]);
+    if (!thumbJobs[id]) {
+      thumbJobs[id] = blobFor(id + ":t").then(function (blob) {
+        delete thumbJobs[id];
+        if (!blob) return "";
+        thumbUrls[id] = URL.createObjectURL(blob);
+        return thumbUrls[id];
+      }, function () { delete thumbJobs[id]; return ""; });
+    }
+    return thumbJobs[id];
+  }
+  function hydrateThumbs(root) {
+    (root || document).querySelectorAll("img[data-thumb]:not([src])").forEach(function (img) {
+      thumbUrl(img.dataset.thumb).then(function (url) {
+        if (url) img.src = url;
+        else if (img.parentNode) img.parentNode.classList.add("ph-missing");
+      });
+    });
+  }
+  function autoMatch(photo) {
+    var hit = window.TravelPhotos ? TravelPhotos.match(photo, state.trips) : null;
+    photo.tripId = hit ? hit.tripId : "";
+    photo.itemId = hit ? hit.itemId : "";
+    photo.stopId = hit ? hit.stopId : "";
+    photo.how = hit ? "auto" : "";
+    photo.reason = hit ? hit.reason : "";
+    photo.km = hit && hit.km != null ? Math.round(hit.km * 100) / 100 : null;
+    return hit;
+  }
+  function photoSummary(list) {
+    var events = list.filter(function (photo) { return photo.itemId; }).length;
+    var places = list.filter(function (photo) { return !photo.itemId && photo.stopId; }).length;
+    var loose = list.length - events - places;
+    return [events ? events + " to events" : "", places ? places + " to places" : "", loose ? loose + " unmatched" : ""].filter(Boolean).join(", ");
+  }
+  function addPhotos(files) {
+    if (!files.length || photoBusy) return;
+    if (!previewMode && (!vault || vaultLocked || !vault.putPhoto)) { status("Photos can’t be saved until your travel data opens with your key."); return; }
+    var list = photoList();
+    var seen = {};
+    list.forEach(function (photo) { seen[photo.name + "|" + photo.size] = true; });
+    var added = [];
+    var skipped = 0;
+    var failed = 0;
+    photoBusy = true;
+    status("Reading " + files.length + " photo" + (files.length === 1 ? "" : "s") + "…");
+    var chain = Promise.resolve();
+    files.forEach(function (file, index) {
+      chain = chain.then(function () {
+        if (seen[file.name + "|" + file.size]) { skipped += 1; return; }
+        return TravelPhotos.read(file).then(function (info) {
+          var id = "p" + Date.now().toString(36) + uid();
+          return Promise.all([storeBlob(id + ":f", info.full), storeBlob(id + ":t", info.thumb)]).then(function () {
+            var photo = { id: id, name: info.name, size: info.size, taken: info.taken, timeSource: info.timeSource, lat: info.lat, lon: info.lon, w: info.w, h: info.h, added: isoToday(new Date()) };
+            autoMatch(photo);
+            list.push(photo);
+            seen[file.name + "|" + file.size] = true;
+            added.push(photo);
+            if (files.length > 3) status("Matching photos… " + (index + 1) + " of " + files.length);
+          });
+        }).catch(function () { failed += 1; });
+      });
+    });
+    chain.then(function () {
+      photoBusy = false;
+      var counts = {};
+      added.forEach(function (photo) { if (photo.tripId) counts[photo.tripId] = (counts[photo.tripId] || 0) + 1; });
+      var top = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; })[0];
+      if (top) selectedTripId = top;
+      if (added.length && itinView !== "calendar") itinView = "places";
+      persist();
+      renderPanel();
+      var note = added.length ? "Added " + added.length + " photo" + (added.length === 1 ? "" : "s") + ": " + photoSummary(added) + "." : "No new photos added.";
+      if (skipped) note += " " + skipped + " already here.";
+      if (failed) note += " " + failed + " couldn’t be opened in this browser.";
+      status(note);
+    });
+  }
+  function rematchPhotos() {
+    var list = photoList().filter(function (photo) { return photo.how !== "manual"; });
+    list.forEach(autoMatch);
+    persist();
+    renderPanel();
+    status(list.length ? "Matched again: " + photoSummary(list) + "." : "Photos you placed by hand stay where you put them.");
+  }
+  function assignPhoto(pid, target) {
+    var photo = findPhoto(pid);
+    if (!photo) return false;
+    var parts = String(target || "none").split(":");
+    var trip = parts[1] ? findTrip(parts[1]) : null;
+    if (parts[0] === "day") {
+      var day = parts[1];
+      trip = tripsFor(day)[0] || null;
+      var stop = trip ? stopForDay(trip, day) : null;
+      if (!trip || !stop) { status("No destination on that day to hold the photo."); return false; }
+      parts = ["stop", trip.id, stop.id];
+    }
+    photo.tripId = ""; photo.itemId = ""; photo.stopId = "";
+    if ((parts[0] === "item" || parts[0] === "stop") && trip) {
+      photo.tripId = trip.id;
+      if (parts[0] === "item") photo.itemId = parts[2];
+      else photo.stopId = parts[2];
+    }
+    photo.how = "manual";
+    photo.reason = "manual";
+    photo.km = null;
+    var home = photoHome(photo);
+    if (home && photo.lat != null) {
+      var spot = home.item ? (home.item.lat != null ? { lat: home.item.lat, lon: home.item.lon } : (home.item.toLat != null ? { lat: home.item.toLat, lon: home.item.toLon } : null)) : (home.stop.lat != null ? home.stop : null);
+      if (spot) photo.km = Math.round(TravelPhotos.km(photo, spot) * 100) / 100;
+    }
+    persist();
+    renderPanel();
+    status(home ? "Photo linked to " + (home.item ? home.item.title : home.stop.city) + "." : "Photo moved to Unmatched.");
+    return true;
+  }
+  function deletePhoto(pid) {
+    if (!window.confirm("Remove this photo from the travel app? The original stays in your camera roll.")) return;
+    state.photos = photoList().filter(function (photo) { return photo.id !== pid; });
+    if (thumbUrls[pid]) { URL.revokeObjectURL(thumbUrls[pid]); delete thumbUrls[pid]; }
+    if (previewMode) { delete previewBlobs[pid + ":f"]; delete previewBlobs[pid + ":t"]; }
+    else if (vault && vault.delPhoto) { vault.delPhoto(pid + ":f"); vault.delPhoto(pid + ":t"); }
+    closeSheet();
+    persist();
+    renderPanel();
+  }
+  function assignOptions(photo) {
+    var current = photo.itemId ? "item:" + photo.tripId + ":" + photo.itemId : (photo.stopId ? "stop:" + photo.tripId + ":" + photo.stopId : "none");
+    var day = photo.taken ? photo.taken.slice(0, 10) : "";
+    var trips = state.trips.slice().sort(function (a, b) {
+      var ah = day && tripCovers(a, day) ? 0 : 1;
+      var bh = day && tripCovers(b, day) ? 0 : 1;
+      return ah - bh || String(b.start || "").localeCompare(String(a.start || ""));
+    });
+    function opt(value, label) { return '<option value="' + esc(value) + '"' + (value === current ? " selected" : "") + ">" + esc(label) + "</option>"; }
+    return opt("none", "Not linked (Unmatched)") + trips.map(function (trip) {
+      var items = (trip.items || []).slice().sort(function (a, b) { return String(a.date + (a.time || "")).localeCompare(String(b.date + (b.time || ""))); });
+      return '<optgroup label="' + esc(trip.title || "Trip") + '">' +
+        (trip.stops || []).map(function (stop) { return opt("stop:" + trip.id + ":" + stop.id, "Place · " + (stop.city || "Stop")); }).join("") +
+        items.map(function (item) { return opt("item:" + trip.id + ":" + item.id, (item.date ? item.date.slice(5).replace("-", "/") + " " : "") + (item.time ? item.time + " " : "") + "· " + item.title); }).join("") +
+        "</optgroup>";
     }).join("");
-    var plan = focusDay ? '<section class="day"><h3>' + esc(focusDay) + (trip ? " · " + esc(dayCity(trip, focusDay)) : "") + "</h3>" + dayBody(trip, focusDay) + "</section>" : '<p class="muted">Tap a day to open that day’s plan.</p>';
-    return '<div class="cal-head"><button type="button" class="tbtn" data-action="cal-shift" data-dir="-1" aria-label="Previous">‹</button><strong>' + esc(label) + '</strong><button type="button" class="tbtn" data-action="cal-shift" data-dir="1" aria-label="Next">›</button><button type="button" class="tbtn" data-action="cal-mode">' + (calMode === "month" ? "Week" : "Month") + "</button></div>" +
-      '<div class="cal-grid">' + head + grid + "</div>" + plan;
+  }
+  function takenLabel(photo) {
+    if (!photo.taken) return "No date saved in this photo";
+    var when = dateObj(photo.taken.slice(0, 10)).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }) + " · " + photo.taken.slice(11, 16);
+    return (photo.timeSource === "file" ? "File date " : "Taken ") + when;
+  }
+  function openPhoto(pid) {
+    var photo = findPhoto(pid);
+    if (!photo) return;
+    var home = photoHome(photo);
+    var group = home ? (home.item ? photosForItem(home.trip.id, home.item.id) : photosForStop(home.trip.id, home.stop.id)) : unmatchedPhotos();
+    var index = group.indexOf(photo);
+    var prev = group[index - 1];
+    var next = group[index + 1];
+    var where = home ? (home.item ? home.item.title : home.stop.city) : "Unmatched";
+    var why = home ? (photo.how === "manual" ? TravelPhotos.reason("manual") : TravelPhotos.reason(photo.reason)) : "Drag it onto an event or place, or pick one below.";
+    var facts = [takenLabel(photo), photo.lat != null ? "GPS " + photo.lat.toFixed(4) + ", " + photo.lon.toFixed(4) : "No location saved in this photo", photo.km != null ? (photo.km < 1 ? Math.round(photo.km * 1000) + " m" : photo.km.toFixed(1) + " km") + " from the spot" : ""].filter(Boolean);
+    openSheet(
+      '<div class="viewer">' +
+        '<figure class="vw-fig" style="aspect-ratio:' + (photo.w || 4) + " / " + (photo.h || 3) + '"><img class="vw-img" alt="' + esc(photo.name || "Photo") + '" data-full="' + esc(photo.id) + '">' +
+          (prev ? '<button type="button" class="vw-nav vw-prev" data-action="photo" data-pid="' + esc(prev.id) + '" aria-label="Previous photo">‹</button>' : "") +
+          (next ? '<button type="button" class="vw-nav vw-next" data-action="photo" data-pid="' + esc(next.id) + '" aria-label="Next photo">›</button>' : "") +
+          (group.length > 1 ? '<span class="vw-count">' + (index + 1) + " / " + group.length + "</span>" : "") +
+        "</figure>" +
+        '<p class="kind">' + esc(home ? (home.item ? kindLabel(home.item.kind) : "Place") + " · " + (home.trip.title || "Trip") : "Not linked yet") + "</p>" +
+        "<h2>" + esc(where) + "</h2>" +
+        '<p class="muted">' + esc(why) + "</p>" +
+        '<p class="vw-facts">' + facts.map(esc).join("<br>") + "</p>" +
+        '<label>Linked to<select data-action="assign-photo" data-pid="' + esc(photo.id) + '">' + assignOptions(photo) + "</select></label>" +
+        '<div class="actions">' +
+          (photo.lat != null ? '<button type="button" class="ghost" data-action="fly" data-lat="' + photo.lat + '" data-lon="' + photo.lon + '" data-zoom="15">Show on map</button>' : "") +
+          '<button type="button" class="danger" data-action="delete-photo" data-pid="' + esc(photo.id) + '">Remove photo</button>' +
+        "</div>" +
+      "</div>"
+    );
+    var img = document.querySelector('#sheet img[data-full="' + photo.id + '"]');
+    blobFor(photo.id + ":f").then(function (blob) {
+      if (!blob || !img || !img.isConnected) return;
+      if (fullUrl) URL.revokeObjectURL(fullUrl);
+      fullUrl = URL.createObjectURL(blob);
+      img.src = fullUrl;
+    });
+    thumbUrl(photo.id).then(function (url) { if (img && !img.src && url) img.src = url; });
+  }
+  function photoBar(skipTray) {
+    var all = photoList();
+    var loose = unmatchedPhotos();
+    var linked = all.length - loose.length;
+    return '<div class="ph-bar">' +
+      '<button type="button" class="primary ph-add" data-action="add-photos">' + CAMERA + '<span>' + (photoBusy ? "Reading…" : "Add photos") + '</span></button>' +
+      '<p><strong>' + (all.length ? linked + " of " + all.length + " photos linked" : "Match your photos") + '</strong><small>' +
+        (all.length ? "Matched by where and when each was taken." : "Pick photos from your camera roll. Their date and GPS find the event they belong to.") + '</small></p>' +
+      (all.length ? '<button type="button" class="tbtn" data-action="rematch-photos">Match again</button>' : "") +
+    "</div>" + (skipTray ? "" : photoTray());
+  }
+  function photoTray() {
+    var loose = unmatchedPhotos();
+    return (loose.length ? '<div class="tray" data-drop="none"><p><strong>Unmatched · ' + loose.length + '</strong><small>Drag onto an event, place, or calendar day, or tap to choose.</small></p>' + photoStrip(loose, 0, "ph-tray") + "</div>" : "");
+  }
+
+  function defaultFocus(trip) {
+    var today = isoToday(new Date());
+    if (tripsFor(today).length) return today;
+    return (trip && trip.start) || today;
+  }
+  function calHeader(label) {
+    return '<div class="cal-head"><button type="button" class="tbtn icon" data-action="cal-shift" data-dir="-1" aria-label="Previous">‹</button><strong>' + esc(label) + '</strong><button type="button" class="tbtn icon" data-action="cal-shift" data-dir="1" aria-label="Next">›</button></div>' +
+      '<div class="cal-tools"><div class="seg seg-sm" role="tablist" aria-label="Calendar range">' + ["month", "week", "day"].map(function (mode) {
+        return '<button type="button" data-action="cal-mode" data-mode="' + mode + '" aria-pressed="' + (calMode === mode ? "true" : "false") + '">' + mode.charAt(0).toUpperCase() + mode.slice(1) + "</button>";
+      }).join("") + '</div><button type="button" class="tbtn" data-action="cal-today">Today</button><button type="button" class="tbtn" data-action="export-ics" title="Download every event as a calendar file">Export .ics</button></div>';
+  }
+  function calLegend(days) {
+    var seen = {};
+    var trips = [];
+    days.forEach(function (day) {
+      if (!day) return;
+      tripsFor(day).forEach(function (trip) { if (!seen[trip.id]) { seen[trip.id] = true; trips.push(trip); } });
+    });
+    if (!trips.length) return '<p class="muted cal-none">No trips in this range. Use ‹ › or tap a trip below.</p>' + '<div class="cal-legend">' + state.trips.slice().sort(byStart).slice(-6).map(legendChip).join("") + "</div>";
+    return '<div class="cal-legend">' + trips.map(legendChip).join("") + "</div>";
+  }
+  function legendChip(trip) {
+    return '<button type="button" class="leg-chip" data-action="cal-trip" data-id="' + esc(trip.id) + '"><i style="--c:' + tripColor(trip) + '"></i>' + esc(trip.title || "Trip") + "<small>" + esc((trip.start || "").slice(5).replace("-", "/")) + (trip.end ? "–" + esc(trip.end.slice(5).replace("-", "/")) : "") + "</small></button>";
+  }
+  function monthGrid() {
+    var cells = monthCells(calCursor);
+    while (cells.length % 7) cells.push("");
+    var today = isoToday(new Date());
+    var head = WEEKDAYS.map(function (name) { return '<span class="cal-wd">' + name + "</span>"; }).join("");
+    return '<div class="cal-grid cal-month">' + head + cells.map(function (day, index) {
+      if (!day) return '<span class="cal-cell cal-empty"></span>';
+      var spans = state.trips.filter(function (trip) { return tripCovers(trip, day); }).sort(byStart);
+      var events = calDayEvents(day);
+      var shots = photosOnDay(day).length;
+      var bars = spans.slice(0, 2).map(function (trip) {
+        var labelHere = day === trip.start || index % 7 === 0 || day.slice(8) === "01";
+        var cls = "cal-bar" + (day === trip.start ? " bar-start" : "") + (day === (trip.end || trip.start) ? " bar-end" : "");
+        return '<i class="' + cls + '" style="--c:' + tripColor(trip) + '">' + (labelHere ? esc(trip.title || "Trip") : "&nbsp;") + "</i>";
+      }).join("");
+      var chips = events.slice(0, 3).map(function (entry) {
+        return '<em class="ev ev-' + esc(entry.event.kind) + '">' + (entry.event.time ? "<b>" + esc(entry.event.time) + "</b> " : "") + esc(eventTitle(entry.event)) + "</em>";
+      }).join("") + (events.length > 3 ? '<em class="ev ev-more">+' + (events.length - 3) + " more</em>" : "");
+      var dots = events.slice(0, 6).map(function (entry) { return '<i class="dot ev-' + esc(entry.event.kind) + '"></i>'; }).join("");
+      return '<button type="button" class="cal-cell' + (day === today ? " is-today" : "") + (spans.length ? " in-trip" : "") + '" data-action="cal-day" data-day="' + day + '" data-drop="day:' + day + '" aria-pressed="' + (focusDay === day ? "true" : "false") + '" aria-label="' + esc(longDay(day) + ", " + events.length + " events" + (shots ? ", " + shots + " photos" : "")) + '">' +
+        '<span class="cal-num">' + Number(day.slice(8)) + (shots ? '<span class="cal-ph">' + CAMERA + shots + "</span>" : "") + "</span>" +
+        '<span class="cal-bars">' + bars + "</span>" +
+        '<span class="cal-evs">' + chips + "</span>" +
+        '<span class="cal-dots">' + dots + "</span></button>";
+    }).join("") + "</div>";
+  }
+  function weekGrid(cells) {
+    var today = isoToday(new Date());
+    return '<div class="cal-week">' + cells.map(function (day) {
+      var events = calDayEvents(day);
+      var shots = photosOnDay(day).length;
+      var spans = state.trips.filter(function (trip) { return tripCovers(trip, day); });
+      return '<div class="wk-col' + (day === today ? " is-today" : "") + (focusDay === day ? " is-focus" : "") + '" data-drop="day:' + day + '">' +
+        '<button type="button" class="wk-head" data-action="cal-day" data-day="' + day + '"><span>' + WEEKDAYS[(dateObj(day).getDay() + 6) % 7] + "</span><b>" + Number(day.slice(8)) + "</b>" +
+          (spans.length ? '<i style="--c:' + tripColor(spans[0]) + '">' + esc(spans[0].title || "") + "</i>" : "") +
+          (shots ? '<small class="cal-ph">' + CAMERA + shots + "</small>" : "") + "</button>" +
+        (events.length ? events.map(function (entry) {
+          var event = entry.event;
+          var count = event.item && event.role === "start" ? photosForItem(entry.trip.id, event.item.id).length : 0;
+          var attrs = event.item ? 'data-action="edit-item" data-trip="' + esc(entry.trip.id) + '" data-id="' + esc(event.item.id) + '" data-drop="item:' + esc(entry.trip.id) + ":" + esc(event.item.id) + '"' : 'data-action="cal-day" data-day="' + day + '"';
+          return '<button type="button" class="wk-ev ev-' + esc(event.kind) + '" ' + attrs + ">" + (event.time ? "<b>" + esc(event.time) + "</b>" : "") + "<span>" + esc(eventTitle(event)) + "</span>" + (count ? '<small class="cal-ph">' + CAMERA + count + "</small>" : "") + "</button>";
+        }).join("") : '<p class="wk-none">Free</p>') + "</div>";
+    }).join("") + "</div>";
+  }
+  function agenda(day) {
+    var trips = tripsFor(day);
+    var html = '<section class="day agenda"><div class="ag-head"><button type="button" class="tbtn icon" data-action="cal-step" data-dir="-1" aria-label="Previous day">‹</button><h3>' + esc(longDay(day)) + '</h3><button type="button" class="tbtn icon" data-action="cal-step" data-dir="1" aria-label="Next day">›</button></div>';
+    if (!trips.length) html += '<p class="muted">No trip on this day.</p>';
+    trips.forEach(function (trip) {
+      var city = dayCity(trip, day);
+      locateItems(trip);
+      locateRoutes(trip);
+      ensureLegs(trip);
+      html += '<p class="ag-trip" data-drop="day:' + day + '"><i style="--c:' + tripColor(trip) + '"></i><strong>' + esc(trip.title || "Trip") + "</strong>" + (city ? "<span>" + esc(city) + "</span>" : "") + "</p>" + dayBody(trip, day);
+      var loose = photoList().filter(function (photo) { return photo.tripId === trip.id && !photo.itemId && photo.taken && photo.taken.slice(0, 10) === day && photoHome(photo); }).sort(byTaken);
+      if (loose.length) html += '<div class="pl-photos"><small>More photos from this day</small>' + photoStrip(loose, 12) + "</div>";
+      html += '<button type="button" class="ghost ag-add" data-action="add-item" data-trip="' + esc(trip.id) + '">Add to this day</button>';
+    });
+    return html + "</section>";
+  }
+  function renderCalendar(trip) {
+    if (!focusDay) focusDay = defaultFocus(trip);
+    if (!calCursor) calCursor = focusDay.slice(0, 7) + "-01";
+    if (calMode === "month") {
+      var cells = monthCells(calCursor);
+      return calHeader(monthLabel(calCursor)) + calLegend(cells) + monthGrid() + photoTray() + agenda(focusDay);
+    }
+    if (calMode === "week") {
+      var week = weekCells(focusDay);
+      return calHeader(shortDay(week[0]) + " – " + shortDay(week[6])) + calLegend(week) + weekGrid(week) + photoTray() + agenda(focusDay);
+    }
+    return calHeader(longDay(focusDay)) + calLegend([focusDay]) + photoTray() + agenda(focusDay);
+  }
+  function placeEvent(trip, item) {
+    var multi = item.endDate && item.endDate > item.date;
+    var time = item.time ? item.time + (item.endTime && !multi ? "–" + item.endTime : "") : "All day";
+    var meta = itemMeta(item, "start");
+    var label = kindLabel(item.kind) + (multi ? " · until " + shortDay(item.endDate) + (item.endTime ? " " + item.endTime : "") : "");
+    return '<div class="pl-ev tl-' + esc(item.kind) + '" data-drop="item:' + esc(trip.id) + ":" + esc(item.id) + '"><span class="pl-dot" aria-hidden="true"></span><div class="pl-main">' +
+      '<button type="button" class="pl-row" data-action="edit-item" data-trip="' + esc(trip.id) + '" data-id="' + esc(item.id) + '"><span class="pl-time">' + esc(time) + '</span><span class="kind">' + esc(label) + "</span><strong>" + esc(item.title) + "</strong>" + (meta ? "<small>" + esc(meta) + "</small>" : "") + "</button>" +
+      photoStrip(photosForItem(trip.id, item.id), 8) + "</div></div>";
+  }
+  function nightsBetween(a, b) { return Math.max(0, Math.round((dateObj(b) - dateObj(a)) / 86400000)); }
+  function renderPlaces(trip) {
+    var groups = (trip.stops || []).map(function (stop) { return { stop: stop, items: [] }; });
+    var other = { stop: null, items: [] };
+    (trip.items || []).slice().sort(function (a, b) {
+      return String((a.date || "") + (a.time || "99:99")).localeCompare(String((b.date || "") + (b.time || "99:99")));
+    }).forEach(function (item) {
+      var stop = stopForItem(trip, item);
+      var group = stop ? groups.filter(function (entry) { return entry.stop === stop; })[0] : null;
+      (group || other).items.push(item);
+    });
+    if (other.items.length) groups.push(other);
+    if (!groups.length) return '<p class="empty">Add destinations to this trip to see each place event by event.</p>';
+    return '<div class="places">' + groups.map(function (group, index) {
+      var stop = group.stop;
+      var arrive = stop ? (stop.arrive || trip.start || "") : "";
+      var depart = stop ? (stop.depart || stop.arrive || trip.end || "") : "";
+      var nights = arrive && depart ? nightsBetween(arrive, depart) : 0;
+      var loose = stop ? photosForStop(trip.id, stop.id) : [];
+      var total = loose.length;
+      group.items.forEach(function (item) { total += photosForItem(trip.id, item.id).length; });
+      var byDay = {};
+      group.items.forEach(function (item) { var key = item.date || "Undated"; (byDay[key] = byDay[key] || []).push(item); });
+      var days = Object.keys(byDay).sort();
+      var flag = stop && stop.country && TravelGeo.flag(stop.country) ? TravelGeo.flag(stop.country) + " " : "";
+      return '<article class="place-card" ' + (stop ? 'data-drop="stop:' + esc(trip.id) + ":" + esc(stop.id) + '"' : "") + ' style="--c:' + tripColor(trip) + '">' +
+        '<header class="pc-head"><span class="pc-num">' + (stop ? index + 1 : "+") + "</span><div><h3>" + flag + esc(stop ? stop.city || "Stop" : "Travel days") + "</h3><small>" +
+          esc([arrive ? shortDay(arrive) + (depart && depart !== arrive ? " – " + shortDay(depart) : "") : "", nights ? nights + (nights === 1 ? " night" : " nights") : "", group.items.length + (group.items.length === 1 ? " event" : " events"), total ? total + (total === 1 ? " photo" : " photos") : ""].filter(Boolean).join(" · ")) +
+        "</small></div>" + (stop && stop.lat != null ? '<button type="button" class="tbtn" data-action="fly" data-lat="' + stop.lat + '" data-lon="' + stop.lon + '" data-zoom="11">Map</button>' : "") + "</header>" +
+        (loose.length ? '<div class="pl-photos"><small>Around ' + esc(stop.city || "here") + "</small>" + photoStrip(loose, 12) + "</div>" : "") +
+        (days.length ? '<ol class="pl-days">' + days.map(function (day) {
+          return '<li class="pl-day"><h4>' + esc(day === "Undated" ? day : shortDay(day)) + "</h4>" + byDay[day].map(function (item) { return placeEvent(trip, item); }).join("") + "</li>";
+        }).join("") + "</ol>" : '<p class="muted pl-empty">No events here yet. Photos taken in ' + esc(stop ? stop.city : "this place") + " land on this card.</p>") +
+      "</article>";
+    }).join("") + "</div>";
+  }
+  function icsText() {
+    function stamp(date, time) { return date.replace(/-/g, "") + (time ? "T" + time.replace(":", "") + "00" : ""); }
+    function clean(text) { return String(text || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1"); }
+    var lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//warrendaisey.com//Travel//EN", "CALSCALE:GREGORIAN"];
+    var now = new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+    state.trips.forEach(function (trip) {
+      (trip.items || []).forEach(function (item) {
+        if (!item.date) return;
+        lines.push("BEGIN:VEVENT", "UID:" + trip.id + "-" + item.id + "@warrendaisey.com", "DTSTAMP:" + now);
+        if (item.time) {
+          lines.push("DTSTART:" + stamp(item.date, item.time));
+          var endDate = item.endDate || item.date;
+          var endTime = item.endTime || "";
+          if (!endTime) {
+            var parts = item.time.split(":");
+            var mins = Number(parts[0]) * 60 + Number(parts[1]) + 60;
+            endTime = pad(Math.min(23, Math.floor(mins / 60))) + ":" + pad(mins >= 24 * 60 ? 59 : mins % 60);
+          }
+          lines.push("DTEND:" + stamp(endDate, endTime));
+        } else {
+          lines.push("DTSTART;VALUE=DATE:" + stamp(item.date, ""), "DTEND;VALUE=DATE:" + stamp(addIsoDays(item.endDate || item.date, 1), ""));
+        }
+        lines.push("SUMMARY:" + clean(kindLabel(item.kind) + ": " + item.title));
+        var where = item.address || [placeName(item, "from"), placeName(item, "to")].filter(Boolean).join(" → ");
+        if (where) lines.push("LOCATION:" + clean(where));
+        var note = itemMeta(item, "start");
+        if (note) lines.push("DESCRIPTION:" + clean((trip.title ? trip.title + " · " : "") + note));
+        lines.push("END:VEVENT");
+      });
+    });
+    lines.push("END:VCALENDAR");
+    return lines.join("\r\n") + "\r\n";
+  }
+  function exportIcs() {
+    var count = 0;
+    state.trips.forEach(function (trip) { count += (trip.items || []).filter(function (item) { return item.date; }).length; });
+    if (!count) { status("No dated events to export yet."); return; }
+    var url = URL.createObjectURL(new Blob([icsText()], { type: "text/calendar" }));
+    var link = document.createElement("a");
+    link.href = url;
+    link.download = "itinerary.ics";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+    status("Exported " + count + " events. Open the file to add them to Apple or Google Calendar.");
   }
   function viewToggle() {
-    return '<div class="seg" role="tablist" aria-label="Itinerary view">' + ["list", "map", "calendar"].map(function (name) {
-      return '<button type="button" data-action="itin-view" data-view="' + name + '" aria-pressed="' + (itinView === name ? "true" : "false") + '">' + name.charAt(0).toUpperCase() + name.slice(1) + "</button>";
+    var labels = { calendar: "Calendar", places: "Places", list: "Days", map: "Map" };
+    return '<div class="seg" role="tablist" aria-label="Itinerary view">' + ["calendar", "places", "list", "map"].map(function (name) {
+      return '<button type="button" data-action="itin-view" data-view="' + name + '" aria-pressed="' + (itinView === name ? "true" : "false") + '">' + labels[name] + "</button>";
     }).join("") + "</div>";
   }
   function renderItinerary() {
     var trip = chosenTrip();
     var chipsHtml = '<div class="chips">' + state.trips.slice().sort(function (a, b) { return String(b.start || "").localeCompare(String(a.start || "")); }).map(function (item) {
-      return '<button type="button" class="chip" data-action="select-trip" data-id="' + esc(item.id) + '" aria-pressed="' + (trip && trip.id === item.id ? "true" : "false") + '">' + esc(item.title || "Trip") + '</button>';
+      return '<button type="button" class="chip" data-action="select-trip" data-id="' + esc(item.id) + '" aria-pressed="' + (trip && trip.id === item.id ? "true" : "false") + '"><i class="chip-dot" style="--c:' + tripColor(item) + '"></i>' + esc(item.title || "Trip") + '</button>';
     }).join("") + '</div>';
     if (!trip) {
       return '<p class="empty">Plan a trip with dates and destinations. Places and the flight recap use that same trip.</p><button type="button" class="primary" data-action="edit-trip">Plan a trip</button>';
@@ -790,17 +1276,23 @@
     locateRoutes(trip);
     ensureLegs(trip);
     var route = (trip.stops || []).map(function (stop) { return stop.city; }).filter(Boolean).join(" → ");
-    var body = itinView === "calendar" ? renderCalendar(trip) : (itinView === "map"
+    var tripHead = '<div class="section-title"><h2>' + esc(trip.title || "Trip") + '</h2><button type="button" class="ghost" data-action="edit-trip" data-id="' + esc(trip.id) + '">Destinations</button></div>' +
+      '<p class="muted">' + esc(trip.start ? shortDay(trip.start) : "") + (trip.end ? " – " + esc(shortDay(trip.end)) : "") + (route ? " · " + esc(route) : "") + '</p>';
+    if (itinView === "calendar") return viewToggle() + photoBar(true) + renderCalendar(trip);
+    if (itinView === "places") {
+      return viewToggle() + chipsHtml + tripHead +
+        '<div class="actions"><button type="button" class="ghost" data-action="add-item" data-trip="' + esc(trip.id) + '">Add item</button></div>' +
+        photoBar() + renderPlaces(trip);
+    }
+    var body = itinView === "map"
       ? (focusDay ? dayBody(trip, focusDay) : '<p class="muted">The map shows this trip. Tap a day in Calendar, or stay here and follow the stops.</p>')
       : listDays(trip).map(function (day) {
         var city = dayCity(trip, day);
-        return '<section class="day"><h3>' + esc(day) + (city ? " · " + esc(city) : "") + '</h3>' + dayBody(trip, day) + "</section>";
-      }).join("") || '<p class="empty">Add a flight, stay, or plan for a day.</p>');
+        return '<section class="day"><h3>' + esc(shortDay(day)) + (city ? " · " + esc(city) : "") + '</h3>' + dayBody(trip, day) + "</section>";
+      }).join("") || '<p class="empty">Add a flight, stay, or plan for a day.</p>';
     var summary = itinView === "map" ? "" :
-      todayBlock(trip) +
-      '<div class="section-title"><h2>' + esc(trip.title || "Trip") + '</h2><button type="button" class="ghost" data-action="edit-trip" data-id="' + esc(trip.id) + '">Destinations</button></div>' +
-      '<p class="muted">' + esc(trip.start || "") + (trip.end ? " – " + esc(trip.end) : "") + (route ? " · " + esc(route) : "") + '</p>' +
-      '<button type="button" class="ghost" data-action="add-item" data-trip="' + esc(trip.id) + '">Add item</button>';
+      todayBlock(trip) + tripHead +
+      '<button type="button" class="ghost" data-action="add-item" data-trip="' + esc(trip.id) + '">Add item</button>' + photoBar();
     return viewToggle() + chipsHtml + summary + body;
   }
   function tripRows() {
@@ -994,14 +1486,51 @@
     if (action === "close-sheet") requestClose();
     else if (action === "open") applyOpen(btn.dataset.section, false);
     else if (action === "itin-view") {
-      itinView = btn.dataset.view || "list";
+      itinView = btn.dataset.view || "calendar";
+      try { localStorage.setItem("wd-travel-itin-view", itinView); } catch (err) {}
       renderPanel();
+      var panelTop = document.getElementById("panel");
+      if (panelTop) panelTop.scrollTop = 0;
       requestAnimationFrame(function () { if (map) { map.resize(); if (itinView !== "list") fitRoute(); } });
     }
-    else if (action === "cal-mode") { calMode = calMode === "month" ? "week" : "month"; renderPanel(); }
+    else if (action === "cal-mode") {
+      calMode = btn.dataset.mode || (calMode === "month" ? "week" : "month");
+      if (focusDay) calCursor = focusDay.slice(0, 7) + "-01";
+      renderPanel();
+    }
+    else if (action === "cal-today") {
+      focusDay = isoToday(new Date());
+      calCursor = focusDay.slice(0, 7) + "-01";
+      renderPanel();
+    }
+    else if (action === "cal-trip") {
+      var pickedTrip = findTrip(btn.dataset.id);
+      if (pickedTrip && pickedTrip.start) {
+        selectedTripId = pickedTrip.id;
+        focusDay = pickedTrip.start;
+        calCursor = focusDay.slice(0, 7) + "-01";
+        fitNext = true;
+        refresh();
+      }
+    }
+    else if (action === "cal-step") {
+      focusDay = addIsoDays(focusDay || isoToday(new Date()), Number(btn.dataset.dir) || 1);
+      calCursor = focusDay.slice(0, 7) + "-01";
+      var stepTrips = tripsFor(focusDay);
+      if (stepTrips.length && stepTrips.every(function (item) { return item.id !== selectedTripId; })) { selectedTripId = stepTrips[0].id; fitNext = true; }
+      refresh();
+    }
+    else if (action === "export-ics") exportIcs();
+    else if (action === "add-photos") { var photoInput = document.getElementById("photo-file"); if (photoInput && !photoBusy) photoInput.click(); }
+    else if (action === "rematch-photos") rematchPhotos();
+    else if (action === "photo") openPhoto(btn.dataset.pid);
+    else if (action === "delete-photo") deletePhoto(btn.dataset.pid);
     else if (action === "cal-shift") {
       var dir = Number(btn.dataset.dir) || 1;
-      if (calMode === "week") {
+      if (calMode === "day") {
+        focusDay = addIsoDays(focusDay || isoToday(new Date()), dir);
+        calCursor = focusDay.slice(0, 7) + "-01";
+      } else if (calMode === "week") {
         focusDay = addIsoDays(focusDay || calCursor || isoToday(new Date()), dir * 7);
         calCursor = focusDay.slice(0, 7) + "-01";
       } else {
@@ -1697,6 +2226,9 @@
   }
   function doErase() {
     state = blank();
+    Object.keys(thumbUrls).forEach(function (id) { URL.revokeObjectURL(thumbUrls[id]); });
+    thumbUrls = {};
+    previewBlobs = {};
     var done = function () { closeSheet(); refresh(); status("Erased the travel data on this phone."); };
     if (vault) vault.erase().then(done, done);
     else done();
@@ -2094,12 +2626,61 @@
     });
     document.addEventListener("change", function (event) {
       if (event.target.dataset && event.target.dataset.action === "leg-mode") { setLegMode(event.target); return; }
+      if (event.target.dataset && event.target.dataset.action === "assign-photo") {
+        var assignedPid = event.target.dataset.pid;
+        if (assignPhoto(assignedPid, event.target.value)) openPhoto(assignedPid);
+        return;
+      }
       if (event.target.name === "kind" && event.target.form && event.target.form.dataset.form === "item") applyItemForm(event.target.form);
       if (event.target.closest && event.target.closest("form")) sheetDirty = true;
       if (event.target.id !== "custom-start" && event.target.id !== "custom-end") return;
       state.custom.start = document.getElementById("custom-start").value;
       state.custom.end = document.getElementById("custom-end").value;
       refresh();
+    });
+    document.body.appendChild(document.getElementById("photo-file"));
+    document.getElementById("photo-file").addEventListener("change", function () {
+      var picked = Array.prototype.slice.call(this.files || []);
+      this.value = "";
+      addPhotos(picked);
+    });
+    var dropZone = null;
+    function markDrop(zone) {
+      if (dropZone === zone) return;
+      if (dropZone) dropZone.classList.remove("drop-on");
+      dropZone = zone;
+      if (dropZone) dropZone.classList.add("drop-on");
+    }
+    document.addEventListener("dragstart", function (event) {
+      var ph = event.target.closest && event.target.closest(".ph[data-pid]");
+      if (!ph) return;
+      dragPid = ph.dataset.pid;
+      try { event.dataTransfer.setData("text/plain", "photo:" + dragPid); event.dataTransfer.effectAllowed = "move"; } catch (err) {}
+      document.body.classList.add("dragging-photo");
+    });
+    document.addEventListener("dragend", function () {
+      dragPid = "";
+      markDrop(null);
+      document.body.classList.remove("dragging-photo");
+    });
+    document.addEventListener("dragover", function (event) {
+      if (!dragPid) return;
+      var zone = event.target.closest && event.target.closest("[data-drop]");
+      markDrop(zone);
+      if (!zone) return;
+      event.preventDefault();
+      try { event.dataTransfer.dropEffect = "move"; } catch (err) {}
+    });
+    document.addEventListener("drop", function (event) {
+      if (!dragPid) return;
+      var zone = event.target.closest && event.target.closest("[data-drop]");
+      var pid = dragPid;
+      dragPid = "";
+      markDrop(null);
+      document.body.classList.remove("dragging-photo");
+      if (!zone) return;
+      event.preventDefault();
+      assignPhoto(pid, zone.dataset.drop);
     });
     document.getElementById("file").addEventListener("change", function () {
       var input = this;
