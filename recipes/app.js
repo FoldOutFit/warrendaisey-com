@@ -25,6 +25,7 @@
   var asked = "";
   var aiOpen = false;
   var aiIndex = 0;
+  var addedIds = {};
   var added = {};
   var recipes = [];
   var updatedAt = 0;
@@ -244,10 +245,181 @@
   function emptyPlate() {
     return '<div class="photo-ph"><svg viewBox="0 0 80 48" aria-hidden="true"><ellipse cx="40" cy="28" rx="28" ry="12" fill="none" stroke="#c4a574" stroke-width="2"/><ellipse cx="40" cy="26" rx="16" ry="6" fill="none" stroke="#e7c98a" stroke-width="2"/></svg><span>Room for a photo</span></div>';
   }
+  /* ---------- Food-first photo framing ----------
+     The recipe worker's object detector finds where the food is in a photo.
+     The spot is stored on the image as focus {x, y, w, h} (fractions of the
+     photo), and the page shows the photo positioned on that spot. If the
+     detector finds nothing or can't be reached, the photo stays centered. */
+  var focusCache = {};
+  var focusPending = {};
+
+  function cleanFocusBox(f) {
+    if (!f || typeof f !== "object") return null;
+    var x = Number(f.x), y = Number(f.y), w = Number(f.w), h = Number(f.h);
+    if (![x, y, w, h].every(isFinite) || w <= 0 || h <= 0) return null;
+    x = Math.max(0, Math.min(1, x)); y = Math.max(0, Math.min(1, y));
+    w = Math.min(1 - x, w); h = Math.min(1 - y, h);
+    return w > 0.01 && h > 0.01 ? { x: x, y: y, w: w, h: h } : null;
+  }
+  function focusStyleFor(url, focus) {
+    var f = cleanFocusBox(focus) || (url && focusCache[url] && focusCache[url].focus) || null;
+    if (!f) return "";
+    var cx = Math.round((f.x + f.w / 2) * 1000) / 10;
+    var cy = Math.round((f.y + f.h / 2) * 1000) / 10;
+    return ' style="object-position:' + cx + "% " + cy + '%" data-food-focus="1"';
+  }
+  function focusAttr(image) {
+    if (!image) return "";
+    return focusStyleFor(image.url, image.focus);
+  }
+  function withFocus(image) {
+    if (image && !image.focus && focusCache[image.url] && focusCache[image.url].focus) image.focus = focusCache[image.url].focus;
+    return image;
+  }
+  function previewFocusMock() {
+    // Local preview only: pretend the detector found the food, so the framing can be checked.
+    var mock = new URLSearchParams(location.search).get("focusmock");
+    if (!mock) return null;
+    var parts = mock.split(",").map(Number);
+    if (parts.length !== 4 || !parts.every(isFinite)) return null;
+    return cleanFocusBox({ x: parts[0], y: parts[1], w: parts[2], h: parts[3] });
+  }
+  function smallCopy(url) {
+    return new Promise(function (resolve) {
+      if (url.indexOf("data:image/svg") === 0) { resolve(""); return; }
+      if (url.indexOf("data:") !== 0) { resolve(url); return; }
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var scale = Math.min(1, 800 / Math.max(img.width, img.height));
+          var c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(img.width * scale));
+          c.height = Math.max(1, Math.round(img.height * scale));
+          var ctx = c.getContext("2d");
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL("image/jpeg", 0.8));
+        } catch (e) { resolve(""); }
+      };
+      img.onerror = function () { resolve(""); };
+      img.src = url;
+    });
+  }
+  function detectFocus(url) {
+    if (!url || typeof url !== "string") return Promise.resolve(null);
+    if (focusCache[url]) return Promise.resolve({ focus: focusCache[url].focus, done: true });
+    if (focusPending[url]) return focusPending[url];
+    var run;
+    if (preview()) {
+      run = Promise.resolve({ focus: previewFocusMock(), done: true });
+    } else if (!window.WdApi || url.indexOf("data:image/svg") === 0) {
+      run = Promise.resolve({ focus: null, done: false });
+    } else {
+      run = smallCopy(url).then(function (small) {
+        if (!small) return { focus: null, done: false };
+        var body = small.indexOf("data:") === 0 ? { image: small } : (/^https:\/\//.test(small) ? { url: small } : null);
+        if (!body) return { focus: null, done: false };
+        return withTimeout(WdApi.request("recipes", "/api/food-focus", { method: "POST", body: body }), 30000).then(function (res) {
+          if (!res || !res.ok || !res.json) return { focus: null, done: false };
+          return { focus: cleanFocusBox(res.json.focus), done: true };
+        }, function () { return { focus: null, done: false }; });
+      });
+    }
+    focusPending[url] = run.then(function (result) {
+      delete focusPending[url];
+      if (result.done) focusCache[url] = { focus: result.focus };
+      return result;
+    }, function () {
+      delete focusPending[url];
+      return { focus: null, done: false };
+    });
+    return focusPending[url];
+  }
+  function applyFocusToShown(url, focus) {
+    if (!focus) return;
+    var m = /object-position:([^;"]+)/.exec(focusStyleFor(url, focus));
+    if (!m) return;
+    Array.prototype.forEach.call(document.querySelectorAll("#book img"), function (img) {
+      if (img.getAttribute("src") === url) { img.style.objectPosition = m[1]; img.setAttribute("data-food-focus", "1"); }
+    });
+  }
+  function focusDraftPhoto(url, known) {
+    if (!url) return;
+    var have = cleanFocusBox(known);
+    if (have) { draft.photoFocus = have; applyFocusToShown(url, have); return; }
+    detectFocus(url).then(function (result) {
+      var current = draft.photoData || draft.photoUrl;
+      if (current !== url) return;
+      if (result && result.focus) {
+        draft.photoFocus = result.focus;
+        applyFocusToShown(url, result.focus);
+      }
+    });
+  }
+  function focusEditPhoto(id, url) {
+    detectFocus(url).then(function (result) {
+      if (!edit || edit.id !== id || !edit.image || edit.image.url !== url) return;
+      if (result && result.focus) {
+        edit.image.focus = result.focus;
+        applyFocusToShown(url, result.focus);
+      }
+    });
+  }
+  // Checks a saved recipe's cover and step photos, and stores where the food is.
+  function focusSoon(recipe) {
+    if (!recipe) return Promise.resolve();
+    var jobs = [];
+    if (recipe.image && recipe.image.url && !recipe.image.focus && !recipe.image.focusTried) jobs.push(recipe.image);
+    (recipe.steps || []).forEach(function (step) {
+      if (step && typeof step === "object" && step.image && step.image.url && !step.image.focus && !step.image.focusTried) jobs.push(step.image);
+    });
+    if (!jobs.length) return Promise.resolve();
+    var chain = Promise.resolve();
+    var changed = false;
+    jobs.forEach(function (image) {
+      chain = chain.then(function () {
+        return detectFocus(image.url).then(function (result) {
+          if (!result || !result.done) return;
+          image.focusTried = true;
+          if (result.focus) image.focus = result.focus;
+          changed = true;
+          applyFocusToShown(image.url, result.focus);
+        });
+      });
+    });
+    return chain.then(function () {
+      if (!changed || preview()) return;
+      updatedAt = Date.now();
+      saveLocal();
+      pushBook();
+    });
+  }
+  function focusScanBook() {
+    if (preview()) return;
+    var list = recipes.filter(function (recipe) {
+      if (!recipe) return false;
+      if (recipe.image && recipe.image.url && !recipe.image.focus && !recipe.image.focusTried) return true;
+      return (recipe.steps || []).some(function (step) { return step && typeof step === "object" && step.image && step.image.url && !step.image.focus && !step.image.focusTried; });
+    }).slice(0, 12);
+    var chain = Promise.resolve();
+    list.forEach(function (recipe) { chain = chain.then(function () { return focusSoon(recipe); }); });
+  }
+  function revealAiResult() {
+    if (spreadMode()) return;
+    setTimeout(function () {
+      var target = document.querySelector(".ai-leaf .add-block");
+      var body = target && target.closest(".page-body");
+      if (!target || !body) return;
+      var top = target.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 12;
+      try { body.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? "auto" : "smooth" }); } catch (e) { body.scrollTop = Math.max(0, top); }
+    }, 80);
+  }
+
   function photoHtml(recipe) {
     var image = safeImage(recipe.image);
     if (!image) return emptyPlate();
-    return '<figure><img src="' + esc(image.url) + '" alt="' + esc(recipe.title || "Recipe") + '" width="800" height="450" decoding="async"></figure>';
+    return '<figure><img src="' + esc(image.url) + '" alt="' + esc(recipe.title || "Recipe") + '" width="800" height="450" decoding="async"' + focusAttr(image) + '></figure>';
   }
   function stepPlain(step) {
     return typeof step === "string" ? step : (step && step.text) || "";
@@ -347,7 +519,7 @@
     var steps = (recipe.steps || []).map(function (step) {
       var line = typeof step === "string" ? step : (step && step.text) || "";
       var frame = step && typeof step === "object" ? safeImage(step.image) : null;
-      return "<li>" + esc(line) + (frame ? '<img class="step-frame" src="' + esc(frame.url) + '" alt="">' : "") + "</li>";
+      return "<li>" + esc(line) + (frame ? '<img class="step-frame" src="' + esc(frame.url) + '" alt=""' + focusAttr(frame) + ">" : "") + "</li>";
     }).join("");
     if (!ingredients) ingredients = '<li class="section-gap">No ingredients yet.</li>';
     if (!steps) steps = '<li class="section-gap">No steps yet.</li>';
@@ -369,14 +541,23 @@
       : "";
     var add = isAi
       ? '<button type="button" class="text-btn add-page" data-ai="' + aiSlot + '"' + (added[aiSlot] ? " disabled" : "") + ">" +
-        (added[aiSlot] ? "Added" : "Add page") + "</button>"
+        (added[aiSlot] ? "Added ✓" : "Add to my cookbook") + "</button>"
+      : "";
+    var addBlock = isAi
+      ? '<div class="add-block">' +
+        (added[aiSlot]
+          ? '<p class="add-done" role="status">✓ Added to your cookbook' + (chapterName(recipe.chapter) ? ", in " + esc(chapterName(recipe.chapter)) : "") + "</p>" +
+            '<div class="row add-row"><button type="button" class="btn add-open" data-ai="' + aiSlot + '">See it in my cookbook</button></div>'
+          : '<div class="row add-row"><button type="button" class="btn add-cta" data-ai="' + aiSlot + '">＋ Add to my cookbook</button></div>' +
+            '<p class="add-hint">Saves this recipe as a page' + (chapterName(recipe.chapter) ? " in " + esc(chapterName(recipe.chapter)) : "") + ".</p>") +
+        "</div>"
       : "";
     var editLink = opts.saved
       ? '<button type="button" class="ink-link edit-page" data-id="' + esc(recipe.id) + '" aria-label="Edit ' + esc(recipe.title) + '">Edit</button>'
       : "";
     var metaLine = bits.length ? '<p class="meta">' + esc(bits.join(" · ")) + "</p>" : "";
     if (opts.saved) metaLine = '<div class="meta-row">' + metaLine + editLink + "</div>";
-    return add + '<p class="folio">' + esc(folio) + "</p>" +
+    return add + '<p class="folio">' + esc(folio) + "</p>" + addBlock +
       (place ? '<p class="heat-label">' + esc(place) + "</p>" : "") +
       "<h2>" + esc(recipe.title) + "</h2>" +
       metaLine +
@@ -424,7 +605,7 @@
     }).join("");
     var previewSrc = draft.photoData || (/^https:\/\//.test(draft.photoUrl) ? draft.photoUrl : "");
     var preview = previewSrc
-      ? '<figure><img id="photo-preview" src="' + esc(previewSrc) + '" alt="Recipe photo preview"></figure>'
+      ? '<figure><img id="photo-preview" src="' + esc(previewSrc) + '" alt="Recipe photo preview"' + focusStyleFor(previewSrc, draft.photoFocus) + "></figure>"
       : '<figure><img id="photo-preview" alt="" hidden></figure>';
     var chapterOptions = '<option value=""' + (draft.chapter ? "" : " selected") + ">Choose for me</option>" +
       CHAPTERS.map(function (chapter) {
@@ -433,9 +614,9 @@
     var banner = videoNote
       ? '<p class="guess-banner">' + esc(videoNote) + "</p>"
       : photoDraft === "guess"
-      ? '<p class="guess-banner">AI guess. Check it, then tap Add page. Nothing is saved yet.</p>'
+      ? '<p class="guess-banner">AI guess. Check it, then tap Add to my cookbook. Nothing is saved yet.</p>'
       : photoDraft === "card"
-        ? '<p class="guess-banner">Read from the photo. Fix anything off, then tap Add page. Nothing is saved yet.</p>'
+        ? '<p class="guess-banner">Read from the photo. Fix anything off, then tap Add to my cookbook. Nothing is saved yet.</p>'
         : "";
     return '<form id="compose">' +
       banner +
@@ -462,7 +643,7 @@
       '<label class="stack"><span>Steps</span>' + steps +
       '<button type="button" class="ink-link" id="add-step">Add a step</button></label>' +
       '<label class="stack"><span>Notes</span><textarea name="notes" maxlength="600" placeholder="Rest it. It tastes better tomorrow.">' + esc(draft.notes) + "</textarea></label>" +
-      '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit" id="save-page">' + (photoDraft ? "Add page" : "Save this page") + "</button></div>" +
+      '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit" id="save-page">' + ((photoDraft || videoNote) ? "＋ Add to my cookbook" : "Save this page") + "</button></div>" +
       '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
       '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
   }
@@ -804,11 +985,13 @@
         if (!picked) return;
         compressFile(picked).then(function (url) {
           draft.photoData = url;
+          draft.photoFocus = null;
           draft.photoUrl = "";
           var field = form.querySelector("[name=photoUrl]");
           if (field) field.value = "";
           var img = document.getElementById("photo-preview");
           if (img) { img.hidden = false; img.src = url; img.alt = "Recipe photo preview"; }
+          focusDraftPhoto(url);
         }, function () { toast("That photo didn’t load. Try a JPEG or PNG."); });
       });
       var retry = document.getElementById("photo-retry");
@@ -997,8 +1180,18 @@
         render();
       });
     });
-    book.querySelectorAll(".add-page").forEach(function (btn) {
+    book.querySelectorAll(".add-page, .add-cta").forEach(function (btn) {
       btn.addEventListener("click", function () { addAi(Number(btn.getAttribute("data-ai"))); });
+    });
+    book.querySelectorAll(".add-open").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var id = addedIds[Number(btn.getAttribute("data-ai"))];
+        aiOpen = false;
+        open = true;
+        page = id ? pageIndexOfId(id) : 0;
+        if (spreadMode() && page % 2) page -= 1;
+        render();
+      });
     });
     var back = document.getElementById("back-book");
     if (back) back.addEventListener("click", function () { rememberAsk(); aiOpen = false; render(); });
@@ -1379,7 +1572,7 @@
         kind: "dish",
         recipe: {
           title: title,
-          notes: lines.length ? lines.join("\n") : "No written recipe was readable. Type it in, then tap Add page.",
+          notes: lines.length ? lines.join("\n") : "No written recipe was readable. Type it in, then tap Add to my cookbook.",
           heat: heat,
           ingredients: [{ name: "", amount: "" }],
           steps: [""]
@@ -1632,7 +1825,7 @@
       if (mine !== photoRun) return;
       stopPhotoTimer();
       if (!texts.length) throw new Error("empty");
-      setPhoto("Read on this phone. Check every line, then tap Add page.", false, false);
+      setPhoto("Read on this phone. Check every line, then tap Add to my cookbook.", false, false);
       applyPhotoDraft(draftFromOcr(texts.join("\n\n")), shots[0].url);
     }).catch(function () {
       if (mine !== photoRun) return;
@@ -1641,7 +1834,7 @@
         kind: "dish",
         recipe: {
           title: "",
-          notes: "The photos are attached. Type the recipe, then tap Add page.",
+          notes: "The photos are attached. Type the recipe, then tap Add to my cookbook.",
           ingredients: [{ name: "", amount: "" }],
           steps: [""]
         }
@@ -1801,6 +1994,8 @@
     draft.steps = (recipe.steps || []).map(stepPlain);
     if (!draft.steps.length) draft.steps = [""];
     draft.photoData = url || "";
+    draft.photoFocus = null;
+    if (url) focusDraftPhoto(url);
     photoDraft = payload.kind === "card" ? "card" : "guess";
     photoBusy = false;
     message = recipe.partsError || recipe.partsNote || "";
@@ -2298,12 +2493,14 @@
       return image ? image.url : null;
     });
     var cover = safeImage(recipe.image);
+    draft.photoFocus = null;
     if (cover && cover.url.indexOf("data:") === 0) draft.photoData = cover.url;
     else if (cover) draft.photoUrl = cover.url;
+    if (cover) focusDraftPhoto(cover.url, cover.focus || null);
     videoBusy = false;
     videoBad = !!recipe.partsError;
     videoMsg = (payload.limits || []).join(" ");
-    videoNote = "From the video. Check it, then tap Add page. Nothing is saved yet." + (videoMsg ? " " + videoMsg : "") + (recipe.partsNote ? " " + recipe.partsNote : "") + (recipe.partsError ? " " + recipe.partsError : "");
+    videoNote = "From the video. Check it, then tap Add to my cookbook. Nothing is saved yet." + (videoMsg ? " " + videoMsg : "") + (recipe.partsNote ? " " + recipe.partsNote : "") + (recipe.partsError ? " " + recipe.partsError : "");
     photoDraft = "";
     message = recipe.partsError || "";
     bad = !!recipe.partsError;
@@ -2524,7 +2721,7 @@
       var text = line.trim();
       if (!text) return;
       var frame = draft.stepImages && draft.stepImages[i];
-      steps.push(frame ? { text: text, image: { source: "video", url: frame, credit: "", license: "", page: "" } } : text);
+      steps.push(frame ? { text: text, image: withFocus({ source: "video", url: frame, credit: "", license: "", page: "" }) } : text);
     });
     var gaps = sectionGaps({ ingredients: ingredients, steps: steps });
     if (draft.fillReady && draft.partsFilled) {
@@ -2546,8 +2743,10 @@
     var image = null;
     if (draft.photoData && draft.photoData.indexOf("data:image/") === 0) {
       image = { source: "upload", url: draft.photoData, credit: "", license: "", page: "" };
+      if (draft.photoFocus) image.focus = draft.photoFocus;
     } else if (/^https:\/\//.test(draft.photoUrl.trim())) {
       image = { source: "url", url: draft.photoUrl.trim(), credit: "", license: "", page: "" };
+      if (draft.photoFocus) image.focus = draft.photoFocus;
     }
     var made = {
       id: uid(),
@@ -2585,6 +2784,7 @@
     }
     made.chapter = draft.chapter || assignChapter(made);
     recipes.push(made);
+    focusSoon(made);
     queueSummary([made.id]);
     draft = emptyDraft();
     clearPhotoRead();
@@ -2624,8 +2824,8 @@
       if (!draft.ingredients.length) draft.ingredients = [{ amount: "", name: "" }];
       if (!draft.steps.length) draft.steps = [""];
       message = failed
-        ? failed + " Check it, then tap Add page."
-        : ((filled.partsNote || "The missing section is filled in.") + " Check it, then tap Add page.");
+        ? failed + " Check it, then tap Add to my cookbook."
+        : ((filled.partsNote || "The missing section is filled in.") + " Check it, then tap Add to my cookbook.");
       bad = !!failed;
       draftTouched = false;
       render();
@@ -2757,7 +2957,7 @@
   function editPhotoHtml() {
     var image = safeImage(edit.image);
     var preview = image
-      ? '<figure class="edit-photo"><img id="e-photo-preview" src="' + esc(image.url) + '" alt="Photo for this recipe"></figure>'
+      ? '<figure class="edit-photo"><img id="e-photo-preview" src="' + esc(image.url) + '" alt="Photo for this recipe"' + focusAttr(image) + "></figure>"
       : '<figure class="edit-photo"><div class="photo-ph"><span>No photo</span></div></figure>';
     return '<div class="stack"><span>Photograph</span>' + preview +
       '<div class="photo-row">' +
@@ -2783,6 +2983,7 @@
       edit.image = { source: "upload", url: url, credit: "", license: "", page: "" };
       edit.imageChanged = true;
       edit.photoBusy = false;
+      focusEditPhoto(id, url);
       editPhotoNote("New photo ready. Tap Save changes to keep it.", false);
       readEdit();
       render();
@@ -2823,6 +3024,7 @@
         edit.image = { source: image.source || "workers-ai", url: url, credit: image.credit || "", license: image.license || "", page: image.page || "" };
         edit.imageChanged = true;
         done("New photo ready. Tap Save changes to keep it.", false);
+        focusEditPhoto(id, url);
       });
     }, function () { done("Couldn’t reach the photo maker. Check your connection.", true); });
   }
@@ -2915,10 +3117,13 @@
       recipes.push(made);
       queueSummary([made.id]);
       added[index] = true;
+      addedIds[index] = made.id;
       updatedAt = Date.now();
       saveLocal();
       pushBook();
-      toast("Added a page to the cookbook.");
+      var where = chapterName(made.chapter);
+      toast("Added “" + made.title + "” to your cookbook" + (where ? ", in " + where : "") + ".");
+      focusSoon(made);
       render();
     };
     if (image && image.url && image.url.indexOf("data:") === 0) shrinkDataUrl(image.url).then(finish);
@@ -2963,6 +3168,7 @@
       results = stampAi(sampleAi());
       aiIndex = 0;
       render();
+      revealAiResult();
       return;
     }
     busy = true; bad = false; message = "The book is being written…"; render();
@@ -2975,6 +3181,7 @@
       message = results.length ? "" : "Nothing usable came back.";
       bad = !results.length;
       render();
+      if (results.length) revealAiResult();
     }, function () {
       busy = false;
       message = "The recipe worker isn’t reachable yet.";
@@ -3399,6 +3606,7 @@
         WdApi.setSecret(ctx.secret);
         render();
         syncBook();
+        setTimeout(focusScanBook, 2500);
       }
     });
   }

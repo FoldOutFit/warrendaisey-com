@@ -650,6 +650,107 @@ async function matchTaste(env, query, catalog) {
   throw new Error(last);
 }
 
+const focusHits = [];
+const DETECT_MODEL = "@cf/facebook/detr-resnet-50";
+/* DETR answers in the pixels of its own 1333 x 800 input, stretched from the
+   photo, so boxes are turned into fractions of the width and height. */
+const DETR_W = 1333;
+const DETR_H = 800;
+const FOOD_LABELS = new Set(["pizza", "sandwich", "hot dog", "cake", "donut", "banana", "apple", "orange", "broccoli", "carrot"]);
+const DISH_LABELS = new Set(["bowl"]);
+const TABLE_LABELS = new Set(["dining table"]);
+
+function dataUrlBytes(dataUrl) {
+  const bare = dataUrl.replace(/^data:image\/\w+;base64,/, "").replace(/\s+/g, "");
+  const binary = atob(bare);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function privateHost(host) {
+  const h = host.toLowerCase();
+  return h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal") ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.startsWith("[") || !h.includes(".");
+}
+
+async function fetchImageBytes(link) {
+  let url;
+  try { url = new URL(link); } catch { return null; }
+  if (url.protocol !== "https:" || privateHost(url.hostname)) return null;
+  const res = await fetch(url.toString(), { headers: { Accept: "image/*", "User-Agent": "wd-recipes/1.0" }, redirect: "follow" });
+  if (!res.ok) return null;
+  const type = res.headers.get("content-type") || "";
+  if (type && !/^image\//i.test(type)) return null;
+  const buf = await res.arrayBuffer();
+  if (!buf.byteLength || buf.byteLength > 6000000) return null;
+  return new Uint8Array(buf);
+}
+
+function normBox(det) {
+  const b = det && det.box;
+  if (!b) return null;
+  const x0 = Math.max(0, Math.min(1, Number(b.xmin) / DETR_W));
+  const y0 = Math.max(0, Math.min(1, Number(b.ymin) / DETR_H));
+  const x1 = Math.max(0, Math.min(1, Number(b.xmax) / DETR_W));
+  const y1 = Math.max(0, Math.min(1, Number(b.ymax) / DETR_H));
+  if (![x0, y0, x1, y1].every(Number.isFinite) || x1 - x0 < 0.02 || y1 - y0 < 0.02) return null;
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0, score: Number(det.score) || 0, label: String(det.label || "") };
+}
+
+function unionBox(list) {
+  const x0 = Math.min(...list.map((b) => b.x));
+  const y0 = Math.min(...list.map((b) => b.y));
+  const x1 = Math.max(...list.map((b) => b.x + b.w));
+  const y1 = Math.max(...list.map((b) => b.y + b.h));
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function overlap(a, b) {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0 && h > 0 ? w * h : 0;
+}
+
+/* Picks the part of the photo that shows the food: detected food first, then a
+   bowl, then the table setting when it does not fill the whole picture. */
+export function pickFoodBox(detections) {
+  const all = (Array.isArray(detections) ? detections : []).map(normBox).filter(Boolean);
+  const food = all.filter((b) => FOOD_LABELS.has(b.label) && b.score >= 0.5);
+  if (food.length) {
+    const best = food.reduce((a, b) => (b.score > a.score ? b : a));
+    const group = food.filter((b) => b === best || overlap(b, best) > 0 || (b.score >= 0.7 && Math.hypot(b.x + b.w / 2 - best.x - best.w / 2, b.y + b.h / 2 - best.y - best.h / 2) < 0.45));
+    return { ...unionBox(group), label: best.label, how: "food" };
+  }
+  const bowls = all.filter((b) => DISH_LABELS.has(b.label) && b.score >= 0.45);
+  if (bowls.length) {
+    const best = bowls.reduce((a, b) => (b.score > a.score ? b : a));
+    return { ...best, how: "dish" };
+  }
+  const tables = all.filter((b) => TABLE_LABELS.has(b.label) && b.score >= 0.5 && b.w * b.h < 0.8);
+  if (tables.length) {
+    const best = tables.reduce((a, b) => (b.score > a.score ? b : a));
+    return { ...best, how: "table" };
+  }
+  return null;
+}
+
+async function foodFocus(env, input) {
+  const source = input && typeof input === "object" ? input : {};
+  let bytes = null;
+  if (typeof source.image === "string" && PHOTO_RE.test(source.image.trim()) && source.image.length <= 1400000) {
+    bytes = dataUrlBytes(source.image.trim());
+  } else if (typeof source.url === "string" && /^https:\/\//.test(source.url.trim()) && source.url.length <= 2000) {
+    bytes = await fetchImageBytes(source.url.trim());
+  }
+  if (!bytes) return { focus: null };
+  const result = await env.AI.run(DETECT_MODEL, { image: Array.from(bytes) });
+  const found = pickFoodBox(Array.isArray(result) ? result : (result && result.detections) || []);
+  if (!found) return { focus: null };
+  const round = (n) => Math.round(n * 1000) / 1000;
+  return { focus: { x: round(found.x), y: round(found.y), w: round(found.w), h: round(found.h) }, label: found.label, how: found.how };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -903,6 +1004,18 @@ export default {
         return json({ image: found }, 200, origin);
       } catch (err) {
         return json({ error: err.message || "Couldn’t make a photo." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/food-focus" && request.method === "POST") {
+      if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 1500000) return json({ error: "That photo is too large." }, 413, origin);
+      const input = await request.json().catch(() => null);
+      if (limited(focusHits, 150)) return json({ error: "Photo limit for this hour. Try again later." }, 429, origin);
+      try {
+        return json(await foodFocus(env, input), 200, origin);
+      } catch (err) {
+        return json({ focus: null, error: "Couldn't look at that photo." }, 200, origin);
       }
     }
     if (url.pathname !== "/api/recipes" || request.method !== "POST") {

@@ -107,13 +107,33 @@ export function sanitizeImage(image) {
   const httpsOk = /^https:\/\/\S+$/.test(url) && url.length <= 2000 && !/^https:\/\/\S+\s/.test(url);
   if (!dataOk && !httpsOk) return null;
   const page = typeof image.page === "string" && /^https:\/\/\S+$/.test(image.page.trim()) ? clip(image.page, 400) : "";
-  return {
+  const out = {
     source: clip(image.source, 40) || (dataOk ? "upload" : "url"),
     url,
     credit: clip(image.credit, 120),
     license: clip(image.license, 80),
     page
   };
+  const focus = cleanFocus(image.focus);
+  if (focus) out.focus = focus;
+  if (image.focusTried === true) out.focusTried = true;
+  return out;
+}
+
+/* Where the food sits in the photo, as fractions of its width and height. */
+export function cleanFocus(focus) {
+  if (!focus || typeof focus !== "object") return null;
+  const nums = [focus.x, focus.y, focus.w, focus.h].map(Number);
+  if (!nums.every(Number.isFinite)) return null;
+  let [x, y, w, h] = nums;
+  if (w <= 0 || h <= 0) return null;
+  x = Math.max(0, Math.min(1, x));
+  y = Math.max(0, Math.min(1, y));
+  w = Math.max(0, Math.min(1 - x, w));
+  h = Math.max(0, Math.min(1 - y, h));
+  if (w < 0.01 || h < 0.01) return null;
+  const r = (n) => Math.round(n * 1000) / 1000;
+  return { x: r(x), y: r(y), w: r(w), h: r(h) };
 }
 
 export function sanitizeRecipe(item, index) {

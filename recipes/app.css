@@ -655,3 +655,30 @@ mark { background: rgba(231, 201, 138, 0.85); color: inherit; padding: 0 0.08em;
 /* A photo or link must never start the browser's own drag in the middle of a page turn. */
 .book img, .book a { -webkit-user-drag: none; user-drag: none; }
 html, body { overscroll-behavior-x: none; }
+
+/* Add to my cookbook: a clear button on each AI-written recipe */
+.add-block { margin: 0.55rem 0 0.75rem; }
+.add-row { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.page .btn.add-cta {
+  background: #1f4d3a;
+  color: #fbf6ec;
+  border: 1px solid #1f4d3a;
+  font-weight: 700;
+  font-size: 1rem;
+  min-height: 2.9rem;
+  padding: 0.55rem 1.15rem;
+  border-radius: 999px;
+  box-shadow: 0 6px 16px rgba(20, 50, 36, 0.22);
+}
+.page .btn.add-open {
+  background: #fffaf2;
+  color: #1f4d3a;
+  border: 1px solid #1f4d3a;
+  font-weight: 700;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+}
+.add-hint { margin: 0.35rem 0 0; font-size: 0.82rem; color: #7a6248; }
+.add-done { margin: 0 0 0.45rem; font-weight: 700; color: #1f4d3a; }
+.add-page { white-space: nowrap; }
