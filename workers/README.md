@@ -161,3 +161,14 @@ Also serve `workers/wd-mail-push/mail-push-sw.js` at `/mail-push-sw.js` on the i
 ### iOS push
 
 Notifications work from an installed Home Screen web app, not from a Safari tab. The manifests are already `display: standalone`. Turning a switch on calls `Notification.requestPermission()` inside the click. If the VAPID keys change later, every device has to turn notifications on again.
+
+## wd-watch
+
+Backs [/watch/](https://warrendaisey.com/watch/), the watchlist for shows, movies, studios and franchises, and YouTube. Everything it uses is free and keyless: TVmaze for shows and episodes, English Wikipedia and Wikidata for movies, studios and franchises (release dates prefer the US date), YouTube oEmbed plus the public results page for videos, and Workers AI `@cf/meta/llama-3.2-11b-vision-instruct` to read photos.
+
+State lives in one Durable Object (`WatchStore`, binding `WATCH`). Its alarm runs every 2 hours, checks for new episodes and releases, and sends Web Push. There's no cron trigger because the free plan's crons are used up. `VAPID_PUBLIC_KEY` is in `wrangler.jsonc`. Secrets: `ASSISTANT_KEY_SHA256` (same unlock as the other apps) and `VAPID_PRIVATE_KEY`. Never commit either.
+
+```bash
+cd workers/wd-watch
+npx wrangler deploy
+```

@@ -1,0 +1,871 @@
+/* Watchlist — Warren's private TV / movie / franchise / YouTube tracker.
+   Unlocks with the same key file as the other private apps (/private/gate.js) and talks to the wd-watch worker. */
+(function () {
+  "use strict";
+  var ENDPOINT = "https://wd-watch.wtdaisey.workers.dev";
+  var CACHE_KEY = "wd-watch-cache-v1";
+  var PUSH_KEY = "wd-watch-push";
+  var S = { items: {}, folders: [], prefs: { notify: true, episodes: true, releases: true }, alerts: [], upcoming: [], devices: 0, lastCheck: 0,
+    tab: "home", lib: { kind: "all", folder: "", state: "all" }, shows: {}, add: { q: "", kind: "all", results: null, busy: false, photos: [] }, loaded: false };
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+
+  /* ---------- tiny DOM helper ---------- */
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      var v = attrs[k];
+      if (v == null || v === false) continue;
+      if (k === "text") el.textContent = v;
+      else if (k === "cls") el.className = v;
+      else if (k === "on") for (var e in v) el.addEventListener(e, v[e]);
+      else if (k === "style") el.style.cssText = v;
+      else if (k === "html") el.innerHTML = v;
+      else el.setAttribute(k, v === true ? "" : v);
+    }
+    for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+    return el;
+  }
+  function add(el) {
+    for (var i = 1; i < arguments.length; i++) {
+      var c = arguments[i];
+      if (c == null || c === false) continue;
+      if (Array.isArray(c)) c.forEach(function (x) { add(el, x); });
+      else el.appendChild(typeof c === "string" || typeof c === "number" ? document.createTextNode(String(c)) : c);
+    }
+    return el;
+  }
+  function clear(el) { while (el && el.firstChild) el.removeChild(el.firstChild); return el; }
+
+  /* ---------- api ---------- */
+  function api(path, opts) {
+    if (window.WdApi && WdApi.ENDPOINTS) WdApi.ENDPOINTS.watch = ENDPOINT;
+    return WdApi.request("watch", path, opts || {}).then(function (res) {
+      if (!res.ok) { var e = new Error((res.json && res.json.error) || ("Request failed (" + res.status + ")")); e.status = res.status; throw e; }
+      return res.json;
+    });
+  }
+
+  /* ---------- dates ---------- */
+  function today(off) { var d = new Date(Date.now() + (off || 0) * 864e5); return d.toLocaleDateString("en-CA"); }
+  function fmtDate(iso, long) {
+    if (!iso) return "";
+    if (iso.length === 4) return iso;
+    if (iso.length === 7) return new Date(iso + "-15T12:00").toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    var t = today(), d = new Date(iso.slice(0, 10) + "T12:00");
+    if (iso.slice(0, 10) === t) return "Today";
+    if (iso.slice(0, 10) === today(1)) return "Tomorrow";
+    if (iso.slice(0, 10) === today(-1)) return "Yesterday";
+    var diff = (d - new Date(t + "T12:00")) / 864e5;
+    if (diff > 0 && diff < 7 && !long) return d.toLocaleDateString("en-US", { weekday: "long" });
+    var o = { month: "short", day: "numeric" };
+    if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+    if (long) o.weekday = "short";
+    return d.toLocaleDateString("en-US", o);
+  }
+  function fmtTime(at) { return at ? new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : ""; }
+  function ago(ms) {
+    if (!ms) return "never";
+    var m = Math.round((Date.now() - ms) / 60000);
+    if (m < 1) return "just now"; if (m < 60) return m + " min ago";
+    var hh = Math.round(m / 60); if (hh < 24) return hh + " hr ago";
+    return Math.round(hh / 24) + " days ago";
+  }
+  function epCode(e) { return "S" + e.s + " E" + e.n; }
+  function aired(e) { if (e.at) return Date.parse(e.at) <= Date.now(); return !!e.date && e.date <= today(); }
+
+  /* ---------- toast ---------- */
+  var toastTimer = 0;
+  function toast(text, action, fn) {
+    var t = $("#w-toast");
+    clear(t); t.hidden = false;
+    add(t, h("span", { text: text }), action ? h("button", { text: action, on: { click: function () { t.hidden = true; fn(); } } }) : null);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.hidden = true; }, action ? 7000 : 3800);
+  }
+
+  /* ---------- state + saving ---------- */
+  function persist() {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ items: S.items, folders: S.folders, prefs: S.prefs, alerts: S.alerts, upcoming: S.upcoming, devices: S.devices, lastCheck: S.lastCheck })); } catch (e) {}
+  }
+  function loadCache() {
+    try {
+      var c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
+      if (c) { S.items = c.items || {}; S.folders = c.folders || []; S.prefs = c.prefs || S.prefs; S.alerts = c.alerts || []; S.upcoming = c.upcoming || []; S.devices = c.devices || 0; S.lastCheck = c.lastCheck || 0; }
+    } catch (e) {}
+  }
+  function applyState(st) {
+    var map = {};
+    (st.items || []).forEach(function (it) {
+      var local = S.items[it.id];
+      if (local && pending[it.id]) map[it.id] = local; else map[it.id] = it;
+    });
+    Object.keys(pending).forEach(function (id) { if (S.items[id] && !map[id]) map[id] = S.items[id]; });
+    S.items = map; S.folders = st.folders || []; S.prefs = st.prefs || S.prefs; S.alerts = st.alerts || []; S.upcoming = st.upcoming || [];
+    S.devices = st.devices || 0; S.lastCheck = st.lastCheck || 0; S.loaded = true;
+    persist();
+  }
+  function refresh() {
+    return api("/api/state").then(function (st) { applyState(st); render(); }).catch(function (e) { if (!S.loaded) toast(e.message); });
+  }
+  var pending = {}, saveTimer = 0;
+  function save(it, quiet) {
+    S.items[it.id] = it; pending[it.id] = true; persist();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, quiet ? 900 : 250);
+  }
+  function flush() {
+    var ids = Object.keys(pending); if (!ids.length) return;
+    var items = ids.map(function (id) { return S.items[id]; }).filter(Boolean);
+    pending = {};
+    api("/api/item", { method: "PUT", body: { items: items } }).catch(function (e) {
+      items.forEach(function (it) { pending[it.id] = true; });
+      toast("Couldn’t save: " + e.message, "Retry", flush);
+    });
+  }
+  var checkTimer = 0;
+  function checkSoon() {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(function () { api("/api/check", { method: "POST" }).then(refresh).catch(function () {}); }, 2500);
+  }
+  function list(kind) { return Object.keys(S.items).map(function (k) { return S.items[k]; }).filter(function (i) { return !kind || i.kind === kind; }).sort(function (a, b) { return (b.added || 0) - (a.added || 0); }); }
+  function has(id) { return !!S.items[id]; }
+
+  function addItem(card, source, opts) {
+    opts = opts || {};
+    if (S.items[card.id]) { if (!opts.silent) toast(card.title + " is already on your list."); return S.items[card.id]; }
+    var it = {};
+    ["id", "kind", "title", "year", "image", "wiki", "url", "desc", "tagline", "network", "status", "channel", "channelUrl", "length", "tvmazeId", "qid", "ytId", "release"].forEach(function (k) { if (card[k] != null && card[k] !== "") it[k] = card[k]; });
+    it.added = Date.now(); it.source = source || "search"; it.folders = opts.folders || (S.lib.folder ? [S.lib.folder] : []); it.notify = true;
+    if (it.kind === "show") it.watchedEps = [];
+    save(it);
+    if (it.kind !== "youtube") checkSoon();
+    if (!opts.silent) toast("Added " + it.title, "Undo", function () { removeItem(it.id, true); });
+    render();
+    return it;
+  }
+  function removeItem(id, quiet) {
+    var it = S.items[id]; if (!it) return;
+    delete S.items[id]; delete pending[id]; persist();
+    api("/api/item?id=" + encodeURIComponent(id), { method: "DELETE" }).catch(function (e) { toast(e.message); });
+    if (!quiet) toast("Removed " + it.title, "Undo", function () { save(it); render(); });
+    render();
+  }
+
+  /* ---------- shows (episodes) ---------- */
+  function getShow(it) {
+    var c = S.shows[it.tvmazeId];
+    if (c && Date.now() - c.at < 6 * 3600e3) return Promise.resolve(c.data);
+    if (c && c.p) return c.p;
+    var p = api("/api/show?id=" + it.tvmazeId).then(function (r) { S.shows[it.tvmazeId] = { at: Date.now(), data: r.show }; return r.show; });
+    S.shows[it.tvmazeId] = { at: 0, p: p, data: c && c.data };
+    p.catch(function () { delete S.shows[it.tvmazeId]; });
+    return p;
+  }
+  function showStats(it, show) {
+    var eps = (show && show.episodes) || [];
+    var w = {}; (it.watchedEps || []).forEach(function (id) { w[id] = 1; });
+    var airedEps = eps.filter(aired);
+    var done = airedEps.filter(function (e) { return w[e.id]; }).length;
+    var next = null;
+    for (var i = 0; i < airedEps.length; i++) if (!w[airedEps[i].id]) { next = airedEps[i]; break; }
+    return { total: airedEps.length, done: done, next: next, all: eps.length, watched: w };
+  }
+  function syncShowMeta(it, show) {
+    var st = showStats(it, show);
+    var nu = st.next ? { id: st.next.id, s: st.next.s, n: st.next.n, name: st.next.name, date: st.next.date } : null;
+    var changed = it.aired !== st.total || JSON.stringify(it.nextUp || null) !== JSON.stringify(nu) || (show.next && JSON.stringify(it.next || null) !== JSON.stringify(show.next));
+    it.aired = st.total; it.nextUp = nu; it.doneCount = st.done;
+    if (show.next) it.next = show.next;
+    if (show.prev) it.prev = show.prev;
+    if (!it.image && show.image) it.image = show.image;
+    if (changed) save(it, true);
+    return st;
+  }
+  function setEpisodes(it, show, ids, on) {
+    var set = {}; (it.watchedEps || []).forEach(function (id) { set[id] = 1; });
+    ids.forEach(function (id) { if (on) set[id] = 1; else delete set[id]; });
+    it.watchedEps = Object.keys(set).map(Number);
+    syncShowMeta(it, show);
+    save(it);
+  }
+  function epOrder(a, b) { return a.s - b.s || a.n - b.n; }
+  function markUpTo(it, show, ep) {
+    var before = (it.watchedEps || []).slice();
+    var ids = show.episodes.filter(function (e) { return aired(e) && epOrder(e, ep) <= 0; }).map(function (e) { return e.id; });
+    setEpisodes(it, show, ids, true);
+    toast("Marked everything up to " + epCode(ep) + " watched", "Undo", function () { it.watchedEps = before; syncShowMeta(it, show); save(it); rerenderSheet(); render(); });
+  }
+  function quickCheck(it) {
+    if (it.kind === "show") {
+      return getShow(it).then(function (show) {
+        var st = showStats(it, show);
+        if (!st.next) { toast("You’re all caught up on " + it.title + "."); return; }
+        var ep = st.next;
+        setEpisodes(it, show, [ep.id], true);
+        toast("Watched " + it.title + " " + epCode(ep), "Undo", function () { setEpisodes(it, show, [ep.id], false); render(); });
+        render();
+      }).catch(function (e) { toast(e.message); });
+    }
+    it.watched = !it.watched; it.watchedAt = it.watched ? Date.now() : undefined;
+    save(it); render();
+    if (it.watched) toast("Marked " + it.title + " watched", "Undo", function () { it.watched = false; save(it); render(); });
+    return Promise.resolve();
+  }
+
+  /* ---------- visuals ---------- */
+  function hue(s) { var x = 0; for (var i = 0; i < (s || "").length; i++) x = (x * 31 + s.charCodeAt(i)) % 360; return x; }
+  function ph(title, cls) {
+    var hh = hue(title);
+    return h("div", { cls: cls || "ph", style: "--h1:hsl(" + hh + " 55% 32%);--h2:hsl(" + ((hh + 50) % 360) + " 70% 45%)", text: title || "?" });
+  }
+  function art(it, cls) {
+    if (it.image) {
+      var img = h("img", { src: it.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer", cls: cls || "" });
+      img.addEventListener("error", function () { var p = ph(it.title); if (img.parentNode) img.parentNode.replaceChild(p, img); });
+      return img;
+    }
+    return ph(it.title);
+  }
+  function kindLabel(k) { return { show: "Show", movie: "Movie", company: "Following", youtube: "YouTube" }[k] || k; }
+  function subLine(it) {
+    if (it.kind === "show") {
+      if (it.nextUp) return "Next: " + epCode(it.nextUp);
+      if (it.aired && it.doneCount >= it.aired) return it.next ? "Caught up · new " + fmtDate(it.next.date) : "Caught up";
+      return [it.year, it.network].filter(Boolean).join(" · ");
+    }
+    if (it.kind === "movie") return it.watched ? "Watched" : it.release && it.release > today() ? "Out " + fmtDate(it.release) : (it.year || "Movie");
+    if (it.kind === "youtube") return it.channel || "YouTube";
+    if (it.kind === "company") { var n = (it.works || []).filter(function (w) { return w.date && w.date >= today(); }).length; return n ? n + " coming up" : (it.desc || "Following"); }
+    return "";
+  }
+  function isNew(it) { return it.kind === "show" && it.prev && it.prev.date >= today(-7) && (it.watchedEps || []).indexOf(it.prev.id) < 0 && (it.watchedEps || []).length > 0; }
+  function card(it) {
+    var done = it.kind === "show" ? (it.aired && it.doneCount >= it.aired) : !!it.watched;
+    var c = h("div", { cls: "pc" + (it.kind === "youtube" ? " yt" : "") + (done && it.kind !== "show" ? " done" : "") });
+    var a = h("div", { cls: "art" + (it.kind === "company" && it.image ? " logo" : "") }, h("button", { cls: "hit", "aria-label": it.title, on: { click: function () { openItem(it.id); } } }, art(it)));
+    if (it.kind === "company") add(a, h("span", { cls: "badge", text: "FOLLOWING" }));
+    else if (isNew(it)) add(a, h("span", { cls: "badge new", text: "NEW EPISODE" }));
+    else if (it.kind === "movie" && it.release && it.release > today()) add(a, h("span", { cls: "badge", text: fmtDate(it.release).toUpperCase() }));
+    if (it.kind === "show" && it.aired) add(a, h("div", { cls: "bar" }, h("i", { style: "width:" + Math.round(100 * (it.doneCount || 0) / it.aired) + "%" })));
+    if (it.kind !== "company") add(a, h("button", { cls: "check" + (done ? " on" : ""), "aria-label": it.kind === "show" ? "Mark next episode of " + it.title + " watched" : (done ? "Mark unwatched" : "Mark watched"), text: "✓",
+      on: { click: function (ev) { ev.stopPropagation(); quickCheck(it); } } }));
+    add(c, a);
+    add(c, h("div", { cls: "t", text: it.title }), h("div", { cls: "s", text: subLine(it) }));
+    return c;
+  }
+
+  /* ---------- shell ---------- */
+  var TABS = [["home", "🏠", "Home"], ["upcoming", "🗓️", "Upcoming"], ["library", "🎬", "My list"], ["add", "➕", "Add"], ["alerts", "🔔", "Alerts"]];
+  function shell() {
+    var root = $("#watch");
+    clear(root); root.hidden = false;
+    var nav = h("nav", { cls: "w-tabs", "aria-label": "Sections" }, h("div", { cls: "w-brand" }, h("img", { src: "icon-192.png", alt: "" }), "Watchlist"));
+    TABS.forEach(function (t) {
+      add(nav, h("button", { "data-tab": t[0], on: { click: function () { go(t[0]); } } }, h("span", { cls: "ti", text: t[1] }), h("span", { text: t[2] })));
+    });
+    add(root, h("div", { cls: "w-shell" }, nav, h("main", { cls: "w-main", id: "w-view" })));
+  }
+  function go(tab, keep) {
+    S.tab = tab;
+    if (!keep) window.scrollTo(0, 0);
+    var hash = tab === "home" ? "" : "#" + tab;
+    if (location.hash !== hash && !/^#item=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + hash);
+    render();
+    if (tab === "alerts" && unread()) setTimeout(function () { S.alerts.forEach(function (a) { a.read = true; }); persist(); api("/api/alerts/read", { method: "POST" }).catch(function () {}); }, 2500);
+  }
+  function unread() { return S.alerts.filter(function (a) { return !a.read; }).length; }
+  function render() {
+    var v = $("#w-view"); if (!v) return;
+    document.querySelectorAll(".w-tabs button[data-tab]").forEach(function (b) {
+      b.classList.toggle("on", b.dataset.tab === S.tab);
+      var d = b.querySelector(".dot"); if (d) d.remove();
+      if (b.dataset.tab === "alerts" && unread()) b.appendChild(h("span", { cls: "dot", text: String(Math.min(99, unread())) }));
+    });
+    var y = window.scrollY;
+    clear(v);
+    ({ home: viewHome, upcoming: viewUpcoming, library: viewLibrary, add: viewAdd, alerts: viewAlerts }[S.tab] || viewHome)(v);
+    window.scrollTo(0, y);
+  }
+  function top(title, sub, right) {
+    return h("header", { cls: "w-top" }, h("h1", null, title, sub ? h("small", { text: sub }) : null), right || null);
+  }
+  function sec(title, more, moreFn) {
+    return h("div", { cls: "sec-h" }, h("h2", { text: title }), more ? h("button", { text: more, on: { click: moreFn } }) : null);
+  }
+
+  /* ---------- Home: everything I'm interested in ---------- */
+  function viewHome(v) {
+    var all = list();
+    var hour = new Date().getHours();
+    add(v, top(hour < 12 ? "Good morning, Warren" : hour < 18 ? "Good afternoon, Warren" : "Good evening, Warren", "Everything you’re into, in one place",
+      h("button", { cls: "icon", "aria-label": "Alerts", on: { click: function () { go("alerts"); } } }, "🔔", unread() ? h("span", { cls: "dot", text: String(unread()) }) : null)));
+    var shows = list("show"), movies = list("movie"), comps = list("company"), yts = list("youtube");
+    var hero = h("section", { cls: "hero" },
+      h("h2", { text: all.length ? "Your watchlist" : "Let’s build your watchlist" }),
+      h("p", { text: all.length ? (upNext().length ? upNext().length + (upNext().length === 1 ? " show has" : " shows have") + " an episode waiting · " : "") + soon().length + (soon().length === 1 ? " thing" : " things") + " coming up" : "Search for shows, movies and studios, or add from a photo." }),
+      h("div", { cls: "stats" },
+        stat(shows.length, "Shows", "show"), stat(movies.length, "Movies", "movie"), stat(comps.length, "Following", "company"), stat(yts.length, "YouTube", "youtube")));
+    add(v, hero);
+    if (!all.length) {
+      add(v, h("div", { cls: "sec" }, h("div", { cls: "drop" },
+        h("button", { cls: "tile", on: { click: function () { go("add"); setTimeout(function () { var i = $("#w-q"); if (i) i.focus(); }, 50); } } }, h("span", { cls: "big", text: "🔎" }), h("b", { text: "Search" }), h("span", { text: "Shows, movies, Marvel, Pixar, A24…" })),
+        photoTile())));
+      return;
+    }
+    var nx = upNext();
+    if (nx.length) {
+      add(v, h("section", { cls: "sec" }, sec("Up next", nx.length > 4 ? "See all" : null, function () { S.lib = { kind: "show", folder: "", state: "unwatched" }; go("library"); }),
+        h("div", { cls: "row wide" }, nx.slice(0, 10).map(upNextCard))));
+    }
+    var news = S.alerts.filter(function (a) { return !a.read; }).slice(0, 4);
+    if (news.length) add(v, h("section", { cls: "sec" }, sec("New for you", "All alerts", function () { go("alerts"); }), h("div", { cls: "list" }, news.map(alertRow))));
+    var sn = soon();
+    if (sn.length) add(v, h("section", { cls: "sec" }, sec("Coming up", "Calendar", function () { go("upcoming"); }), h("div", { cls: "row" }, sn.slice(0, 12).map(upCard))));
+    var tw = movies.filter(function (m) { return !m.watched; });
+    if (tw.length) add(v, h("section", { cls: "sec" }, sec("Movies to watch", "All", function () { S.lib = { kind: "movie", folder: "", state: "unwatched" }; go("library"); }), h("div", { cls: "row" }, tw.slice(0, 14).map(card))));
+    var sh = shows.filter(function (s) { return nx.indexOf(s) < 0; });
+    if (sh.length) add(v, h("section", { cls: "sec" }, sec("Your shows", "All", function () { S.lib = { kind: "show", folder: "", state: "all" }; go("library"); }), h("div", { cls: "row" }, sh.slice(0, 14).map(card))));
+    var yw = yts.filter(function (m) { return !m.watched; });
+    if (yw.length) add(v, h("section", { cls: "sec" }, sec("YouTube to watch", "All", function () { S.lib = { kind: "youtube", folder: "", state: "unwatched" }; go("library"); }), h("div", { cls: "row wide" }, yw.slice(0, 12).map(card))));
+    if (comps.length) add(v, h("section", { cls: "sec" }, sec("Studios & franchises you follow"), h("div", { cls: "row" }, comps.map(card))));
+    add(v, h("section", { cls: "sec" }, sec("Folders", "+ New folder", newFolder), folderTiles()));
+  }
+  function stat(n, label, kind) { return h("button", { on: { click: function () { S.lib = { kind: kind, folder: "", state: "all" }; go("library"); } } }, h("b", { text: String(n) }), h("span", { text: label })); }
+  function upNext() {
+    return list("show").filter(function (s) { return s.nextUp && ((s.watchedEps || []).length > 0 || isNew(s)); })
+      .sort(function (a, b) { return (isNew(b) ? 1 : 0) - (isNew(a) ? 1 : 0) || (b.prev && b.prev.date || "").localeCompare(a.prev && a.prev.date || ""); });
+  }
+  function upNextCard(it) {
+    var n = it.nextUp;
+    return h("div", { cls: "nx" },
+      h("button", { style: "padding:0;border:0;background:none", "aria-label": it.title, on: { click: function () { openItem(it.id); } } }, it.image ? h("img", { src: it.image, alt: "", loading: "lazy" }) : ph(it.title)),
+      h("div", { style: "min-width:0" },
+        h("b", { text: it.title }),
+        h("div", { cls: "s", text: epCode(n) + (n.name ? " · " + n.name : "") }),
+        h("div", { cls: "s", text: (it.aired ? (it.doneCount || 0) + " of " + it.aired + " watched" : "") + (isNew(it) ? " · new episode" : "") }),
+        h("div", { cls: "acts" },
+          h("button", { cls: "btn sm ok", text: "✓ Watched", on: { click: function () { quickCheck(it); } } }),
+          h("button", { cls: "btn sm ghost", text: "Episodes", on: { click: function () { openItem(it.id); } } }))));
+  }
+  function soon() {
+    var t = today();
+    var map = {};
+    (S.upcoming || []).forEach(function (u) { if (u.date >= t) map[u.itemId + "|" + u.title + "|" + u.date] = u; });
+    list("show").forEach(function (s) { if (s.next && s.next.date >= t) { var u = { date: s.next.date, at: s.next.at, itemId: s.id, title: s.title, sub: epCode(s.next) + (s.next.name ? " · " + s.next.name : ""), kind: "episode", image: s.image }; map[u.itemId + "|" + u.title + "|" + u.date] = u; } });
+    list("movie").forEach(function (m) { if (m.release && m.release >= t) { var u = { date: m.release, itemId: m.id, title: m.title, sub: "Movie release", kind: "movie", image: m.image }; map[u.itemId + "|" + u.title + "|" + u.date] = u; } });
+    return Object.keys(map).map(function (k) { return map[k]; }).filter(function (u) { return S.items[u.itemId]; }).sort(function (a, b) { return a.date.localeCompare(b.date) || (a.at || "").localeCompare(b.at || ""); });
+  }
+  function upCard(u) {
+    var c = h("div", { cls: "pc" });
+    var a = h("button", { cls: "art", style: "width:100%;padding:0;border:0;display:block", on: { click: function () { openItem(u.itemId); } } }, art({ image: u.image, title: u.title }), h("span", { cls: "badge" + (u.date === today() ? " new" : ""), text: fmtDate(u.date).toUpperCase() }));
+    return add(c, a, h("div", { cls: "t", text: u.title }), h("div", { cls: "s", text: u.sub }));
+  }
+  function folderTiles() {
+    var wrap = h("div", { cls: "folders" });
+    S.folders.forEach(function (f) {
+      var its = list().filter(function (i) { return (i.folders || []).indexOf(f.id) >= 0; });
+      add(wrap, h("button", { cls: "fold", on: { click: function () { S.lib = { kind: "all", folder: f.id, state: "all" }; go("library"); } } },
+        h("span", { cls: "e", text: f.emoji || "📁" }), h("div", null, h("b", { text: f.name }), h("span", { text: its.length + (its.length === 1 ? " title" : " titles") })),
+        h("span", { cls: "stack" }, its.filter(function (i) { return i.image; }).slice(0, 3).map(function (i) { return h("img", { src: i.image, alt: "", loading: "lazy" }); }))));
+    });
+    add(wrap, h("button", { cls: "fold", style: "border-style:dashed", on: { click: newFolder } }, h("span", { cls: "e", text: "＋" }), h("div", null, h("b", { text: "New folder" }), h("span", { text: "e.g. Date night, Kids" }))));
+    return wrap;
+  }
+
+  /* ---------- Upcoming ---------- */
+  function viewUpcoming(v) {
+    add(v, top("Upcoming", "New episodes and releases from everything you follow",
+      h("button", { cls: "icon", "aria-label": "Check now", title: "Check now", on: { click: function (ev) { checkNow(ev.currentTarget); } } }, "↻")));
+    var items = soon();
+    if (!items.length) {
+      add(v, h("div", { cls: "empty" }, h("b", { text: "Nothing scheduled yet" }), list().length ? "When a show you follow gets a new episode date, or a studio you follow announces a release, it lands here." : "Add some shows, movies or studios first."));
+      return;
+    }
+    var groups = [], cur = null;
+    items.forEach(function (u) {
+      var label = groupLabel(u.date);
+      if (!cur || cur.label !== label) { cur = { label: label, items: [] }; groups.push(cur); }
+      cur.items.push(u);
+    });
+    groups.forEach(function (g) {
+      add(v, h("div", { cls: "day-h", text: g.label }), h("div", { cls: "list" }, g.items.map(function (u) {
+        var onList = u.kind !== "work" || (u.qid && (has("movie:" + u.qid)));
+        return h("div", { cls: "li" },
+          h("button", { style: "padding:0;border:0;background:none", on: { click: function () { openItem(u.itemId); } } }, art({ image: u.image, title: u.title })),
+          h("button", { style: "min-width:0;padding:0;border:0;background:none;text-align:left;color:inherit", on: { click: function () { openItem(u.itemId); } } },
+            h("span", { cls: "k", text: u.kind === "episode" ? "New episode" : u.kind === "movie" ? "Movie" : "From a studio you follow" }), h("b", { text: u.title }), h("div", { cls: "s", text: u.sub })),
+          h("div", { cls: "when" }, h("div", { text: fmtDate(u.date, true) }), u.at ? h("div", { text: fmtTime(u.at) }) : null,
+            u.kind === "work" && !onList ? h("button", { cls: "btn sm ghost", style: "margin-top:6px", text: "+ List", on: { click: function () { addWork({ qid: u.qid, title: u.title, date: u.date, image: u.image, article: u.article, tv: /series/.test(u.sub) }); } } }) : null));
+      })));
+    });
+  }
+  function groupLabel(d) {
+    var t = today();
+    if (d === t) return "Today"; if (d === today(1)) return "Tomorrow";
+    if (d <= today(7)) return "This week"; if (d <= today(31)) return "This month";
+    return new Date(d.slice(0, 7) + "-15T12:00").toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  }
+  function checkNow(btn) {
+    if (btn) { btn.disabled = true; btn.textContent = "…"; }
+    flush();
+    return api("/api/check", { method: "POST" }).then(function (r) { return refresh().then(function () { toast(r.newAlerts ? r.newAlerts + " new update" + (r.newAlerts > 1 ? "s" : "") : "Checked. Nothing new right now."); }); })
+      .catch(function (e) { toast(e.message); }).then(function () { if (btn) { btn.disabled = false; btn.textContent = "↻"; } });
+  }
+
+  /* ---------- Library + folders ---------- */
+  function viewLibrary(v) {
+    var L = S.lib;
+    var folder = S.folders.filter(function (f) { return f.id === L.folder; })[0];
+    var inFolder = folder ? list().filter(function (i) { return (i.folders || []).indexOf(folder.id) >= 0; }).length : list().length;
+    add(v, top(folder ? (folder.emoji ? folder.emoji + " " : "") + folder.name : "My list", inFolder + (inFolder === 1 ? " title" : " titles"),
+      h("button", { cls: "icon", "aria-label": "Add", on: { click: function () { go("add"); } } }, "＋")));
+    var kinds = [["all", "All"], ["show", "Shows"], ["movie", "Movies"], ["youtube", "YouTube"], ["company", "Following"]];
+    add(v, h("div", { cls: "chips" }, kinds.map(function (k) { return h("button", { cls: "chip" + (L.kind === k[0] ? " on" : ""), text: k[1], on: { click: function () { L.kind = k[0]; render(); } } }); }),
+      h("span", { style: "width:6px;flex:none" }),
+      [["all", "Any"], ["unwatched", "To watch"], ["watched", "Watched"]].map(function (k) { return h("button", { cls: "chip" + (L.state === k[0] ? " on" : ""), text: k[1], on: { click: function () { L.state = k[0]; render(); } } }); })));
+    add(v, h("div", { cls: "chips" }, h("button", { cls: "chip" + (!L.folder ? " on" : ""), text: "📚 Everything", on: { click: function () { L.folder = ""; render(); } } }),
+      S.folders.map(function (f) { return h("button", { cls: "chip" + (L.folder === f.id ? " on" : ""), text: (f.emoji || "📁") + " " + f.name, on: { click: function () { L.folder = f.id; render(); } } }); }),
+      h("button", { cls: "chip add", text: "+ Folder", on: { click: newFolder } })));
+    if (folder) add(v, h("div", { style: "display:flex;gap:8px;margin:2px 0 10px" },
+      h("button", { cls: "btn sm ghost", text: "Rename", on: { click: function () { editFolder(folder); } } }),
+      h("button", { cls: "btn sm danger", text: "Delete folder", on: { click: function () { deleteFolder(folder); } } })));
+    var items = list().filter(function (i) {
+      if (L.kind !== "all" && i.kind !== L.kind) return false;
+      if (L.folder && (i.folders || []).indexOf(L.folder) < 0) return false;
+      var done = i.kind === "show" ? (i.aired && i.doneCount >= i.aired) : i.kind === "company" ? false : !!i.watched;
+      if (L.state === "watched" && !done) return false;
+      if (L.state === "unwatched" && (done || i.kind === "company")) return false;
+      return true;
+    });
+    if (!items.length) { add(v, h("div", { cls: "empty" }, h("b", { text: folder ? "This folder is empty" : "Nothing here yet" }), folder ? "Open any title and tap this folder’s name to put it here. A title can be in as many folders as you like." : "Try another filter, or add something.")); return; }
+    var yt = items.filter(function (i) { return i.kind === "youtube"; }), rest = items.filter(function (i) { return i.kind !== "youtube"; });
+    if (rest.length) add(v, h("div", { cls: "grid" }, rest.map(card)));
+    if (yt.length) add(v, h("div", { cls: "sec" }, rest.length ? sec("YouTube") : null, h("div", { cls: "grid", style: "grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr))" }, yt.map(card))));
+  }
+  var EMOJI = ["👨‍👩‍👧", "💛", "💑", "🍿", "🧒", "🎉", "😱", "😂", "🏈", "🌙", "✈️", "📁"];
+  function folderDialog(title, f, done) {
+    var emo = (f && f.emoji) || "🍿";
+    var input = h("input", { value: (f && f.name) || "", placeholder: "Watch with family", maxlength: "60" });
+    var row = h("div", { cls: "emojis" });
+    EMOJI.forEach(function (e) { add(row, h("button", { type: "button", cls: e === emo ? "on" : "", text: e, on: { click: function () { emo = e; row.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.textContent === e); }); } } })); });
+    var dlg = h("div", { cls: "dialog" });
+    var close = function () { dlg.remove(); };
+    add(dlg, h("form", { on: { submit: function (ev) { ev.preventDefault(); var n = input.value.trim(); if (!n) return; close(); done(n, emo); } } },
+      h("h3", { text: title }), input, row,
+      h("div", { cls: "row2" }, h("button", { type: "button", cls: "btn ghost", text: "Cancel", on: { click: close } }), h("button", { type: "submit", cls: "btn primary", text: "Save" }))));
+    dlg.addEventListener("click", function (ev) { if (ev.target === dlg) close(); });
+    document.body.appendChild(dlg); setTimeout(function () { input.focus(); }, 30);
+  }
+  function saveFolders() { persist(); api("/api/folders", { method: "PUT", body: { folders: S.folders } }).catch(function (e) { toast(e.message); }); }
+  function newFolder(cb) {
+    folderDialog("New folder", null, function (name, emoji) {
+      var f = { id: "f" + Date.now().toString(36), name: name, emoji: emoji };
+      S.folders.push(f); saveFolders(); toast("Folder “" + name + "” added");
+      if (typeof cb === "function") cb(f); else render();
+    });
+  }
+  function editFolder(f) { folderDialog("Rename folder", f, function (name, emoji) { f.name = name; f.emoji = emoji; saveFolders(); render(); }); }
+  function deleteFolder(f) {
+    if (!confirm("Delete the folder “" + f.name + "”? The titles stay on your list.")) return;
+    S.folders = S.folders.filter(function (x) { return x.id !== f.id; });
+    list().forEach(function (i) { if ((i.folders || []).indexOf(f.id) >= 0) { i.folders = i.folders.filter(function (x) { return x !== f.id; }); save(i, true); } });
+    S.lib.folder = ""; saveFolders(); render();
+  }
+
+  /* ---------- Add: search, photos, YouTube ---------- */
+  function photoTile() {
+    var input = h("input", { type: "file", accept: "image/*", multiple: true, "aria-label": "Add from photos", on: { change: function () { var files = [].slice.call(input.files || []); input.value = ""; if (files.length) { if (S.tab !== "add") go("add"); handlePhotos(files, "auto"); } } } });
+    return h("label", null, h("span", { cls: "big", text: "📸" }), h("b", { text: "Add from photos" }), h("span", { text: "Posters, screenshots or your TV screen. Pick several at once." }), input);
+  }
+  function viewAdd(v) {
+    var A = S.add;
+    add(v, top("Add", "Search, snap a photo, or paste a YouTube link"));
+    var q = h("input", { id: "w-q", type: "search", placeholder: "Show, movie, studio or YouTube link", value: A.q, autocomplete: "off", enterkeyhint: "search" });
+    var form = h("form", { cls: "searchbox", on: { submit: function (ev) { ev.preventDefault(); A.q = q.value.trim(); runSearch(); q.blur(); } } }, h("span", { text: "🔎" }), q, h("button", { cls: "btn sm primary", type: "submit", text: "Search" }));
+    add(v, form);
+    add(v, h("div", { cls: "chips", style: "margin-top:10px" }, [["all", "Everything"], ["show", "TV shows"], ["movie", "Movies"], ["company", "Studios & franchises"], ["youtube", "YouTube"]].map(function (k) {
+      return h("button", { cls: "chip" + (A.kind === k[0] ? " on" : ""), text: k[1], on: { click: function () { A.kind = k[0]; A.q = q.value.trim(); if (A.q) runSearch(); else render(); } } });
+    })));
+    var dz = h("div", { cls: "drop" }, photoTile(), ytTile());
+    ["dragenter", "dragover"].forEach(function (e) { dz.addEventListener(e, function (ev) { ev.preventDefault(); dz.classList.add("dragging"); }); });
+    ["dragleave", "drop"].forEach(function (e) { dz.addEventListener(e, function () { dz.classList.remove("dragging"); }); });
+    dz.addEventListener("drop", function (ev) { ev.preventDefault(); var f = [].slice.call(ev.dataTransfer.files || []).filter(function (x) { return /^image\//.test(x.type); }); if (f.length) handlePhotos(f, "auto"); });
+    add(v, dz);
+    if (A.photos.length) add(v, h("section", { cls: "sec", id: "w-photos" }, sec("From your photos", "Clear", function () { A.photos = []; render(); }), A.photos.map(photoResult)));
+    var box = h("section", { id: "w-results" });
+    add(v, box);
+    renderResults(box);
+  }
+  function ytTile() {
+    return h("button", { cls: "tile", on: { click: ytDialog } }, h("span", { cls: "big", text: "▶️" }), h("b", { text: "Find a YouTube video" }), h("span", { text: "Thumbnail photo + its title, or paste the link" }));
+  }
+  function ytDialog() {
+    var file = null;
+    var t = h("input", { placeholder: "Video title, or paste the link", maxlength: "300" });
+    var fi = h("input", { type: "file", accept: "image/*", style: "position:absolute;inset:0;opacity:0", on: { change: function () { file = fi.files[0] || null; lab.querySelector("b").textContent = file ? "📎 " + file.name : "Add the thumbnail (optional)"; } } });
+    var lab = h("label", { cls: "btn ghost", style: "position:relative;width:100%;margin-top:10px;overflow:hidden" }, h("b", { text: "Add the thumbnail (optional)" }), fi);
+    var dlg = h("div", { cls: "dialog" });
+    var close = function () { dlg.remove(); };
+    add(dlg, h("form", { on: { submit: function (ev) {
+      ev.preventDefault(); var title = t.value.trim(); if (!title && !file) return; close();
+      if (S.tab !== "add") go("add");
+      if (file) handlePhotos([file], "youtube", title); else ytFind(title);
+    } } }, h("h3", { text: "Find a YouTube video" }), h("p", { cls: "note", text: "Type the title the way it shows on the thumbnail. A photo of the thumbnail helps when the title is short." }), t, lab,
+      h("div", { cls: "row2" }, h("button", { type: "button", cls: "btn ghost", text: "Cancel", on: { click: close } }), h("button", { type: "submit", cls: "btn primary", text: "Find it" }))));
+    dlg.addEventListener("click", function (ev) { if (ev.target === dlg) close(); });
+    document.body.appendChild(dlg); setTimeout(function () { t.focus(); }, 30);
+  }
+  function ytFind(title) {
+    var A = S.add;
+    A.q = title; A.kind = "youtube"; A.busy = true; A.results = null; render();
+    api("/api/youtube", { method: "POST", body: { q: title } }).then(function (r) {
+      A.busy = false; A.results = { videos: r.results || [], fallback: r.fallback, shows: [], movies: [], companies: [] };
+      if (r.best) { var it = addItem(r.best, "youtube-search", { silent: true }); toast("Saved “" + it.title + "”", "Undo", function () { removeItem(it.id, true); }); }
+      else if (!r.results || !r.results.length) toast("Couldn’t find it automatically. Try the YouTube search link.");
+      render();
+    }).catch(function (e) { A.busy = false; render(); toast(e.message); });
+  }
+  var searchSeq = 0;
+  function runSearch() {
+    var A = S.add, seq = ++searchSeq;
+    if (!A.q) { A.results = null; render(); return; }
+    A.busy = true; render();
+    var p = A.kind === "youtube" ? api("/api/youtube", { method: "POST", body: { q: A.q } }).then(function (r) { return { videos: r.results || [], fallback: r.fallback, shows: [], movies: [], companies: [] }; })
+      : api("/api/search?kind=" + A.kind + "&q=" + encodeURIComponent(A.q));
+    p.then(function (r) { if (seq !== searchSeq) return; A.busy = false; A.results = r; render(); })
+      .catch(function (e) { if (seq !== searchSeq) return; A.busy = false; render(); toast(e.message); });
+  }
+  function renderResults(box) {
+    var A = S.add, r = A.results;
+    if (A.busy) { add(box, h("p", { cls: "note", style: "margin:18px 4px" }, h("span", { cls: "spin" }), "  Searching…")); return; }
+    if (!r) {
+      add(box, h("div", { cls: "sec" }, sec("Ideas"), h("div", { cls: "chips" }, ["Marvel Cinematic Universe", "Pixar", "A24", "Severance", "The Bear", "Dune: Part Three"].map(function (s) {
+        return h("button", { cls: "chip", text: s, on: { click: function () { A.q = s; A.kind = /Marvel|Pixar|A24/.test(s) ? "company" : "all"; runSearch(); } } });
+      }))));
+      return;
+    }
+    var any = false;
+    [["shows", "TV shows"], ["movies", "Movies"], ["companies", "Studios, franchises & networks"], ["videos", "YouTube"]].forEach(function (g) {
+      var arr = r[g[0]] || []; if (!arr.length) return; any = true;
+      add(box, h("div", { cls: "result-group" }, h("h3", { text: g[1] }), h("div", { cls: "list" }, arr.map(resultRow))));
+    });
+    if (A.kind === "youtube" && r.fallback) add(box, h("p", { cls: "note", style: "margin-top:12px" }, "Not the right one? ", h("a", { href: r.fallback, target: "_blank", rel: "noopener", text: "Search YouTube for “" + A.q + "”" })));
+    if (!any) add(box, h("div", { cls: "empty", style: "margin-top:16px" }, h("b", { text: "No matches" }), "Try a shorter name, or pick a different type above."));
+  }
+  function resultRow(c) {
+    var on = has(c.id);
+    var sub = c.kind === "show" ? [c.year, c.network, c.status === "Ended" ? "Ended" : ""].filter(Boolean).join(" · ") :
+      c.kind === "movie" ? [c.year, c.tagline && c.tagline.replace(/^\d{4}\s*/, "")].filter(Boolean).join(" · ") :
+      c.kind === "youtube" ? [c.channel, c.length, c.published].filter(Boolean).join(" · ") : c.desc;
+    return h("div", { cls: "sr" + (c.kind === "youtube" ? " yt" : c.kind === "company" ? " co" : "") },
+      c.kind === "company" && !c.image ? ph(c.title) : art(c, c.kind === "company" ? "logo" : ""),
+      h("button", { cls: "main", on: { click: function () { if (on) openItem(c.id); else if (c.url) window.open(c.url, "_blank", "noopener"); } } }, h("b", { text: c.title }), h("div", { cls: "s", text: sub || "" })),
+      on ? h("button", { cls: "btn sm ok", text: "✓ Added", on: { click: function () { openItem(c.id); } } })
+        : h("button", { cls: "btn sm primary", text: c.kind === "company" ? "Follow" : "+ Add", on: { click: function () { addItem(c, "search"); } } }));
+  }
+
+  /* photos → AI → auto-add */
+  function shrink(file, max) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var sc = Math.min(1, (max || 1024) / Math.max(img.naturalWidth, img.naturalHeight));
+        var cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * sc); cv.height = Math.round(img.naturalHeight * sc);
+        cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+        URL.revokeObjectURL(url);
+        resolve(cv.toDataURL("image/jpeg", 0.82));
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("That file isn’t a photo this browser can open (HEIC from Files can fail; try from Photos).")); };
+      img.src = url;
+    });
+  }
+  function handlePhotos(files, mode, hint) {
+    var A = S.add;
+    var jobs = files.slice(0, 20).map(function (f) { return { file: f, mode: mode, hint: hint || "", status: "wait", thumb: "", added: null, res: null, error: "" }; });
+    A.photos = jobs.concat(A.photos).slice(0, 30);
+    render();
+    var chain = Promise.resolve();
+    jobs.forEach(function (j) { chain = chain.then(function () { return runPhoto(j); }); });
+    chain.then(function () {
+      var n = jobs.filter(function (j) { return j.added; }).length;
+      if (jobs.length > 1) toast("Added " + n + " of " + jobs.length + " from your photos");
+    });
+  }
+  function runPhoto(j) {
+    j.status = "wait"; j.error = ""; renderPhotos();
+    var p = j.data ? Promise.resolve(j.data) : shrink(j.file, 1024);
+    return p.then(function (data) {
+      j.data = data; j.thumb = data; renderPhotos();
+      return api("/api/identify", { method: "POST", body: { image: data, hint: j.hint, mode: j.mode } });
+    }).then(function (r) {
+      j.res = r;
+      if (r.best) {
+        var existed = has(r.best.id);
+        var it = addItem(r.best, "photo", { silent: true });
+        j.added = it.id; j.existed = existed; j.status = "ok";
+        if (S.add.photos.length === 1 || j === S.add.photos[0]) toast((existed ? "Already on your list: " : "Added ") + it.title, existed ? null : "Undo", function () { undoPhoto(j); });
+      } else { j.status = "none"; }
+      renderPhotos();
+    }).catch(function (e) { j.status = "err"; j.error = e.message; renderPhotos(); });
+  }
+  function undoPhoto(j) { if (j.added && !j.existed) removeItem(j.added, true); j.added = null; j.status = "none"; renderPhotos(); }
+  function choosePhoto(j, c) {
+    if (j.added && !j.existed && j.added !== c.id) removeItem(j.added, true);
+    var existed = has(c.id);
+    var it = addItem(c, "photo", { silent: true }); j.added = it.id; j.existed = existed; j.status = "ok";
+    if (j.res) j.res.best = c;
+    toast("Added " + it.title); renderPhotos();
+  }
+  function renderPhotos() {
+    if (S.tab !== "add") return;
+    var sec0 = $("#w-photos");
+    if (!sec0) { render(); return; }
+    var head = sec0.firstChild; clear(sec0); add(sec0, head, S.add.photos.map(photoResult));
+  }
+  function photoResult(j) {
+    var r = j.res || {}, best = r.best, reading = r.reading || {};
+    var right = h("div", { style: "min-width:0" });
+    if (j.status === "wait") add(right, h("div", { cls: "st wait" }, h("span", { cls: "spin" }), "  Looking at the photo…"), h("div", { cls: "s", text: j.file ? j.file.name : "" }));
+    else if (j.status === "err") add(right, h("div", { cls: "st err", text: "Couldn’t read it" }), h("div", { cls: "s", text: j.error }), h("div", { cls: "acts" }, h("button", { cls: "btn sm ghost", text: "Try again", on: { click: function () { runPhoto(j); } } })));
+    else if (j.status === "ok" && best) {
+      var it = S.items[j.added] || best;
+      add(right, h("div", { cls: "st ok", text: j.existed ? "✓ Already on your list" : "✓ Added to your list" }),
+        h("b", { text: it.title }), h("div", { cls: "s", text: [kindLabel(best.kind), best.year || best.channel].filter(Boolean).join(" · ") + (reading.title && reading.title.toLowerCase() !== (best.title || "").toLowerCase() ? " · read “" + reading.title + "”" : "") }),
+        h("div", { cls: "acts" },
+          h("button", { cls: "btn sm ghost", text: "Open", on: { click: function () { openItem(it.id); } } }),
+          !j.existed ? h("button", { cls: "btn sm ghost", text: "Undo", on: { click: function () { undoPhoto(j); } } }) : null,
+          best.url ? h("a", { cls: "btn sm ghost", href: best.url, target: "_blank", rel: "noopener", text: best.kind === "youtube" ? "▶ Watch" : "Info" }) : null));
+    } else {
+      add(right, h("div", { cls: "st wait", text: j.added === null && r.best ? "Undone" : "Not sure what this is" }),
+        h("div", { cls: "s", text: r.note || (reading.title ? "I read “" + reading.title + "” but couldn’t match it." : "Type the name and I’ll find it.") }));
+    }
+    var alts = (r.alternatives || []).filter(function (c) { return !best || c.id !== best.id; }).slice(0, 4);
+    if (j.status !== "wait" && alts.length) add(right, h("div", { cls: "note", style: "margin-top:8px", text: "Not it? Pick one:" }), h("div", { cls: "alts" }, alts.map(function (c) { return h("button", { text: c.title + (c.year ? " (" + c.year + ")" : "") + " · " + kindLabel(c.kind), on: { click: function () { choosePhoto(j, c); } } }); })));
+    if (j.status !== "wait") {
+      var inp = h("input", { placeholder: j.mode === "youtube" ? "Video title" : "Type the name", value: j.hint || "" });
+      add(right, h("form", { cls: "retry", on: { submit: function (ev) { ev.preventDefault(); j.hint = inp.value.trim(); if (j.added && !j.existed) removeItem(j.added, true); j.added = null; runPhoto(j); } } }, inp, h("button", { cls: "btn sm", type: "submit", text: "Find" })));
+      if (r.fallback && j.mode === "youtube" && !best) add(right, h("a", { cls: "note", href: r.fallback, target: "_blank", rel: "noopener", text: "Search YouTube instead" }));
+    }
+    return h("div", { cls: "photo-res" }, j.thumb ? h("img", { src: j.thumb, alt: "Your photo" }) : h("div", { cls: "ph", style: "width:84px;height:112px;border-radius:10px;background:var(--card-2)" }), right);
+  }
+
+  /* ---------- Alerts + notifications ---------- */
+  function alertRow(a) {
+    var it = S.items[a.itemId] || {};
+    return h("button", { cls: "li" + (a.read ? "" : " unread"), on: { click: function () { openItem(a.itemId); } } },
+      art({ image: a.image || it.image, title: it.title || a.title }),
+      h("div", { style: "min-width:0" }, h("span", { cls: "k", text: a.type === "episode" ? "New episode" : a.type === "release" ? "Out today" : "New from a studio" }), h("b", { text: a.title }), h("div", { cls: "s", text: a.body })),
+      h("div", { cls: "when", text: ago(a.at) }));
+  }
+  function pushState() { try { return localStorage.getItem(PUSH_KEY) === "on"; } catch (e) { return false; } }
+  function viewAlerts(v) {
+    add(v, top("Alerts", "Last checked " + ago(S.lastCheck) + " · checks every 2 hours",
+      h("button", { cls: "icon", "aria-label": "Check now", title: "Check now", on: { click: function (ev) { checkNow(ev.currentTarget); } } }, "↻")));
+    var on = pushState() && S.devices > 0;
+    var note = window.WdPush ? WdPush.readyNote() : "";
+    var pushBtn = h("button", { cls: "sw" + (on ? " on" : ""), "aria-label": "Notifications on this device", on: { click: function () { togglePush(pushBtn); } } });
+    add(v, h("section", { cls: "sec" }, sec("Notifications"),
+      h("div", { cls: "toggle" }, h("div", null, h("b", { text: "Push notifications on this device" }), h("span", { text: note || (on ? "On. " + S.devices + " device" + (S.devices === 1 ? "" : "s") + " signed up." : "Get a ping when a new episode drops or a studio you follow announces something.") })), pushBtn),
+      prefToggle("episodes", "New episodes", "For the shows on your list"),
+      prefToggle("releases", "New releases", "Movies on your list coming out, and new titles from studios you follow"),
+      on ? h("button", { cls: "btn sm ghost", style: "margin-top:4px", text: "Send a test notification", on: { click: function () { api("/api/push/test", { method: "POST" }).then(function (r) { toast(r.sent ? "Sent. It should pop up in a moment." : (r.error || "No device got it.")); }).catch(function (e) { toast(e.message); }); } } }) : null,
+      h("p", { cls: "note", text: "Turn alerts off for a single title from its page (the bell)." })));
+    add(v, h("section", { cls: "sec" }, sec("Recent", S.alerts.length ? "Clear" : null, function () { S.alerts = []; persist(); api("/api/alerts", { method: "DELETE" }).catch(function () {}); render(); }),
+      S.alerts.length ? h("div", { cls: "list" }, S.alerts.map(alertRow)) : h("div", { cls: "empty" }, h("b", { text: "No alerts yet" }), "New episodes and releases from what you follow show up here.")));
+  }
+  function prefToggle(key, title, sub) {
+    var b = h("button", { cls: "sw" + (S.prefs[key] !== false ? " on" : ""), "aria-label": title, on: { click: function () { S.prefs[key] = S.prefs[key] === false; b.classList.toggle("on", S.prefs[key] !== false); persist(); api("/api/prefs", { method: "PUT", body: { prefs: S.prefs } }).catch(function (e) { toast(e.message); }); } } });
+    return h("div", { cls: "toggle" }, h("div", null, h("b", { text: title }), h("span", { text: sub })), b);
+  }
+  function togglePush(btn) {
+    if (!window.WdPush) { toast("Notifications didn’t load."); return; }
+    var on = pushState() && S.devices > 0;
+    btn.disabled = true;
+    (on ? WdPush.disable("watch") : WdPush.toggle("watch", { enabled: true })).then(function (state) {
+      try { localStorage.setItem(PUSH_KEY, state ? "on" : "off"); } catch (e) {}
+      toast(state ? "Notifications are on for this device." : "Notifications are off for this device.");
+      return refresh();
+    }).catch(function (e) { toast(e.message); }).then(function () { btn.disabled = false; render(); });
+  }
+
+  /* ---------- detail sheet ---------- */
+  var sheetId = null;
+  function openItem(id) {
+    var it = S.items[id];
+    if (!it) { toast("That title isn’t on your list anymore."); return; }
+    sheetId = id;
+    if (location.hash !== "#item=" + encodeURIComponent(id)) history.pushState({ sheet: id }, "", "#item=" + encodeURIComponent(id));
+    var bg = $(".sheet-bg") || document.body.appendChild(h("div", { cls: "sheet-bg", on: { click: closeSheet } }));
+    var sh = $(".sheet") || document.body.appendChild(h("div", { cls: "sheet", role: "dialog", "aria-modal": "true" }));
+    rerenderSheet();
+    sh.scrollTop = 0;
+    document.documentElement.style.overflow = "hidden";
+    requestAnimationFrame(function () { bg.classList.add("in"); sh.classList.add("in"); });
+  }
+  function closeSheet(fromPop) {
+    sheetId = null;
+    var bg = $(".sheet-bg"), sh = $(".sheet");
+    if (bg) bg.classList.remove("in"); if (sh) sh.classList.remove("in");
+    document.documentElement.style.overflow = "";
+    setTimeout(function () { if (!sheetId) { if (bg) bg.remove(); if (sh) sh.remove(); } }, 260);
+    if (fromPop !== true && /^#item=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + (S.tab === "home" ? "" : "#" + S.tab));
+    render();
+  }
+  function rerenderSheet() {
+    var sh = $(".sheet"); if (!sh || !sheetId) return;
+    var it = S.items[sheetId]; if (!it) { closeSheet(); return; }
+    var st = sh.scrollTop; clear(sh);
+    var hero = h("div", { cls: "sh-hero" + (it.kind === "youtube" ? " yt" : "") },
+      h("div", { cls: "bgimg", style: it.image ? "background-image:url('" + it.image.replace(/'/g, "%27") + "')" : "background:linear-gradient(150deg,hsl(" + hue(it.title) + " 55% 30%),#111)" }),
+      h("div", { cls: "in" }, it.kind === "company" ? (it.image ? art(it, "poster logo") : ph(it.title, "ph poster")) : art(it, "poster"),
+        h("div", null, h("div", { cls: "k", style: "font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--accent-2);text-transform:uppercase", text: kindLabel(it.kind) }), h("h2", { text: it.title }),
+          h("div", { cls: "s", text: metaLine(it) }))));
+    add(sh, h("button", { cls: "sh-close", "aria-label": "Close", text: "✕", on: { click: closeSheet } }), hero);
+    var body = h("div", { cls: "sh-body" });
+    add(sh, body);
+    var actions = h("div", { cls: "acts-row" });
+    if (it.kind === "movie" || it.kind === "youtube") add(actions, h("button", { cls: "btn " + (it.watched ? "ok" : "primary"), text: it.watched ? "✓ Watched" : "Mark watched", on: { click: function () { quickCheck(it).then(rerenderSheet); } } }));
+    if (it.kind === "youtube") add(actions, h("a", { cls: "btn", href: it.url, target: "_blank", rel: "noopener", text: "▶ Watch on YouTube" }));
+    else if (it.url) add(actions, h("a", { cls: "btn ghost", href: it.url, target: "_blank", rel: "noopener", text: it.kind === "show" ? "TVmaze" : it.kind === "company" ? "Wikidata" : "Wikipedia" }));
+    if (it.kind !== "youtube") add(actions, h("button", { cls: "btn ghost", "aria-pressed": it.notify !== false ? "true" : "false", text: it.notify !== false ? "🔔 Alerts on" : "🔕 Alerts off", on: { click: function () { it.notify = it.notify === false; save(it); rerenderSheet(); toast(it.notify ? "You’ll get alerts for " + it.title : "No alerts for " + it.title); } } }));
+    add(body, actions);
+    if (it.desc) add(body, h("p", { cls: "desc", text: it.desc }));
+    // folders
+    add(body, h("div", { cls: "sec" }, sec("Folders"), h("div", { cls: "fchips" },
+      S.folders.map(function (f) {
+        var inF = (it.folders || []).indexOf(f.id) >= 0;
+        return h("button", { cls: "chip" + (inF ? " on" : ""), text: (inF ? "✓ " : "") + (f.emoji || "📁") + " " + f.name, on: { click: function () {
+          it.folders = inF ? it.folders.filter(function (x) { return x !== f.id; }) : (it.folders || []).concat(f.id); save(it); rerenderSheet();
+        } } });
+      }),
+      h("button", { cls: "chip add", text: "+ New folder", on: { click: function () { newFolder(function (f) { it.folders = (it.folders || []).concat(f.id); save(it); rerenderSheet(); }); } } }))));
+    var slot = h("div");
+    add(body, slot);
+    if (it.kind === "show") showBody(it, slot);
+    if (it.kind === "company") companyBody(it, slot);
+    if (it.kind === "movie" && it.qid && !it.release) api("/api/movie?qid=" + it.qid).then(function (r) { if (r.movie && (r.movie.release || r.movie.minutes)) { it.release = r.movie.release; it.minutes = r.movie.minutes; save(it, true); rerenderSheet(); } }).catch(function () {});
+    add(body, h("div", { style: "margin-top:26px" }, h("button", { cls: "btn danger", text: it.kind === "company" ? "Unfollow" : "Remove from my list", on: { click: function () { closeSheet(); removeItem(it.id); } } })));
+    sh.scrollTop = st;
+  }
+  function metaLine(it) {
+    if (it.kind === "show") return [it.year, it.network, it.status].filter(Boolean).join(" · ");
+    if (it.kind === "movie") return [it.release ? (it.release > today() ? "Out " : "") + fmtDate(it.release, true) : it.year, it.minutes ? Math.floor(it.minutes / 60) + "h " + (it.minutes % 60) + "m" : ""].filter(Boolean).join(" · ");
+    if (it.kind === "youtube") return [it.channel, it.length].filter(Boolean).join(" · ");
+    return it.desc || "";
+  }
+  function showBody(it, slot) {
+    var c = S.shows[it.tvmazeId];
+    if (!(c && c.data)) add(slot, h("p", { cls: "note" }, h("span", { cls: "spin" }), "  Loading episodes…"));
+    getShow(it).then(function (show) {
+      if (sheetId !== it.id) return;
+      syncShowMeta(it, show);
+      clear(slot);
+      var stt = showStats(it, show);
+      var pct = stt.total ? Math.round(100 * stt.done / stt.total) : 0;
+      var prog = h("div", { cls: "progress" },
+        h("div", { cls: "top" }, h("b", { text: stt.done + " of " + stt.total + " episodes watched" }), h("span", { cls: "note", text: pct + "%" })),
+        h("div", { cls: "bar" }, h("i", { style: "width:" + pct + "%" })));
+      if (stt.next) add(prog, h("div", { cls: "nextep" }, h("div", { style: "min-width:0" }, h("div", { cls: "note", text: "Up next" }), h("b", { text: epCode(stt.next) + (stt.next.name ? " · " + stt.next.name : "") })),
+        h("button", { cls: "btn sm ok", text: "✓ Watched", on: { click: function () { setEpisodes(it, show, [stt.next.id], true); rerenderSheet(); render(); } } })));
+      else if (stt.total) add(prog, h("p", { cls: "note", style: "margin:10px 0 0", text: show.next ? "All caught up. Next episode " + fmtDate(show.next.date, true) + (show.next.at ? " at " + fmtTime(show.next.at) : "") + "." : "All caught up." }));
+      if (show.next && stt.next) add(prog, h("p", { cls: "note", style: "margin:8px 0 0", text: "New episode " + epCode(show.next) + " airs " + fmtDate(show.next.date, true) + (show.next.at ? " at " + fmtTime(show.next.at) : "") + "." }));
+      add(slot, prog);
+      add(slot, h("p", { cls: "note", text: "Tap a circle to mark one episode. “Up to here” marks that episode and everything before it." }));
+      var seasons = {};
+      show.episodes.forEach(function (e) { (seasons[e.s] = seasons[e.s] || []).push(e); });
+      var nextSeason = stt.next ? stt.next.s : null;
+      Object.keys(seasons).map(Number).sort(function (a, b) { return a - b; }).forEach(function (sn) {
+        var eps = seasons[sn];
+        var airedEps = eps.filter(aired), doneN = airedEps.filter(function (e) { return stt.watched[e.id]; }).length;
+        var d = h("details", { cls: "season" });
+        if (sn === nextSeason || (!nextSeason && sn === Math.max.apply(null, Object.keys(seasons).map(Number)))) d.open = true;
+        add(d, h("summary", null, "Season " + sn, h("span", { cls: "cnt", text: doneN + "/" + airedEps.length + (eps.length > airedEps.length ? " · " + (eps.length - airedEps.length) + " upcoming" : "") })));
+        add(d, h("div", { cls: "sact" },
+          airedEps.length && doneN < airedEps.length ? h("button", { cls: "btn sm ghost", text: "✓ Mark season watched", on: { click: function () { var last = airedEps[airedEps.length - 1]; markUpTo(it, show, last); rerenderSheet(); render(); } } }) : null,
+          doneN ? h("button", { cls: "btn sm ghost", text: "Unmark season", on: { click: function () { setEpisodes(it, show, eps.map(function (e) { return e.id; }), false); rerenderSheet(); render(); } } }) : null));
+        eps.forEach(function (e) {
+          var on = !!stt.watched[e.id], fut = !aired(e);
+          add(d, h("div", { cls: "ep" + (on ? " on" : "") + (fut ? " future" : "") + (stt.next && stt.next.id === e.id ? " next" : "") },
+            h("button", { cls: "cb", "aria-label": (on ? "Unmark " : "Mark ") + epCode(e), "aria-pressed": on ? "true" : "false", disabled: fut, text: "✓", on: { click: function () { setEpisodes(it, show, [e.id], !on); rerenderSheet(); render(); } } }),
+            h("div", { style: "min-width:0" }, h("b", { text: e.n + ". " + (e.name || "Episode " + e.n) }), h("div", { cls: "s", text: (fut ? "Airs " : "") + fmtDate(e.date, true) + (fut && e.at ? " · " + fmtTime(e.at) : "") + (e.rt ? " · " + e.rt + " min" : "") })),
+            !fut && !on ? h("button", { cls: "upto", text: "✓ Up to here", on: { click: function () { markUpTo(it, show, e); rerenderSheet(); render(); } } }) : h("span")));
+        });
+        add(slot, d);
+      });
+    }).catch(function (e) { clear(slot); add(slot, h("p", { cls: "note", text: "Couldn’t load episodes: " + e.message })); });
+  }
+  function companyBody(it, slot) {
+    add(slot, h("p", { cls: "note" }, h("span", { cls: "spin" }), "  Loading releases…"));
+    api("/api/company?qid=" + it.qid).then(function (r) {
+      if (sheetId !== it.id) return;
+      var works = r.works || [];
+      it.works = works.filter(function (w) { return !w.date || w.date >= today(-365); }).slice(0, 40); save(it, true);
+      clear(slot);
+      var t = today();
+      var soonW = works.filter(function (w) { return w.date && w.date >= t; }).reverse();
+      var recent = works.filter(function (w) { return w.date && w.date < t && w.date >= today(-730); });
+      var older = works.filter(function (w) { return !w.date || w.date < today(-730); });
+      if (!works.length) add(slot, h("div", { cls: "empty" }, h("b", { text: "No films or series found" }), "Wikidata doesn’t link any titles to this one. Try following the studio or the franchise instead (for Marvel, “Marvel Studios” or “Marvel Cinematic Universe”)."));
+      if (soonW.length) add(slot, h("div", { cls: "sec" }, sec("Coming soon"), h("div", { cls: "list" }, soonW.map(workRow))));
+      if (recent.length) add(slot, h("div", { cls: "sec" }, sec("Recently released"), h("div", { cls: "list" }, recent.map(workRow))));
+      if (older.length) {
+        var d = h("details", { cls: "season" }, h("summary", null, "Earlier", h("span", { cls: "cnt", text: older.length + " titles" })), h("div", { cls: "list", style: "padding:0 10px 10px" }, older.slice(0, 80).map(workRow)));
+        add(slot, d);
+      }
+      add(slot, h("p", { cls: "note", style: "margin-top:12px", text: "From Wikidata. You’ll get an alert when a new title is added here and on release day." }));
+    }).catch(function (e) { clear(slot); add(slot, h("p", { cls: "note", text: "Couldn’t load releases: " + e.message })); });
+  }
+  function workId(w) { return "movie:" + w.qid; }
+  function workRow(w) {
+    var on = has(workId(w)) || list("show").some(function (s) { return s.title.toLowerCase() === w.title.toLowerCase(); });
+    return h("div", { cls: "li" }, art({ image: w.image, title: w.title }),
+      h("div", { style: "min-width:0" }, h("span", { cls: "k", text: w.tv ? "Series" : "Movie" }), h("b", { text: w.title }), h("div", { cls: "s", text: w.date ? (w.date >= today() ? "Coming " : "") + fmtDate(w.date, true) : "Date not announced" })),
+      on ? h("span", { cls: "note", text: "✓ On list" }) : h("button", { cls: "btn sm ghost", text: "+ Add", on: { click: function (ev) { ev.currentTarget.disabled = true; addWork(w).then(rerenderSheet); } } }));
+  }
+  function addWork(w) {
+    if (w.tv) {
+      return api("/api/search?kind=show&q=" + encodeURIComponent(w.title)).then(function (r) {
+        var best = (r.shows || []).filter(function (s) { return s.title.toLowerCase() === w.title.toLowerCase(); })[0] || (r.shows || [])[0];
+        if (best) addItem(best, "company"); else toast("Couldn’t find " + w.title + " on TVmaze.");
+      }).catch(function (e) { toast(e.message); });
+    }
+    addItem({ kind: "movie", id: workId(w), qid: w.qid, title: w.title, year: (w.date || "").slice(0, 4), image: w.image || "", release: w.date && w.date.length === 10 ? w.date : "", tagline: w.tagline || "",
+      url: w.article ? "https://en.wikipedia.org/wiki/" + encodeURIComponent(w.article.replace(/ /g, "_")) : "https://www.wikidata.org/wiki/" + w.qid }, "company");
+    return Promise.resolve();
+  }
+
+  /* ---------- background refresh of show progress ---------- */
+  function warmShows() {
+    var shows = list("show").filter(function (s) { return !S.shows[s.tvmazeId]; }).slice(0, 25);
+    var i = 0;
+    (function next() {
+      if (i >= shows.length) { render(); return; }
+      var s = shows[i++];
+      getShow(s).then(function (show) { syncShowMeta(s, show); }).catch(function () {}).then(function () { setTimeout(next, 150); });
+    })();
+  }
+
+  function fromHash() {
+    var m = location.hash.match(/^#item=(.+)$/);
+    if (m) { var id = decodeURIComponent(m[1]); if (S.items[id]) openItem(id); return; }
+    var t = location.hash.replace("#", "");
+    if (TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); }
+  }
+  window.addEventListener("popstate", function () { if (sheetId && !/^#item=/.test(location.hash)) closeSheet(true); else fromHash(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheetId) closeSheet(); });
+  document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && S.loaded) refresh(); else flush(); });
+
+  function start() {
+    loadCache();
+    shell();
+    var t = location.hash.replace("#", "");
+    if (TABS.some(function (x) { return x[0] === t; })) S.tab = t;
+    render();
+    refresh().then(function () { fromHash(); warmShows(); });
+  }
+  function boot() {
+    WdGate.open({ title: "Watchlist", kicker: "private", onReady: function (ctx) { WdApi.setSecret(ctx.secret); start(); } });
+  }
+  boot();
+})();

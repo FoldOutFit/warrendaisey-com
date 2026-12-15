@@ -1,0 +1,17 @@
+{
+  // Warren's private watchlist (/watch/). No cron: the free plan's cron triggers are used up, so a Durable Object alarm runs the checks every 2 hours.
+  // Secrets (never committed): ASSISTANT_KEY_SHA256 (same unlock as the other private apps), VAPID_PRIVATE_KEY.
+  "name": "wd-watch",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "WATCH", "class_name": "WatchStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["WatchStore"] }],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com",
+    "VAPID_SUBJECT": "mailto:wtdaisey@gmail.com",
+    "VAPID_PUBLIC_KEY": "BNO2t5nlp5EGjDw_wJf2rygC1IJzYOerjILxYonz0IiksJkSReD-sh5uVReRf3eyWAK0GFolwbgqvVTN_krgEnk"
+  }
+}
