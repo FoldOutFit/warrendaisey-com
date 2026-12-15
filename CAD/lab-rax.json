@@ -1,0 +1,260 @@
+[
+  {
+    "name": "Rack Cleat",
+    "file": "models/lab-rax/rack-cleat.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Wall Mount",
+    "quantity": "2",
+    "description": "Size: 44 × 22 × 28 mm.",
+    "kit": {
+      "downloadAll": {
+        "file": "models/lab-rax/lab-rax-all-stls.zip",
+        "label": "Download all STLs"
+      },
+      "tableNote": "The two 1U Support Extension files are alternatives: print only one version, the one that matches your rack (brass insert or bolted). The two wall mount templates are also alternatives: pick the single cleat template or the 5U template. Quantities marked (inferred) are not stated by the designer and are estimates.",
+      "parts": [
+        {
+          "name": "Rack Cleat",
+          "file": "models/lab-rax/rack-cleat.stl",
+          "quantity": "2",
+          "category": "Wall Mount"
+        },
+        {
+          "name": "Wall Cleat",
+          "file": "models/lab-rax/wall-cleat.stl",
+          "quantity": "2",
+          "category": "Wall Mount"
+        },
+        {
+          "name": "Wall Mount Spacer",
+          "file": "models/lab-rax/wall-mount-spacer.stl",
+          "quantity": "2",
+          "category": "Wall Mount"
+        },
+        {
+          "name": "Wall Mount Template (Single Cleat Template)",
+          "file": "models/lab-rax/wall-mount-template.stl",
+          "quantity": "1 (inferred)",
+          "category": "Wall Mount (installation jig)"
+        },
+        {
+          "name": "5U Wall Mount Template",
+          "file": "models/lab-rax/5u-wall-mount-template.stl",
+          "quantity": "1 (inferred)",
+          "category": "Wall Mount (installation jig)"
+        },
+        {
+          "name": "1U Support Extension (Brass Insert Version)",
+          "file": "models/lab-rax/1u-support-extension-brass-insert-version.stl",
+          "quantity": "2 (inferred)",
+          "category": "Extension"
+        },
+        {
+          "name": "1U Support Extension (Bolted Version)",
+          "file": "models/lab-rax/1u-support-extension-bolted-version.stl",
+          "quantity": "2 (inferred)",
+          "category": "Extension"
+        },
+        {
+          "name": "Stackable Handle",
+          "file": "models/lab-rax/stackable-handle.stl",
+          "quantity": "2",
+          "category": "Handles"
+        },
+        {
+          "name": "NeoPixel Top Edge (Light-Up Logo)",
+          "file": "models/lab-rax/neopixel-top-edge.stl",
+          "quantity": "1",
+          "category": "Logo"
+        },
+        {
+          "name": "NeoPixel Logo Back Cover Plate",
+          "file": "models/lab-rax/neopixel-logo-back-cover-plate.stl",
+          "quantity": "1 (inferred)",
+          "category": "Logo"
+        },
+        {
+          "name": "Bottom Drawer Rack Section (one-piece drawer base)",
+          "file": "models/lab-rax/bottom-drawer-rack-section.stl",
+          "quantity": "1",
+          "category": "Drawer"
+        },
+        {
+          "name": "Drawer",
+          "file": "models/lab-rax/drawer.stl",
+          "quantity": "1 (inferred)",
+          "category": "Drawer"
+        },
+        {
+          "name": "Drawer End Stop",
+          "file": "models/lab-rax/end-stop.stl",
+          "quantity": "2",
+          "category": "Drawer"
+        },
+        {
+          "name": "Frame Cable Holder (Cable Guide)",
+          "file": "models/lab-rax/frame-cable-holder.stl",
+          "quantity": "as needed",
+          "category": "Cable Management"
+        },
+        {
+          "name": "Cable Comb Horizontal (6 cables)",
+          "file": "models/lab-rax/cable-comb-horizontal.stl",
+          "quantity": "as needed",
+          "category": "Cable Management"
+        },
+        {
+          "name": "Cable Comb Vertical (6 cables)",
+          "file": "models/lab-rax/cable-comb-vertical.stl",
+          "quantity": "as needed",
+          "category": "Cable Management"
+        }
+      ],
+      "hardwareTitle": "Non-printed hardware",
+      "hardware": [
+        "M6 x 10 mm button head screws. Wall mount: 8 for the rack cleats and lower spacers. Each extension: 8 (4 per side). Two stackable handles: 4. Each cable guide: 2. Bottom drawer: 4 to secure the posts to the new base (these come from the standard Lab Rax build).",
+        "Wall mount: 4 screws and plugs, 3-5 mm diameter, to fix the wall cleats to the wall (more if you add a second set of cleats).",
+        "M6 brass inserts, 8 mm OD, 4 mm or 5 mm long (brass-insert rack version), or M6 nuts (nut version). These are for the base rack.",
+        "NeoPixel logo: 2 x 8-pixel NeoPixel LED bars, 2 x M3 brass inserts (OD 4-5 mm), 2 x M3 x 8 mm button head screws, breadboard jumpers, and a microcontroller or Pi (an ESP32 is suggested).",
+        "Tools: brass insert tool, 3D print glue.",
+        "The cable combs list no hardware."
+      ],
+      "credit": {
+        "designer": "Michael Klements (The DIY Life)",
+        "links": [
+          {
+            "label": "Watch the video",
+            "url": "https://www.youtube.com/watch?v=WRcS9RRtszM"
+          },
+          {
+            "label": "Read the blog post",
+            "url": "https://the-diy-life.com/lab-rax-upgrades-design-improvements-new-accessories-for-my-3d-printed-homelab/"
+          }
+        ],
+        "baseNote": "The base 5U Lab Rax rack is a separate model on MakerWorld and is not included in these files:",
+        "baseLabel": "Lab Rax 10\" Server Rack (5U) on MakerWorld",
+        "baseUrl": "https://makerworld.com/en/models/1294480-lab-rax-10-server-rack-5u"
+      }
+    }
+  },
+  {
+    "name": "Wall Cleat",
+    "file": "models/lab-rax/wall-cleat.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Wall Mount",
+    "quantity": "2",
+    "description": "Size: 44 × 22 × 42 mm."
+  },
+  {
+    "name": "Wall Mount Spacer",
+    "file": "models/lab-rax/wall-mount-spacer.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Wall Mount",
+    "quantity": "2",
+    "description": "Size: 44 × 28 × 30 mm."
+  },
+  {
+    "name": "Wall Mount Template (Single Cleat Template)",
+    "file": "models/lab-rax/wall-mount-template.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Wall Mount (installation jig)",
+    "quantity": "1 (inferred)",
+    "description": "Optional. Size: 278.5 × 44 × 2 mm. Installation jig: use this template or the other wall mount template."
+  },
+  {
+    "name": "5U Wall Mount Template",
+    "file": "models/lab-rax/5u-wall-mount-template.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Wall Mount (installation jig)",
+    "quantity": "1 (inferred)",
+    "description": "Optional. Size: 278.5 × 221.8 × 2 mm. Installation jig: use this template or the other wall mount template."
+  },
+  {
+    "name": "1U Support Extension (Brass Insert Version)",
+    "file": "models/lab-rax/1u-support-extension-brass-insert-version.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Extension",
+    "quantity": "2 (inferred)",
+    "description": "Optional. Size: 211.1 × 214.4 × 30 mm. Alternative: print either the brass insert version or the bolted version, not both."
+  },
+  {
+    "name": "1U Support Extension (Bolted Version)",
+    "file": "models/lab-rax/1u-support-extension-bolted-version.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Extension",
+    "quantity": "2 (inferred)",
+    "description": "Optional. Size: 84.1 × 240 × 30 mm. Alternative: print either the brass insert version or the bolted version, not both."
+  },
+  {
+    "name": "Stackable Handle",
+    "file": "models/lab-rax/stackable-handle.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Handles",
+    "quantity": "2",
+    "description": "Optional. Size: 28 × 170 × 37.5 mm."
+  },
+  {
+    "name": "NeoPixel Top Edge (Light-Up Logo)",
+    "file": "models/lab-rax/neopixel-top-edge.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Logo",
+    "quantity": "1",
+    "description": "Optional. Size: 282.2 × 61.1 × 40.2 mm."
+  },
+  {
+    "name": "NeoPixel Logo Back Cover Plate",
+    "file": "models/lab-rax/neopixel-logo-back-cover-plate.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Logo",
+    "quantity": "1 (inferred)",
+    "description": "Optional. Size: 134 × 26.3 × 5 mm."
+  },
+  {
+    "name": "Bottom Drawer Rack Section (one-piece drawer base)",
+    "file": "models/lab-rax/bottom-drawer-rack-section.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Drawer",
+    "quantity": "1",
+    "description": "Optional. Size: 282.2 × 240 × 55 mm."
+  },
+  {
+    "name": "Drawer",
+    "file": "models/lab-rax/drawer.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Drawer",
+    "quantity": "1 (inferred)",
+    "description": "Optional. Size: 249 × 205 × 27.5 mm."
+  },
+  {
+    "name": "Drawer End Stop",
+    "file": "models/lab-rax/end-stop.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Drawer",
+    "quantity": "2",
+    "description": "Optional. Size: 12.2 × 15 × 4 mm."
+  },
+  {
+    "name": "Frame Cable Holder (Cable Guide)",
+    "file": "models/lab-rax/frame-cable-holder.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Cable Management",
+    "quantity": "as needed",
+    "description": "Optional. Size: 28 × 28 × 44 mm."
+  },
+  {
+    "name": "Cable Comb Horizontal (6 cables)",
+    "file": "models/lab-rax/cable-comb-horizontal.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Cable Management",
+    "quantity": "as needed",
+    "description": "Optional. Size: 83.8 × 42 × 7 mm."
+  },
+  {
+    "name": "Cable Comb Vertical (6 cables)",
+    "file": "models/lab-rax/cable-comb-vertical.stl",
+    "group": "Lab Rax Upgrades",
+    "subgroup": "Cable Management",
+    "quantity": "as needed",
+    "description": "Optional. Size: 83.8 × 42 × 13.8 mm."
+  }
+]

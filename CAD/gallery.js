@@ -322,6 +322,140 @@ function bindSectionNav(sections) {
   };
 }
 
+function extLink(href, label) {
+  const a = creditLink(href, label);
+  return a;
+}
+
+function renderKit(kit) {
+  const wrap = document.createElement("div");
+  wrap.className = "kit";
+
+  if (Array.isArray(kit.parts) && kit.parts.length) {
+    const block = document.createElement("div");
+    block.className = "kit-block";
+    const h = document.createElement("h3");
+    h.className = "subgroup-title kit-title";
+    h.textContent = "Parts list";
+    block.appendChild(h);
+    if (kit.tableNote) {
+      const note = document.createElement("p");
+      note.className = "group-note kit-note";
+      note.textContent = kit.tableNote;
+      block.appendChild(note);
+    }
+    const scroll = document.createElement("div");
+    scroll.className = "kit-table-wrap";
+    const table = document.createElement("table");
+    table.className = "kit-table";
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    for (const label of ["Part", "Quantity", "STL download"]) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = label;
+      hr.appendChild(th);
+    }
+    thead.appendChild(hr);
+    table.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    for (const part of kit.parts) {
+      if (!part || !part.name || !part.file) continue;
+      const tr = document.createElement("tr");
+      const tdName = document.createElement("th");
+      tdName.scope = "row";
+      tdName.textContent = part.name;
+      if (part.category) {
+        const cat = document.createElement("span");
+        cat.className = "kit-cat";
+        cat.textContent = part.category;
+        tdName.appendChild(cat);
+      }
+      const tdQty = document.createElement("td");
+      tdQty.className = "kit-qty";
+      tdQty.textContent = part.quantity === undefined || part.quantity === null ? "" : String(part.quantity);
+      const tdDl = document.createElement("td");
+      const a = document.createElement("a");
+      a.className = "kit-dl";
+      a.href = part.file;
+      a.setAttribute("download", filenameFromPath(part.file));
+      a.textContent = "Download STL";
+      tdDl.appendChild(a);
+      tr.append(tdName, tdQty, tdDl);
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    scroll.appendChild(table);
+    block.appendChild(scroll);
+    if (kit.downloadAll && kit.downloadAll.file) {
+      const dw = document.createElement("div");
+      dw.className = "group-extras kit-bottom-download";
+      const all = document.createElement("a");
+      all.className = "group-extra kit-download-all";
+      all.href = kit.downloadAll.file;
+      all.setAttribute("download", filenameFromPath(kit.downloadAll.file));
+      all.textContent = kit.downloadAll.label || "Download all";
+      dw.appendChild(all);
+      block.appendChild(dw);
+    }
+    wrap.appendChild(block);
+  }
+
+  if (Array.isArray(kit.hardware) && kit.hardware.length) {
+    const block = document.createElement("div");
+    block.className = "kit-block";
+    const h = document.createElement("h3");
+    h.className = "subgroup-title kit-title";
+    h.textContent = kit.hardwareTitle || "Hardware";
+    block.appendChild(h);
+    const ul = document.createElement("ul");
+    ul.className = "kit-hardware";
+    for (const item of kit.hardware) {
+      const li = document.createElement("li");
+      li.textContent = item;
+      ul.appendChild(li);
+    }
+    block.appendChild(ul);
+    wrap.appendChild(block);
+  }
+
+  const c = kit.credit;
+  if (c && typeof c === "object") {
+    const block = document.createElement("div");
+    block.className = "kit-block kit-credit";
+    const h = document.createElement("h3");
+    h.className = "subgroup-title kit-title";
+    h.textContent = "Credit";
+    block.appendChild(h);
+    if (c.designer) {
+      const p = document.createElement("p");
+      appendText(p, "Designed by " + c.designer + ".");
+      block.appendChild(p);
+    }
+    if (Array.isArray(c.links) && c.links.length) {
+      const p = document.createElement("p");
+      c.links.forEach((l, i) => {
+        if (!l || !l.url) return;
+        if (p.childNodes.length) appendText(p, " · ");
+        p.appendChild(extLink(l.url, l.label || l.url));
+      });
+      block.appendChild(p);
+    }
+    if (c.baseNote || c.baseUrl) {
+      const p = document.createElement("p");
+      if (c.baseNote) appendText(p, c.baseNote + " ");
+      if (c.baseUrl) {
+        const a = extLink(c.baseUrl, c.baseLabel || c.baseUrl);
+        p.appendChild(a);
+        appendText(p, ".");
+      }
+      block.appendChild(p);
+    }
+    wrap.appendChild(block);
+  }
+  return wrap;
+}
+
 function renderGallery(models) {
   const root = document.getElementById("gallery");
   root.innerHTML = "";
@@ -356,6 +490,18 @@ function renderGallery(models) {
       note.className = "group-note";
       note.textContent = group.note;
       section.appendChild(note);
+    }
+    const kitTop = group.models.map((m) => m.kit).find((k) => k && typeof k === "object");
+    if (kitTop && kitTop.downloadAll && kitTop.downloadAll.file) {
+      const wrap = document.createElement("div");
+      wrap.className = "group-extras kit-top-download";
+      const link = document.createElement("a");
+      link.className = "group-extra kit-download-all";
+      link.href = kitTop.downloadAll.file;
+      link.setAttribute("download", filenameFromPath(kitTop.downloadAll.file));
+      link.textContent = kitTop.downloadAll.label || "Download all";
+      wrap.appendChild(link);
+      section.appendChild(wrap);
     }
     if (group.extras) {
       const extrasWrap = document.createElement("div");
@@ -410,6 +556,18 @@ function renderGallery(models) {
         desc.textContent = model.description;
         body.appendChild(desc);
       }
+      if (model.quantity !== undefined && model.quantity !== null && model.quantity !== "") {
+        const qty = document.createElement("p");
+        qty.className = "card-qty";
+        const qtyLabel = document.createElement("span");
+        qtyLabel.className = "card-qty-label";
+        qtyLabel.textContent = "Quantity needed";
+        const qtyValue = document.createElement("span");
+        qtyValue.className = "card-qty-value";
+        qtyValue.textContent = String(model.quantity);
+        qty.append(qtyLabel, qtyValue);
+        body.appendChild(qty);
+      }
       const cardAttr = model.cardAttribution || null;
       if (cardAttr) {
         body.appendChild(renderCredit(cardAttr, "card-credit"));
@@ -451,6 +609,8 @@ function renderGallery(models) {
     }
 
     if (grid) section.appendChild(grid);
+    const kit = group.models.map((m) => m.kit).find((k) => k && typeof k === "object");
+    if (kit) section.appendChild(renderKit(kit));
     root.appendChild(section);
   }
 
@@ -638,10 +798,27 @@ function observePreviews(els) {
   for (const el of els) observer.observe(el);
 }
 
-function init(models) {
-  const root = document.getElementById("gallery");
+const KIT_SRC = "lab-rax.json";
+
+async function loadKitModels() {
+  // Extra section data kept outside the encrypted model list.
   try {
-    renderGallery(Array.isArray(models) ? models : (models && models.models) || []);
+    const res = await fetch(`${KIT_SRC}?v=${Date.now()}`, { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : (data && data.models) || [];
+    return Array.isArray(list) ? list : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+async function init(models) {
+  const root = document.getElementById("gallery");
+  const base = Array.isArray(models) ? models : (models && models.models) || [];
+  const extra = await loadKitModels();
+  try {
+    renderGallery(base.concat(extra));
   } catch (err) {
     console.error(err);
     root.innerHTML = '<p class="error">The model list couldn’t be loaded.</p><button type="button" class="download" id="gallery-retry">Retry</button>';

@@ -603,3 +603,90 @@ html.cad-unlocked #gallery-content { display: block; }
   .skip { background: #171c26; color: #f3f1ea; }
 }
 .toast[hidden] { display: none; }
+
+/* Lab Rax Upgrades kit section (quantity badges, parts table, hardware, credit). */
+.card-qty {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .2rem .5rem;
+  margin-top: .7rem;
+  padding: .3rem .7rem .25rem;
+  border-radius: 999px;
+  background: var(--gold-soft);
+  color: var(--navy);
+  font-size: .92rem;
+}
+.card-qty-label {
+  font-family: var(--label);
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.card-qty-value { font-weight: 700; }
+
+.kit { margin-top: 2.2rem; display: grid; gap: 1.4rem; }
+.kit-block {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 1.2rem 1.3rem 1.3rem;
+  box-shadow: 0 16px 36px rgba(15, 28, 48, .08);
+}
+.kit-title { margin: 0 0 .8rem; font-size: 1.35rem; }
+.kit-note { margin-bottom: 1rem; }
+.kit-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.kit-table { width: 100%; border-collapse: collapse; font-size: .98rem; }
+.kit-table th, .kit-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: .65rem .7rem;
+  border-bottom: 1px solid var(--line);
+}
+.kit-table thead th {
+  font-family: var(--label);
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: #9a4a2e;
+  white-space: nowrap;
+}
+.kit-table tbody th { font-weight: 600; color: var(--navy); }
+.kit-table tbody tr:last-child th, .kit-table tbody tr:last-child td { border-bottom: 0; }
+.kit-cat {
+  display: block;
+  font-weight: 400;
+  font-size: .84rem;
+  color: var(--muted);
+}
+.kit-qty { white-space: nowrap; }
+.kit-dl {
+  display: inline-block;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--navy);
+}
+.kit-bottom-download { margin: 1.1rem 0 0; }
+.kit-hardware { margin: 0; padding-left: 1.2rem; color: var(--ink); }
+.kit-hardware li + li { margin-top: .45rem; }
+.kit-credit p { color: var(--muted); max-width: 46rem; }
+.kit-credit p + p { margin-top: .4rem; }
+.kit-credit a { color: var(--navy); font-weight: 600; }
+
+@media (max-width: 620px) {
+  .kit-block { padding: 1rem .9rem 1.1rem; }
+  .kit-table th, .kit-table td { padding: .6rem .45rem; }
+  .kit-table { font-size: .92rem; }
+}
+
+@media (prefers-color-scheme: dark) {
+  .card-qty { background: #3a3424; color: #f3f1ea; }
+  .kit-block { background: #171c26; border-color: #2d3444; box-shadow: none; }
+  .kit-table th, .kit-table td { border-color: #2d3444; }
+  .kit-table thead th { color: #e7b89a; }
+  .kit-table tbody th, .kit-dl, .kit-credit a { color: #d5e2ff; }
+  .kit-cat, .kit-credit p { color: #b7c0ce; }
+  .kit-hardware { color: #f3f1ea; }
+}
