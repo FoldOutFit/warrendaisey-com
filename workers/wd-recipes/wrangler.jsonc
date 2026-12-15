@@ -4,6 +4,9 @@
   "compatibility_date": "2026-12-05",
   "workers_dev": true,
   "ai": { "binding": "AI" },
+  // Lines up cookbook saves from different devices. SQLite-backed, free plan.
+  "durable_objects": { "bindings": [{ "name": "BOOK", "class_name": "BookStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BookStore"] }],
   // Live RECIPES namespace. Do not create another one, and do not change ASSISTANT_KEY_SHA256.
   "kv_namespaces": [
     {

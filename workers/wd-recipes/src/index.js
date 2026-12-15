@@ -1,6 +1,6 @@
 import { guard, json } from "../../lib/http.js";
 import { asRecipeDrafts, extractJson } from "../../lib/jsontext.js";
-import { packBook, photoRecipe, unpackBook } from "../../lib/recipesbook.js";
+import { mergeBooks, sanitizeBook, sanitizeRecipe, sanitizeTombstones, packBook, photoRecipe, recipeFingerprint, unpackBook } from "../../lib/recipesbook.js";
 import { applyModelFill, completeLocally, normalizeDraft, sectionGaps } from "../../lib/recipeparts.js";
 import { assignFrames, fetchVideo } from "./video.js";
 import { complete as completeTrip } from "./travel.js";
@@ -192,6 +192,148 @@ async function readBook(env) {
 async function imageHash(url) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(url));
   return [...new Uint8Array(digest).slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/* Book sync, version 2. Every save is merged into the stored book recipe by
+   recipe (see mergeBooks), so a device can never overwrite recipes it does not
+   hold. When a merge removes or replaces a stored recipe, the book as it was
+   is kept as book:bak:<n> (the last 10), so an older copy can be recovered. */
+async function keepBackup(env, prev) {
+  if (!prev) return;
+  try {
+    const n = Number(await env.RECIPES.get("book:bak:n")) || 0;
+    const next = n + 1;
+    await env.RECIPES.put("book:bak:" + (next % 10), JSON.stringify({ savedAt: Date.now(), index: prev }));
+    await env.RECIPES.put("book:bak:n", String(next));
+  } catch (err) { /* a missed backup never blocks a save */ }
+}
+
+function fingerprints(book) {
+  const map = {};
+  for (const recipe of (book && book.recipes) || []) map[recipe.id] = recipeFingerprint(recipe);
+  return map;
+}
+
+function tombMap(book) {
+  const map = {};
+  for (const item of (book && book.deleted) || []) if (item && item.id) map[item.id] = Number(item.deletedAt) || 0;
+  return map;
+}
+
+function bookView(book) {
+  return { ...book, deleted: book.deleted || [], order: book.order || null, v: 2 };
+}
+
+/* input.base (new app): { recipes: {id: updatedAt}, deleted: {id: deletedAt} },
+   what this device last received from the server.
+   input.prints (new app): {id: fingerprint} of each recipe as last received.
+   An older app sends neither: then a recipe missing from its copy is never a
+   delete, and a recipe identical to the stored one is never an edit. */
+export async function syncBook(env, input) {
+  const storedIndex = await env.RECIPES.get("book:index", "json");
+  const stored = await readBook(env);
+  const incoming = sanitizeBook(input);
+  const rawById = new Map();
+  (Array.isArray(input.recipes) ? input.recipes : []).forEach((item, i) => {
+    const clean = sanitizeRecipe(item, i);
+    if (clean && !rawById.has(clean.id)) rawById.set(clean.id, item);
+  });
+  const base = input.base && typeof input.base === "object" ? input.base : null;
+  const prints = input.prints && typeof input.prints === "object" ? input.prints : null;
+  const storedPrints = fingerprints(stored);
+  const storedById = new Map(stored.recipes.map((r) => [r.id, r]));
+  const storedTombs = tombMap(stored);
+  const bookAt = Number(input.updatedAt) || 0;
+  const now = Date.now();
+
+  const recipes = incoming.recipes.map((recipe) => {
+    if (Number(recipe.updatedAt) > 0) return recipe;
+    const known = storedById.has(recipe.id);
+    const same = known && storedPrints[recipe.id] === recipeFingerprint(recipe);
+    const storedAt = known ? Number(storedById.get(recipe.id).updatedAt) || 1 : 0;
+    if (prints && typeof prints[recipe.id] === "string") {
+      // Saved by the new app before it had per-recipe times.
+      if (prints[recipe.id] === recipeFingerprint(recipe) && known) return { ...recipe, updatedAt: storedAt };
+      return { ...recipe, updatedAt: now };
+    }
+    if (same) return { ...recipe, updatedAt: storedAt };
+    if (known) return { ...recipe, updatedAt: Math.max(bookAt, storedAt + 1) };
+    if (storedTombs[recipe.id]) return { ...recipe, updatedAt: 1 };
+    return { ...recipe, updatedAt: Math.max(bookAt, Number(recipe.createdAt) || 0) || now };
+  }).map((recipe) => {
+    // A device whose browser dropped a photo (storage full) must not erase the stored photo.
+    const raw = rawById.get(recipe.id) || {};
+    const have = storedById.get(recipe.id);
+    if (!recipe.image && raw.imageRemoved !== true && have && have.image) return { ...recipe, image: have.image };
+    return recipe;
+  });
+
+  const deleted = Object.entries(sanitizeTombstones(input.deleted)).map(([id, deletedAt]) => ({ id, deletedAt }));
+  const deletedIds = new Set(deleted.map((d) => d.id));
+  const incomingIds = new Set(recipes.map((r) => r.id));
+  if (base && base.recipes && typeof base.recipes === "object") {
+    for (const id of Object.keys(base.recipes)) {
+      if (incomingIds.has(id) || deletedIds.has(id)) continue;
+      deleted.push({ id, deletedAt: now });
+    }
+  }
+
+  const merged = mergeBooks(
+    { ...stored, legacyAt: Number(stored.updatedAt) || 0 },
+    { ...incoming, recipes, deleted, legacyAt: bookAt },
+    { now }
+  );
+  const shape = (book) => JSON.stringify({ r: book.recipes, d: book.deleted || [], o: book.order || null });
+  if (shape(stored) !== shape(merged)) {
+    const changedStored = stored.recipes.some((r) => {
+      const next = merged.recipes.find((m) => m.id === r.id);
+      return !next || recipeFingerprint(next) !== recipeFingerprint(r);
+    });
+    if (changedStored) await keepBackup(env, storedIndex);
+    const saved = await writeBook(env, { ...merged, updatedAt: now });
+    return bookView({ ...saved, deleted: merged.deleted || [], order: merged.order || null });
+  }
+  return bookView(stored);
+}
+
+/* One Durable Object holds the sync in line, so two devices saving at the same
+   moment are merged one after the other instead of one overwriting the other. */
+export class BookStore {
+  constructor(state, env) {
+    this.state = state;
+    this.env = env;
+    this.chain = Promise.resolve();
+  }
+  fetch(request) {
+    const run = this.chain.then(() => this.handle(request));
+    this.chain = run.catch(() => {});
+    return run;
+  }
+  async handle(request) {
+    if (request.method === "GET") {
+      try {
+        return Response.json(bookView(await readBook(this.env)));
+      } catch (err) {
+        return Response.json({ error: "Couldn’t open the cookbook." }, { status: 502 });
+      }
+    }
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") return Response.json({ error: "Send the cookbook as JSON." }, { status: 400 });
+    try {
+      return Response.json(await syncBook(this.env, body));
+    } catch (err) {
+      if (/limit|429|too many/i.test(String(err && err.message || ""))) return Response.json({ error: "Not found." }, { status: 503 });
+      return Response.json({ error: "Couldn’t save the cookbook." }, { status: 502 });
+    }
+  }
+}
+
+async function viaBook(env, request, origin) {
+  if (!env.BOOK) return null;
+  const stub = env.BOOK.get(env.BOOK.idFromName("cookbook"));
+  const res = await stub.fetch(request);
+  const data = await res.json().catch(() => ({}));
+  return json(data, res.status, origin);
 }
 
 /* KV allows a limited number of writes a day. Only photos that are new or
@@ -763,7 +905,9 @@ export default {
     if (url.pathname === "/api/book" && request.method === "GET") {
       if (!env.RECIPES) return json({ error: "Bind a KV namespace as RECIPES on wd-recipes." }, 503, origin);
       try {
-        return json(await readBook(env), 200, origin);
+        const viaDo = await viaBook(env, new Request("https://book/book", { method: "GET" }), origin);
+        if (viaDo) return viaDo;
+        return json(bookView(await readBook(env)), 200, origin);
       } catch (err) {
         return json({ error: "Couldn’t open the cookbook." }, 502, origin);
       }
@@ -775,7 +919,9 @@ export default {
       const input = await request.json().catch(() => null);
       if (!input || typeof input !== "object") return json({ error: "Send the cookbook as JSON." }, 400, origin);
       try {
-        return json(await writeBook(env, input), 200, origin);
+        const viaDo = await viaBook(env, new Request("https://book/book", { method: "PUT", body: JSON.stringify(input) }), origin);
+        if (viaDo) return viaDo;
+        return json(await syncBook(env, input), 200, origin);
       } catch (err) {
         // Storage busy or over its daily limit: the book stays on the device and syncs later.
         if (/limit|429|too many/i.test(String(err && err.message || ""))) return json({ error: "Not found." }, 503, origin);

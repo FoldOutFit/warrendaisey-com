@@ -3065,7 +3065,10 @@
     recipe.servingsEstimated = !!(servings && edit.servingsWas && edit.servings.trim() === edit.servingsOrig);
     recipe.minutes = minutes;
     recipe.servings = servings;
-    if (edit.imageChanged) recipe.image = edit.image;
+    if (edit.imageChanged) {
+      recipe.image = edit.image;
+      if (edit.image) delete recipe.imageRemoved; else recipe.imageRemoved = true;
+    }
     recipe.title = title;
     recipe.chapter = edit.chapter;
     recipe.ingredients = ingredients;
@@ -3215,7 +3218,137 @@
       return copy;
     });
   }
+  /* ---------- Cross-device sync bookkeeping ----------
+     Each recipe carries updatedAt (when it was last changed on any device).
+     A delete leaves a tombstone {id, deletedAt}. syncBase is what this device
+     last received from the server, so a recipe that was on the server and is
+     gone here is reported as a delete, while a recipe that never reached the
+     server is simply uploaded. */
+  var SYNC_KEY = "wd-recipes-sync-v2";
+  var MIRROR_KEY = "wd-recipes-book-mirror";
+  var deletedList = [];
+  var syncBase = null;
+  var syncDirty = false;
+  var idbOk = null;
+
+  function stampOf(recipe) {
+    var t = Number(recipe && recipe.updatedAt);
+    if (t > 0) return t;
+    var c = Number(recipe && recipe.createdAt);
+    return c > 0 ? c : 1;
+  }
+  function markChanged(recipe) {
+    if (!recipe) return;
+    recipe.updatedAt = Math.max(Date.now(), stampOf(recipe) + 1);
+    delete recipe.imageRemoved;
+    if (!recipe.image) recipe.imageRemoved = true;
+  }
+  // Marks every recipe whose content changed since the last save, and records deletes.
+  var lastPrints = null;
+  function fingerprint(recipe) {
+    var copy = {};
+    Object.keys(recipe || {}).forEach(function (k) {
+      if (k === "updatedAt" || k === "filling" || k === "summaryError") return;
+      copy[k] = recipe[k];
+    });
+    try { return JSON.stringify(copy); } catch (e) { return String(Math.random()); }
+  }
+  function printsOf(list) {
+    var map = {};
+    (list || []).forEach(function (r) { if (r && r.id) map[r.id] = fingerprint(r); });
+    return map;
+  }
+  function trackChanges() {
+    var now = printsOf(recipes);
+    if (lastPrints) {
+      var t = Date.now();
+      recipes.forEach(function (r) {
+        if (!r || !r.id) return;
+        if (lastPrints[r.id] !== undefined && lastPrints[r.id] !== now[r.id]) {
+          r.updatedAt = Math.max(t, stampOf(r) + 1);
+          syncDirty = true;
+        } else if (lastPrints[r.id] === undefined) {
+          if (!(Number(r.updatedAt) > 0)) r.updatedAt = Math.max(t, Number(r.createdAt) || t);
+          // Added again after a delete on this device.
+          deletedList = deletedList.filter(function (d) { return d.id !== r.id; });
+          syncDirty = true;
+        }
+      });
+      var have = {};
+      recipes.forEach(function (r) { if (r && r.id) have[r.id] = true; });
+      Object.keys(lastPrints).forEach(function (id) {
+        if (have[id]) return;
+        deletedList = deletedList.filter(function (d) { return d.id !== id; });
+        deletedList.push({ id: id, deletedAt: t });
+        syncDirty = true;
+      });
+    }
+    lastPrints = now;
+  }
+  function syncMeta() {
+    return { deleted: deletedList, base: syncBase, dirty: syncDirty };
+  }
+  function readSyncMeta(meta) {
+    if (!meta || typeof meta !== "object") return;
+    if (Array.isArray(meta.deleted)) deletedList = meta.deleted.filter(function (d) { return d && d.id; });
+    if (meta.base && typeof meta.base === "object") syncBase = meta.base;
+    if (meta.dirty === true) syncDirty = true;
+  }
+
+  /* IndexedDB copy of the book. It holds far more than localStorage, so photos
+     are not dropped when the browser's localStorage fills up. */
+  function idbOpen() {
+    return new Promise(function (resolve, reject) {
+      if (!window.indexedDB) { reject(new Error("no idb")); return; }
+      var req = indexedDB.open("wd-recipes", 1);
+      req.onupgradeneeded = function () { try { req.result.createObjectStore("book"); } catch (e) {} };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+  function idbPut(value) {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction("book", "readwrite");
+        tx.objectStore("book").put(value, "book");
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = function () { reject(tx.error); };
+      });
+    });
+  }
+  function idbGet() {
+    return idbOpen().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction("book", "readonly");
+        var req = tx.objectStore("book").get("book");
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
+  }
+  var idbWarned = false;
+  function mirrorSave(payload) {
+    var copy = { updatedAt: payload.updatedAt, recipes: payload.recipes, sync: syncMeta(), savedAt: Date.now() };
+    try { localStorage.setItem(MIRROR_KEY, JSON.stringify(copy)); } catch (e) {}
+    idbPut(copy).then(function () { idbOk = true; }, function () {
+      idbOk = false;
+      if (!idbWarned) { idbWarned = true; }
+    });
+  }
+  function mirrorLoad() {
+    var best = null;
+    try {
+      var m = JSON.parse(localStorage.getItem(MIRROR_KEY) || "null");
+      if (m && Array.isArray(m.recipes)) best = m;
+    } catch (e) {}
+    return idbGet().then(function (v) {
+      if (v && Array.isArray(v.recipes) && (!best || (Number(v.savedAt) || 0) >= (Number(best.savedAt) || 0))) best = v;
+      return best;
+    }, function () { return best; });
+  }
+
   function saveLocal() {
+    if (!preview() && !savingQuiet) trackChanges();
     var payload = {
       updatedAt: updatedAt,
       recipes: packRecipes(),
@@ -3239,6 +3372,12 @@
       } catch (err) { /* the book is still in memory */ }
     }
     try { localStorage.setItem(PREF, singlePref ? "1" : "0"); } catch (e) {}
+    if (!preview()) {
+      lastPrints = printsOf(recipes);
+      mirrorSave(payload);
+      try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncMeta())); } catch (e) {}
+      if (syncDirty) scheduleSync(400);
+    }
   }
   function loadLocal() {
     try { singlePref = localStorage.getItem(PREF) === "1"; } catch (e) { singlePref = false; }
@@ -3248,6 +3387,8 @@
       if (!saved) return;
       if (Array.isArray(saved.recipes)) recipes = saved.recipes;
       updatedAt = Number(saved.updatedAt) || 0;
+      lastPrints = printsOf(recipes);
+      try { readSyncMeta(JSON.parse(localStorage.getItem(SYNC_KEY) || "null")); } catch (e) {}
       open = !!saved.open;
       page = clamp(Number(saved.page) || 0);
       if (saved.draft && typeof saved.draft === "object") draft = saved.draft;
@@ -3261,58 +3402,229 @@
     } catch (e) { /* ignore a broken cache */ }
   }
   function bookPending(res) {
-    if (!res || res.status === 404 || res.status === 503) return "On this device, cloud sync pending";
+    if (!res || res.status === 404 || res.status === 503) return "Offline, will sync";
     var err = res.json && res.json.error;
-    if (!err || err === "Not found.") return "On this device, cloud sync pending";
+    if (!err || err === "Not found.") return "Offline, will sync";
+    if (res.status === 401) return "Unlock again to sync";
     return err;
   }
-  function pushBook() {
-    if (preview() || !window.WdApi) return;
-    var sent = updatedAt;
-    WdApi.request("recipes", "/api/book", { method: "PUT", body: { updatedAt: updatedAt, recipes: packRecipes() } }).then(function (res) {
-      if (!res.ok) {
-        syncNote = bookPending(res);
-        paintNote();
+
+  /* Merge a server copy into this device's book without dropping recipes.
+     Newer updatedAt wins per recipe; a tombstone removes a recipe unless the
+     recipe was changed after the delete. */
+  function tombMap(list) {
+    var map = {};
+    (Array.isArray(list) ? list : []).forEach(function (d) {
+      if (!d || !d.id) return;
+      var at = Number(d.deletedAt) || 0;
+      if (!(map[d.id] >= at)) map[d.id] = at;
+    });
+    return map;
+  }
+  function mergeInto(remote) {
+    var remoteList = Array.isArray(remote.recipes) ? remote.recipes : [];
+    var remoteLegacy = Number(remote.updatedAt) || 0;
+    var tombs = tombMap(deletedList);
+    var rt = tombMap(remote.deleted);
+    Object.keys(rt).forEach(function (id) { if (!(tombs[id] >= rt[id])) tombs[id] = rt[id]; });
+    var localById = {};
+    recipes.forEach(function (r) { if (r && r.id) localById[r.id] = r; });
+    var remoteById = {};
+    remoteList.forEach(function (r) { if (r && r.id) remoteById[r.id] = r; });
+    var picked = {};
+    var ids = [];
+    recipes.forEach(function (r) { if (r && r.id && ids.indexOf(r.id) === -1) ids.push(r.id); });
+    remoteList.forEach(function (r, i) {
+      if (!r || !r.id || ids.indexOf(r.id) !== -1) return;
+      var at = ids.length;
+      for (var j = i - 1; j >= 0; j--) {
+        var prev = remoteList[j] && remoteList[j].id;
+        var k = prev ? ids.indexOf(prev) : -1;
+        if (k !== -1) { at = k + 1; break; }
+      }
+      ids.splice(at, 0, r.id);
+    });
+    ids.forEach(function (id) {
+      var l = localById[id];
+      var m = remoteById[id];
+      var choice = null;
+      if (l && m) {
+        var la = Number(l.updatedAt) > 0 ? Number(l.updatedAt) : (updatedAt || stampOf(l));
+        var ma = Number(m.updatedAt) > 0 ? Number(m.updatedAt) : remoteLegacy;
+        choice = la > ma ? l : m;
+        var other = choice === l ? m : l;
+        if (!choice.image && !choice.imageRemoved && other.image) {
+          choice = Object.assign({}, choice, { image: other.image });
+        }
+      } else if (l) {
+        choice = l;
+      } else if (m) {
+        choice = m;
+      }
+      if (!choice) return;
+      var at = Number(choice.updatedAt) > 0 ? Number(choice.updatedAt)
+        : (l ? (updatedAt || stampOf(choice)) : remoteLegacy);
+      if (tombs[id] && tombs[id] >= at) return;
+      picked[id] = choice;
+    });
+    var next = ids.filter(function (id) { return picked[id]; }).map(function (id) { return picked[id]; });
+    var live = {};
+    next.forEach(function (r) { live[r.id] = true; });
+    deletedList = Object.keys(tombs).filter(function (id) { return !live[id]; }).map(function (id) { return { id: id, deletedAt: tombs[id] }; });
+    var before = JSON.stringify(recipes);
+    recipes = next;
+    return before !== JSON.stringify(recipes);
+  }
+  function serverBase(remote) {
+    var b = { recipes: {}, deleted: {} };
+    (remote.recipes || []).forEach(function (r) { if (r && r.id) b.recipes[r.id] = Number(r.updatedAt) || 0; });
+    (remote.deleted || []).forEach(function (d) { if (d && d.id) b.deleted[d.id] = Number(d.deletedAt) || 0; });
+    return b;
+  }
+  function contentKey(recipe) {
+    var copy = {};
+    Object.keys(recipe || {}).sort().forEach(function (k) {
+      if (k === "updatedAt" || k === "filling" || k === "summaryError") return;
+      copy[k] = recipe[k];
+    });
+    try { return JSON.stringify(copy); } catch (e) { return ""; }
+  }
+  function sameAsServer(remote) {
+    var rl = Array.isArray(remote.recipes) ? remote.recipes : [];
+    if (rl.length !== recipes.length) return false;
+    var byId = {};
+    rl.forEach(function (r) { if (r && r.id) byId[r.id] = r; });
+    for (var i = 0; i < recipes.length; i++) {
+      var r = recipes[i];
+      if (!r || !byId[r.id] || contentKey(r) !== contentKey(byId[r.id])) return false;
+    }
+    var ta = tombMap(deletedList), tb = tombMap(remote.deleted);
+    var ka = Object.keys(ta), kb = Object.keys(tb);
+    return ka.length === kb.length && ka.every(function (id) { return tb[id] !== undefined; });
+  }
+  function pushPayload() {
+    return {
+      v: 2,
+      updatedAt: updatedAt,
+      recipes: packRecipes(),
+      deleted: deletedList,
+      base: syncBase || { recipes: {}, deleted: {} }
+    };
+  }
+
+  var syncTimer = 0;
+  var syncRunning = false;
+  var syncAgain = false;
+  var retryDelay = 0;
+  var retryTimer = 0;
+  var savingQuiet = false;
+  function setNote(text) {
+    syncNote = text;
+    paintNote();
+  }
+  function scheduleSync(delay) {
+    if (preview() || savingQuiet) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () { syncNow(); }, delay == null ? 300 : delay);
+  }
+  function scheduleRetry() {
+    clearTimeout(retryTimer);
+    retryDelay = Math.min(retryDelay ? retryDelay * 2 : 5000, 120000);
+    retryTimer = setTimeout(function () { syncNow(); }, retryDelay);
+  }
+  function pushBook() { syncDirty = true; scheduleSync(200); }
+  function syncBook() { return syncNow(); }
+
+  // Saves without starting another sync.
+  function saveLocalQuiet() {
+    var wasDirty = syncDirty;
+    savingQuiet = true;
+    try { saveLocal(); } finally { savingQuiet = false; }
+    syncDirty = wasDirty;
+    try { localStorage.setItem(SYNC_KEY, JSON.stringify(syncMeta())); } catch (e) {}
+  }
+
+  /* One sync: pull the full book, merge it here, and if the server is missing
+     anything this device has, send this device's copy, which the server merges
+     the same way. Nothing is replaced wholesale, so no recipe is lost. */
+  function syncNow() {
+    if (preview() || !window.WdApi) return Promise.resolve();
+    if (syncRunning) { syncAgain = true; return Promise.resolve(); }
+    if (navigator.onLine === false) { setNote("Offline, will sync"); scheduleRetry(); return Promise.resolve(); }
+    syncRunning = true;
+    clearTimeout(retryTimer);
+    setNote("Syncing");
+    var failed = false;
+    var failedRes = null;
+    return WdApi.request("recipes", "/api/book").then(function (res) {
+      if (!res.ok || !res.json || !Array.isArray(res.json.recipes)) {
+        failed = true;
+        failedRes = res;
         return;
       }
-      if (updatedAt === sent && res.json) {
-        updatedAt = Number(res.json.updatedAt) || updatedAt;
-        if (Array.isArray(res.json.recipes)) recipes = res.json.recipes;
-        saveLocal();
+      var remote = res.json;
+      var viewBefore = JSON.stringify(recipes);
+      if (remote.v === 2) mergeInto(remote);
+      else legacyMerge(remote);
+      syncBase = remote.v === 2 ? serverBase(remote) : syncBase;
+      var needPush = syncDirty || (remote.v === 2 ? !sameAsServer(remote) : (Number(remote.updatedAt) || 0) < updatedAt);
+      lastPrints = printsOf(recipes);
+      saveLocalQuiet();
+      if (viewBefore !== JSON.stringify(recipes)) { page = clamp(page); render(); }
+      if (!needPush) {
+        syncDirty = false;
+        saveLocalQuiet();
+        retryDelay = 0;
+        setNote("Synced");
+        return;
       }
-      syncNote = "Saved across your devices.";
-      paintNote();
-    }, function () {
-      syncNote = "On this device, cloud sync pending";
-      paintNote();
+      var sentContent = JSON.stringify(recipes.map(contentKey)) + JSON.stringify(deletedList);
+      return WdApi.request("recipes", "/api/book", { method: "PUT", body: remote.v === 2 ? pushPayload() : { updatedAt: updatedAt, recipes: packRecipes() } }).then(function (put) {
+        if (!put.ok || !put.json || !Array.isArray(put.json.recipes)) {
+          failed = true;
+          failedRes = put;
+          return;
+        }
+        var viewWas = JSON.stringify(recipes);
+        if (put.json.v === 2) {
+          mergeInto(put.json);
+          syncBase = serverBase(put.json);
+        }
+        var nowContent = JSON.stringify(recipes.map(contentKey)) + JSON.stringify(deletedList);
+        // Something changed here while the save was on its way: go again.
+        var changedMeanwhile = nowContent !== sentContent && (put.json.v !== 2 || !sameAsServer(put.json));
+        syncDirty = put.json.v === 2 ? !sameAsServer(put.json) : false;
+        lastPrints = printsOf(recipes);
+        saveLocalQuiet();
+        if (viewWas !== JSON.stringify(recipes)) { page = clamp(page); render(); }
+        retryDelay = 0;
+        if (syncDirty || changedMeanwhile) syncAgain = true;
+        setNote(syncDirty ? "Syncing" : "Synced");
+      });
+    }).then(function () {}, function () {
+      failed = true;
+    }).then(function () {
+      syncRunning = false;
+      if (failed) {
+        syncDirty = true;
+        saveLocalQuiet();
+        setNote(failedRes ? bookPending(failedRes) : "Offline, will sync");
+        scheduleRetry();
+        return;
+      }
+      if (syncAgain) { syncAgain = false; scheduleSync(300); }
     });
   }
-  function syncBook() {
-    if (preview() || !window.WdApi) return;
-    WdApi.request("recipes", "/api/book").then(function (res) {
-      if (!res.ok) {
-        syncNote = bookPending(res);
-        paintNote();
-        return;
-      }
-      var remoteAt = Number(res.json.updatedAt) || 0;
-      if (remoteAt > updatedAt) {
-        recipes = Array.isArray(res.json.recipes) ? res.json.recipes : [];
-        updatedAt = remoteAt;
-        page = clamp(page);
-        saveLocal();
-        syncNote = "Saved across your devices.";
-        render();
-      } else if (updatedAt > remoteAt) {
-        pushBook();
-      } else if (recipes.length) {
-        syncNote = "Saved across your devices.";
-        paintNote();
-      }
-    }, function () {
-      syncNote = "On this device, cloud sync pending";
-      paintNote();
-    });
+  // An older worker answers without v: 2. Keep recipes from both copies.
+  function legacyMerge(remote) {
+    var remoteAt = Number(remote.updatedAt) || 0;
+    if (remoteAt > updatedAt) {
+      var have = {};
+      remote.recipes.forEach(function (r) { if (r && r.id) have[r.id] = true; });
+      var extra = recipes.filter(function (r) { return r && r.id && !have[r.id] && Number(r.updatedAt) > remoteAt; });
+      recipes = remote.recipes.concat(extra);
+      updatedAt = remoteAt;
+    }
   }
 
   function seedPreview() {
@@ -3357,7 +3669,15 @@
   ["blur", "dragend", "mouseup"].forEach(function (type) {
     window.addEventListener(type, function () { if (pointer) endGesture(null); }, true);
   });
-  document.addEventListener("visibilitychange", function () { if (document.hidden && pointer) endGesture(null); });
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden && pointer) endGesture(null);
+    if (!document.hidden) scheduleSync(100);
+  });
+  window.addEventListener("focus", function () { scheduleSync(150); });
+  window.addEventListener("pageshow", function () { scheduleSync(150); });
+  window.addEventListener("online", function () { retryDelay = 0; scheduleSync(100); });
+  window.addEventListener("offline", function () { setNote("Offline, will sync"); });
+  setInterval(function () { if (!document.hidden) scheduleSync(0); }, 60000);
   document.addEventListener("keydown", function (event) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     var tag = event.target && event.target.tagName;
@@ -3587,6 +3907,44 @@
   }
   fitViewport();
 
+  /* Brings back anything the IndexedDB / mirror copy has that localStorage lost
+     (for example photos dropped when localStorage was full, or a recipe saved
+     when localStorage could not be written). Merged, never replaced. */
+  function restoreMirror() {
+    return mirrorLoad().then(function (m) {
+      if (!m) return;
+      var localIds = {};
+      recipes.forEach(function (r) { if (r && r.id) localIds[r.id] = r; });
+      var tombs = tombMap(deletedList);
+      var changed = false;
+      if (m.sync) {
+        var mt = tombMap(m.sync.deleted);
+        Object.keys(mt).forEach(function (id) { if (!(tombs[id] >= mt[id])) { tombs[id] = mt[id]; changed = true; } });
+        if (!syncBase && m.sync.base) syncBase = m.sync.base;
+        if (m.sync.dirty) syncDirty = true;
+      }
+      m.recipes.forEach(function (r) {
+        if (!r || !r.id) return;
+        var have = localIds[r.id];
+        if (!have) {
+          if (tombs[r.id] && tombs[r.id] >= stampOf(r)) return;
+          recipes.push(r);
+          changed = true;
+        } else if (!have.image && r.image && !have.imageRemoved) {
+          have.image = r.image;
+          changed = true;
+        }
+      });
+      recipes = recipes.filter(function (r) { return !(r && tombs[r.id] && tombs[r.id] >= stampOf(r)); });
+      deletedList = Object.keys(tombs).map(function (id) { return { id: id, deletedAt: tombs[id] }; });
+      if (changed) {
+        lastPrints = printsOf(recipes);
+        saveLocalQuiet();
+        render();
+      }
+    });
+  }
+
   function boot() {
     var params = new URLSearchParams(location.search);
     if (params.get("fresh") === "1") {
@@ -3605,7 +3963,7 @@
       onReady: function (ctx) {
         WdApi.setSecret(ctx.secret);
         render();
-        syncBook();
+        restoreMirror().then(function () { syncBook(); }, function () { syncBook(); });
         setTimeout(focusScanBook, 2500);
       }
     });

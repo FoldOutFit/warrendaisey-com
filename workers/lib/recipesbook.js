@@ -1,4 +1,4 @@
-const MAX_RECIPES = 60;
+const MAX_RECIPES = 500; // was 60: anything past the 60th recipe was silently dropped on save
 const MAX_DATA_URL = 400000;
 
 export const CHAPTERS = [
@@ -149,7 +149,7 @@ export function sanitizeRecipe(item, index) {
   const minutes = Number(item.minutes);
   const servings = Number(item.servings);
   const createdAt = Number(item.createdAt);
-  return {
+  const out = {
     id: cleanId(item.id, "r" + (index + 1)),
     title,
     summary: clip(item.summary, 400),
@@ -173,6 +173,10 @@ export function sanitizeRecipe(item, index) {
     source: item.source === "ai" ? "ai" : "user",
     createdAt: Number.isFinite(createdAt) && createdAt > 0 ? createdAt : Date.now()
   };
+  const editedAt = Number(item.updatedAt);
+  if (item.imageRemoved === true && !out.image) out.imageRemoved = true;
+  if (Number.isFinite(editedAt) && editedAt > 0) out.updatedAt = Math.min(editedAt, Date.now() + 5 * 60 * 1000);
+  return out;
 }
 
 /* A photo read is either a transcription (kind "card") or an inference (kind "dish"). */
@@ -202,7 +206,103 @@ export function sanitizeBook(input) {
     seen.add(recipe.id);
     recipes.push(recipe);
   }
-  return { updatedAt, recipes };
+  const book = { updatedAt, recipes };
+  const order = cleanOrder(source.order);
+  if (order) book.order = order;
+  return book;
+}
+
+function cleanOrder(value) {
+  if (!value || typeof value !== "object" || !Array.isArray(value.ids)) return null;
+  const at = Number(value.at);
+  const ids = [];
+  for (const id of value.ids.slice(0, 2000)) {
+    const clean = cleanId(id, "");
+    if (clean && !ids.includes(clean)) ids.push(clean);
+  }
+  return { at: Number.isFinite(at) && at > 0 ? at : 0, ids };
+}
+
+export function sanitizeTombstones(list) {
+  const out = {};
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!item || typeof item !== "object") continue;
+    const id = cleanId(item.id, "");
+    const at = Number(item.deletedAt);
+    if (!id || !Number.isFinite(at) || at <= 0) continue;
+    if (!out[id] || at > out[id]) out[id] = at;
+  }
+  return out;
+}
+
+/* Merge two copies of the book without dropping recipes.
+   - Each recipe carries updatedAt (when it was last changed). The newer copy wins.
+   - A recipe only on one side is kept.
+   - A delete leaves a tombstone {id, deletedAt}. A recipe stays deleted only while
+     its updatedAt is not newer than the tombstone, so an edit made after a delete
+     on another device brings it back instead of losing the edit.
+   - Legacy recipes (saved before per-recipe times) use legacyAt, the book's save time.
+   - Ties keep the stored copy, except that a stored copy missing its photo takes the
+     other copy's photo. */
+export function mergeBooks(stored, incoming, opts) {
+  const options = opts || {};
+  const a = stored && typeof stored === "object" ? stored : {};
+  const b = incoming && typeof incoming === "object" ? incoming : {};
+  const aLegacy = Number(a.legacyAt) || Number(a.updatedAt) || 0;
+  const bLegacy = Number(b.legacyAt) || Number(b.updatedAt) || 0;
+  const stamp = (recipe, legacy) => Number(recipe.updatedAt) > 0 ? Number(recipe.updatedAt) : legacy;
+  const tombs = {};
+  for (const src of [sanitizeTombstones(a.deleted), sanitizeTombstones(b.deleted)]) {
+    for (const [id, at] of Object.entries(src)) if (!tombs[id] || at > tombs[id]) tombs[id] = at;
+  }
+  const byId = new Map();
+  const orderSeen = [];
+  for (const recipe of Array.isArray(a.recipes) ? a.recipes : []) {
+    if (!recipe || !recipe.id) continue;
+    byId.set(recipe.id, { recipe, at: stamp(recipe, aLegacy), side: "a" });
+    orderSeen.push(recipe.id);
+  }
+  for (const recipe of Array.isArray(b.recipes) ? b.recipes : []) {
+    if (!recipe || !recipe.id) continue;
+    const at = stamp(recipe, bLegacy);
+    const have = byId.get(recipe.id);
+    if (!have) {
+      byId.set(recipe.id, { recipe, at, side: "b" });
+      orderSeen.push(recipe.id);
+      continue;
+    }
+    if (at > have.at) byId.set(recipe.id, { recipe: withPhoto(recipe, have.recipe), at, side: "b" });
+    else if (at === have.at && !have.recipe.image && recipe.image) have.recipe = { ...have.recipe, image: recipe.image };
+  }
+  const live = new Map();
+  for (const [id, entry] of byId) {
+    if (tombs[id] && tombs[id] >= entry.at) continue;
+    live.set(id, entry);
+  }
+  // Order: the newest explicit order wins; anything it does not name keeps its place after.
+  const aOrder = cleanOrder(a.order);
+  const bOrder = cleanOrder(b.order);
+  let chosen = null;
+  if (aOrder && bOrder) chosen = bOrder.at > aOrder.at ? bOrder : aOrder;
+  else chosen = aOrder || bOrder;
+  const ids = [];
+  if (chosen) for (const id of chosen.ids) if (live.has(id) && !ids.includes(id)) ids.push(id);
+  for (const id of orderSeen) if (live.has(id) && !ids.includes(id)) ids.push(id);
+  const recipes = ids.map((id) => {
+    const entry = live.get(id);
+    return { ...entry.recipe, updatedAt: entry.at };
+  });
+  const deleted = Object.entries(tombs)
+    .filter(([id]) => !live.has(id))
+    .map(([id, deletedAt]) => ({ id, deletedAt }));
+  const out = { updatedAt: Math.max(Number(a.updatedAt) || 0, Number(b.updatedAt) || 0, options.now || 0), recipes, deleted };
+  if (chosen) out.order = chosen;
+  return out;
+}
+
+function withPhoto(winner, loser) {
+  if (winner.image || winner.imageRemoved === true || !loser || !loser.image) return winner;
+  return { ...winner, image: loser.image };
 }
 
 /* Data-URL photos are stored beside the index so one recipe image cannot
@@ -223,6 +323,7 @@ function restoreImage(image, map) {
 
 export function packBook(input) {
   const clean = sanitizeBook(input);
+  const deleted = Object.entries(sanitizeTombstones(input && input.deleted)).map(([id, deletedAt]) => ({ id, deletedAt }));
   const images = {};
   const recipes = clean.recipes.map((recipe) => {
     const steps = recipe.steps.map((step, index) => {
@@ -232,7 +333,7 @@ export function packBook(input) {
     return { ...recipe, steps, image: parkImage(images, recipe.id, recipe.image) };
   });
   return {
-    index: { updatedAt: clean.updatedAt, recipes, imgRefs: Object.keys(images) },
+    index: { updatedAt: clean.updatedAt, recipes, deleted, order: clean.order || null, imgRefs: Object.keys(images) },
     images
   };
 }
@@ -248,5 +349,24 @@ export function unpackBook(index, imageMap) {
     }) : recipe.steps;
     return { ...recipe, steps, image: restoreImage(recipe.image, map) };
   });
-  return sanitizeBook({ updatedAt: stored.updatedAt, recipes });
+  const book = sanitizeBook({ updatedAt: stored.updatedAt, recipes, order: stored.order });
+  book.deleted = Object.entries(sanitizeTombstones(stored.deleted)).map(([id, deletedAt]) => ({ id, deletedAt }));
+  return book;
+}
+
+/* Copies of one recipe compare equal when only sync bookkeeping differs. */
+export function recipeFingerprint(recipe) {
+  if (!recipe || typeof recipe !== "object") return "";
+  const copy = { ...recipe };
+  delete copy.updatedAt;
+  delete copy.filling;
+  delete copy.summaryError;
+  const stable = (value) => {
+    if (Array.isArray(value)) return "[" + value.map(stable).join(",") + "]";
+    if (value && typeof value === "object") {
+      return "{" + Object.keys(value).filter((k) => value[k] !== undefined).sort().map((k) => JSON.stringify(k) + ":" + stable(value[k])).join(",") + "}";
+    }
+    return JSON.stringify(value === undefined ? null : value);
+  };
+  return stable(copy);
 }
