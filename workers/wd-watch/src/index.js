@@ -1,5 +1,6 @@
 import { guard, json } from "../../lib/http.js";
 import { isSubscription, sendPush, vapidFromEnv } from "../../lib/webpush.js";
+import { prereqs } from "./prereqs.js";
 import { tvSearch, tvShow, tvLite, tvUpdatedSince, movieSearch, movieDetail, companySearch, companyWorks, ytId, ytOembed, ytSearch, ytSearchLink, similarity, norm, strip } from "./sources.js";
 
 /* wd-watch: Warren's private watchlist (shows, movies, companies/franchises, YouTube).
@@ -56,6 +57,7 @@ async function route(request, env, url) {
   if (p === "/api/show" && m === "GET") return { show: await tvShow(url.searchParams.get("id")) };
   if (p === "/api/movie" && m === "GET") return { movie: await movieDetail(url.searchParams.get("qid") || "") };
   if (p === "/api/company" && m === "GET") return { works: await companyWorks(url.searchParams.get("qid") || "") };
+  if (p === "/api/prereqs" && m === "GET") return watchFirst(env, url.searchParams);
   if (p === "/api/youtube" && m === "POST") return youtube((await body(request)).q || "");
   if (p === "/api/identify" && m === "POST") {
     if (limited("identify", 80)) throw bad("That’s a lot of photos for one hour. Try again a bit later.", 429);
@@ -74,13 +76,40 @@ async function route(request, env, url) {
   throw bad("Not found.", 404);
 }
 
+const PRE_TTL = 7 * 864e5;
+const preHits = [];
+async function watchFirst(env, sp) {
+  const qid = /^Q\d+$/.test(sp.get("qid") || "") ? sp.get("qid") : "";
+  const tvmazeId = Number(sp.get("tvmaze")) || 0;
+  if (!qid && !tvmazeId) throw bad("Which title?");
+  const key = "pre:v1:" + (qid || "tvm:" + tvmazeId);
+  const st = store(env);
+  if (sp.get("fresh") !== "1") {
+    const hit = await (await st.fetch(new Request("https://do/cache?key=" + encodeURIComponent(key)))).json().catch(() => null);
+    if (hit && hit.value && Date.now() - hit.at < PRE_TTL) return { ...hit.value, cached: true };
+  }
+  const now = Date.now();
+  while (preHits.length && now - preHits[0] > 3600e3) preHits.shift();
+  if (preHits.length >= 40) throw bad("Lots of lookups this hour. Try again in a bit.", 429);
+  preHits.push(now);
+  const value = await prereqs(env, { qid, tvmazeId, imdb: sp.get("imdb") || "", title: (sp.get("title") || "").slice(0, 200), debug: sp.get("debug") === "1" });
+  if (!value.unknown) {
+    await st.fetch(new Request("https://do/cache", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, value }) }));
+    if (!qid && value.target && value.target.qid) await st.fetch(new Request("https://do/cache", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: "pre:v1:" + value.target.qid, value }) }));
+  }
+  return value;
+}
+
 async function settle(promise) { try { return await promise; } catch (e) { return { error: e.message || String(e) }; } }
 
 async function search(q, kind) {
   q = String(q).trim().slice(0, 120);
   if (!q) return { shows: [], movies: [], companies: [], videos: [] };
   const id = ytId(q);
-  if (id) { const v = await settle(ytOembed(id)); return { shows: [], movies: [], companies: [], videos: v.error ? [] : [v] }; }
+  if (id) {
+    const v = await settle(ytOembed(id));
+    if (!v.error || id !== q) return { shows: [], movies: [], companies: [], videos: v.error ? [] : [v] };
+  }
   const want = (k) => kind === "all" || kind === k;
   const [shows, movies, companies, videos] = await Promise.all([
     want("show") ? settle(tvSearch(q)) : [], want("movie") ? settle(movieSearch(q)) : [],
@@ -261,6 +290,8 @@ export class WatchStore {
         await this.st.put("folders", f); return reply({ ok: true, folders: f });
       }
       if (p === "/prefs" && m === "PUT") { const prefs = { notify: b.prefs && b.prefs.notify !== false, episodes: !(b.prefs && b.prefs.episodes === false), releases: !(b.prefs && b.prefs.releases === false) }; await this.st.put("prefs", prefs); return reply({ ok: true, prefs }); }
+      if (p === "/cache" && m === "GET") { const k = url.searchParams.get("key") || ""; return reply(k.startsWith("pre:") ? (await this.st.get("cache:" + k)) || {} : {}); }
+      if (p === "/cache" && m === "PUT") { if (typeof b.key === "string" && b.key.startsWith("pre:") && b.value) await this.st.put("cache:" + b.key, { at: Date.now(), value: b.value }); return reply({ ok: true }); }
       if (p === "/alerts" && m === "DELETE") { await this.st.put("alerts", []); return reply({ ok: true }); }
       if (p === "/alerts/read" && m === "POST") { const a = await this.meta("alerts", []); a.forEach((x) => { x.read = true; }); await this.st.put("alerts", a); return reply({ ok: true }); }
       if (p === "/push" && m === "POST") {

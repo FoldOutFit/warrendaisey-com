@@ -240,3 +240,27 @@ img { display: block; }
 .pc .art.logo img { object-fit: contain; padding: 18%; }
 .sr img.logo { object-fit: contain; background: #f4f2ee; padding: 6px; height: 52px; }
 .sh-hero .poster.logo { object-fit: contain; background: #f4f2ee; padding: 14px; }
+
+/* Watch first */
+.sh-back { position: absolute; z-index: 3; top: 12px; left: 12px; height: 40px; padding: 0 14px; border-radius: 20px; border: 0; background: rgba(0,0,0,.55); color: #fff; font-weight: 700; }
+.wf .sec-h h2::before { content: "🧭 "; }
+.wf-head { display: grid; gap: 10px; margin-bottom: 4px; }
+.wf-head > .btn { justify-self: start; }
+.wf-prog { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+.wf-prog .top { display: flex; justify-content: space-between; gap: 10px; font-size: .9rem; }
+.wf-prog .bar { height: 7px; margin-top: 9px; }
+.wf-tier { display: flex; align-items: center; gap: 10px; margin: 16px 2px 8px; flex-wrap: wrap; }
+.wf-badge { font-size: .72rem; font-weight: 850; letter-spacing: .08em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; }
+.wf-tier.essential .wf-badge { background: var(--accent); color: #fff; }
+.wf-tier.recommended .wf-badge { background: var(--accent-2); color: #2a1a00; }
+.wf-tier.optional .wf-badge { background: #3a4052; color: var(--ink); }
+.wf-row { grid-template-columns: 52px 1fr auto; align-items: center; }
+.wf-row.done { opacity: .72; }
+.wf-art { position: relative; padding: 0; border: 0; background: none; }
+.wf-n { position: absolute; left: -6px; top: -6px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--bg); border: 1px solid var(--line); font-size: .7rem; font-weight: 800; display: grid; place-items: center; color: var(--ink); }
+.wf-main { min-width: 0; padding: 0; border: 0; background: none; text-align: left; color: inherit; }
+.wf-why { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.wf-check { width: 38px; height: 38px; border-radius: 50%; border: 2px solid #4a5166; background: none; color: transparent; font-weight: 900; font-size: 16px; flex: none; }
+.wf-check.on { background: var(--ok); border-color: var(--ok); color: #05351f; }
+.wf-none { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; color: var(--muted); display: grid; gap: 4px; }
+.wf-none b { color: var(--ink); }

@@ -357,7 +357,7 @@
   }
   function upCard(u) {
     var c = h("div", { cls: "pc" });
-    var a = h("button", { cls: "art", style: "width:100%;padding:0;border:0;display:block", on: { click: function () { openItem(u.itemId); } } }, art({ image: u.image, title: u.title }), h("span", { cls: "badge" + (u.date === today() ? " new" : ""), text: fmtDate(u.date).toUpperCase() }));
+    var a = h("button", { cls: "art", style: "width:100%;padding:0;border:0;display:block", on: { click: function () { openUp(u); } } }, art({ image: u.image, title: u.title }), h("span", { cls: "badge" + (u.date === today() ? " new" : ""), text: fmtDate(u.date).toUpperCase() }));
     return add(c, a, h("div", { cls: "t", text: u.title }), h("div", { cls: "s", text: u.sub }));
   }
   function folderTiles() {
@@ -391,13 +391,17 @@
       add(v, h("div", { cls: "day-h", text: g.label }), h("div", { cls: "list" }, g.items.map(function (u) {
         var onList = u.kind !== "work" || (u.qid && (has("movie:" + u.qid)));
         return h("div", { cls: "li" },
-          h("button", { style: "padding:0;border:0;background:none", on: { click: function () { openItem(u.itemId); } } }, art({ image: u.image, title: u.title })),
-          h("button", { style: "min-width:0;padding:0;border:0;background:none;text-align:left;color:inherit", on: { click: function () { openItem(u.itemId); } } },
+          h("button", { style: "padding:0;border:0;background:none", on: { click: function () { openUp(u); } } }, art({ image: u.image, title: u.title })),
+          h("button", { style: "min-width:0;padding:0;border:0;background:none;text-align:left;color:inherit", on: { click: function () { openUp(u); } } },
             h("span", { cls: "k", text: u.kind === "episode" ? "New episode" : u.kind === "movie" ? "Movie" : "From a studio you follow" }), h("b", { text: u.title }), h("div", { cls: "s", text: u.sub })),
           h("div", { cls: "when" }, h("div", { text: fmtDate(u.date, true) }), u.at ? h("div", { text: fmtTime(u.at) }) : null,
             u.kind === "work" && !onList ? h("button", { cls: "btn sm ghost", style: "margin-top:6px", text: "+ List", on: { click: function () { addWork({ qid: u.qid, title: u.title, date: u.date, image: u.image, article: u.article, tv: /series/.test(u.sub) }); } } }) : null));
       })));
     });
+  }
+  function openUp(u) {
+    if (u.kind === "work" && u.qid) openCard(workCard({ qid: u.qid, title: u.title, date: u.date, image: u.image, article: u.article, tv: / series/.test(u.sub) }));
+    else openItem(u.itemId);
   }
   function groupLabel(d) {
     var t = today();
@@ -559,7 +563,7 @@
       c.kind === "youtube" ? [c.channel, c.length, c.published].filter(Boolean).join(" · ") : c.desc;
     return h("div", { cls: "sr" + (c.kind === "youtube" ? " yt" : c.kind === "company" ? " co" : "") },
       c.kind === "company" && !c.image ? ph(c.title) : art(c, c.kind === "company" ? "logo" : ""),
-      h("button", { cls: "main", on: { click: function () { if (on) openItem(c.id); else if (c.url) window.open(c.url, "_blank", "noopener"); } } }, h("b", { text: c.title }), h("div", { cls: "s", text: sub || "" })),
+      h("button", { cls: "main", on: { click: function () { openCard(c); } } }, h("b", { text: c.title }), h("div", { cls: "s", text: sub || "" })),
       on ? h("button", { cls: "btn sm ok", text: "✓ Added", on: { click: function () { openItem(c.id); } } })
         : h("button", { cls: "btn sm primary", text: c.kind === "company" ? "Follow" : "+ Add", on: { click: function () { addItem(c, "search"); } } }));
   }
@@ -689,64 +693,192 @@
     }).catch(function (e) { toast(e.message); }).then(function () { btn.disabled = false; render(); });
   }
 
-  /* ---------- detail sheet ---------- */
-  var sheetId = null;
-  function openItem(id) {
-    var it = S.items[id];
-    if (!it) { toast("That title isn’t on your list anymore."); return; }
-    sheetId = id;
-    if (location.hash !== "#item=" + encodeURIComponent(id)) history.pushState({ sheet: id }, "", "#item=" + encodeURIComponent(id));
-    var bg = $(".sheet-bg") || document.body.appendChild(h("div", { cls: "sheet-bg", on: { click: closeSheet } }));
+  /* ---------- detail sheet (saved items and previews of anything you tap) ---------- */
+  var sheetId = null, preview = null, sheetStack = [];
+  function mountSheet() {
+    var bg = $(".sheet-bg") || document.body.appendChild(h("div", { cls: "sheet-bg", on: { click: function () { closeSheet(); } } }));
     var sh = $(".sheet") || document.body.appendChild(h("div", { cls: "sheet", role: "dialog", "aria-modal": "true" }));
     rerenderSheet();
     sh.scrollTop = 0;
     document.documentElement.style.overflow = "hidden";
     requestAnimationFrame(function () { bg.classList.add("in"); sh.classList.add("in"); });
   }
+  function pushCurrent() { if (sheetId) sheetStack.push({ id: sheetId, preview: preview }); }
+  function openItem(id, nested) {
+    var it = S.items[id];
+    if (!it) { toast("That title isn’t on your list anymore."); return; }
+    if (nested) pushCurrent(); else sheetStack = [];
+    sheetId = id; preview = null;
+    if (location.hash !== "#item=" + encodeURIComponent(id)) history.pushState({ sheet: id }, "", "#item=" + encodeURIComponent(id));
+    mountSheet();
+  }
+  function openCard(card, nested) {
+    if (!card) return;
+    if (card.kind === "youtube" && !has(card.id)) { if (card.url) window.open(card.url, "_blank", "noopener"); return; }
+    var saved = savedFor(card);
+    if (saved) { openItem(saved.id, nested); return; }
+    if (nested) pushCurrent(); else sheetStack = [];
+    preview = card; sheetId = card.id;
+    if (!/^#(item|view)=/.test(location.hash)) history.pushState({ sheet: card.id }, "", "#view=" + encodeURIComponent(card.id));
+    mountSheet();
+  }
+  function sheetBack() {
+    var prev = sheetStack.pop(); if (!prev) { closeSheet(); return; }
+    sheetId = prev.id; preview = prev.preview;
+    if (!preview && !S.items[sheetId]) { closeSheet(); return; }
+    rerenderSheet(); var sh = $(".sheet"); if (sh) sh.scrollTop = 0;
+  }
   function closeSheet(fromPop) {
-    sheetId = null;
+    sheetId = null; preview = null; sheetStack = [];
     var bg = $(".sheet-bg"), sh = $(".sheet");
     if (bg) bg.classList.remove("in"); if (sh) sh.classList.remove("in");
     document.documentElement.style.overflow = "";
     setTimeout(function () { if (!sheetId) { if (bg) bg.remove(); if (sh) sh.remove(); } }, 260);
-    if (fromPop !== true && /^#item=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + (S.tab === "home" ? "" : "#" + S.tab));
+    if (fromPop !== true && /^#(item|view)=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + (S.tab === "home" ? "" : "#" + S.tab));
     render();
+  }
+  function savedFor(c) {
+    if (!c) return null;
+    if (S.items[c.id]) return S.items[c.id];
+    if (c.qid && S.items["movie:" + c.qid]) return S.items["movie:" + c.qid];
+    if (c.tvmazeId && S.items["show:" + c.tvmazeId]) return S.items["show:" + c.tvmazeId];
+    if (c.kind === "show" || c.tv) { var t = norm(c.title); return list("show").filter(function (s) { return norm(s.title) === t; })[0] || null; }
+    return null;
+  }
+  function norm(s) { return String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); }
+  function isDone(it) { return !!it && (it.kind === "show" ? !!(it.aired && it.doneCount >= it.aired) : !!it.watched); }
+  function addFromCard(c, source) {
+    if (c.kind === "show" && !c.tvmazeId) return addWork({ qid: c.qid, title: c.title, date: c.release || c.year || "", image: c.image, tv: true });
+    var card = {}; for (var k in c) if (["tier", "reason", "extra", "date"].indexOf(k) < 0) card[k] = c[k];
+    if (c.kind === "movie" && c.date && c.date.length === 10 && !card.release) card.release = c.date;
+    addItem(card, source || "watch-first");
+    return Promise.resolve();
   }
   function rerenderSheet() {
     var sh = $(".sheet"); if (!sh || !sheetId) return;
-    var it = S.items[sheetId]; if (!it) { closeSheet(); return; }
+    var saved = S.items[sheetId] || (preview ? savedFor(preview) : null);
+    if (saved && preview) { sheetId = saved.id; preview = null; }
+    var it = saved || preview; if (!it) { closeSheet(); return; }
+    var isPreview = !saved;
     var st = sh.scrollTop; clear(sh);
     var hero = h("div", { cls: "sh-hero" + (it.kind === "youtube" ? " yt" : "") },
       h("div", { cls: "bgimg", style: it.image ? "background-image:url('" + it.image.replace(/'/g, "%27") + "')" : "background:linear-gradient(150deg,hsl(" + hue(it.title) + " 55% 30%),#111)" }),
       h("div", { cls: "in" }, it.kind === "company" ? (it.image ? art(it, "poster logo") : ph(it.title, "ph poster")) : art(it, "poster"),
-        h("div", null, h("div", { cls: "k", style: "font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--accent-2);text-transform:uppercase", text: kindLabel(it.kind) }), h("h2", { text: it.title }),
+        h("div", null, h("div", { cls: "k", style: "font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--accent-2);text-transform:uppercase", text: kindLabel(it.kind) + (isPreview ? " · not on your list" : "") }), h("h2", { text: it.title }),
           h("div", { cls: "s", text: metaLine(it) }))));
-    add(sh, h("button", { cls: "sh-close", "aria-label": "Close", text: "✕", on: { click: closeSheet } }), hero);
+    add(sh, sheetStack.length ? h("button", { cls: "sh-back", "aria-label": "Back", text: "‹ Back", on: { click: sheetBack } }) : null,
+      h("button", { cls: "sh-close", "aria-label": "Close", text: "✕", on: { click: function () { closeSheet(); } } }), hero);
     var body = h("div", { cls: "sh-body" });
     add(sh, body);
     var actions = h("div", { cls: "acts-row" });
-    if (it.kind === "movie" || it.kind === "youtube") add(actions, h("button", { cls: "btn " + (it.watched ? "ok" : "primary"), text: it.watched ? "✓ Watched" : "Mark watched", on: { click: function () { quickCheck(it).then(rerenderSheet); } } }));
+    if (isPreview) {
+      add(actions, h("button", { cls: "btn primary", text: it.kind === "company" ? "Follow" : "+ Add to my list", on: { click: function (ev) { ev.currentTarget.disabled = true; addFromCard(it, "preview").then(function () { rerenderSheet(); }); } } }));
+    } else if (it.kind === "movie" || it.kind === "youtube") add(actions, h("button", { cls: "btn " + (it.watched ? "ok" : "primary"), text: it.watched ? "✓ Watched" : "Mark watched", on: { click: function () { quickCheck(it).then(rerenderSheet); } } }));
     if (it.kind === "youtube") add(actions, h("a", { cls: "btn", href: it.url, target: "_blank", rel: "noopener", text: "▶ Watch on YouTube" }));
-    else if (it.url) add(actions, h("a", { cls: "btn ghost", href: it.url, target: "_blank", rel: "noopener", text: it.kind === "show" ? "TVmaze" : it.kind === "company" ? "Wikidata" : "Wikipedia" }));
-    if (it.kind !== "youtube") add(actions, h("button", { cls: "btn ghost", "aria-pressed": it.notify !== false ? "true" : "false", text: it.notify !== false ? "🔔 Alerts on" : "🔕 Alerts off", on: { click: function () { it.notify = it.notify === false; save(it); rerenderSheet(); toast(it.notify ? "You’ll get alerts for " + it.title : "No alerts for " + it.title); } } }));
+    else if (it.url) add(actions, h("a", { cls: "btn ghost", href: it.url, target: "_blank", rel: "noopener", text: /tvmaze/.test(it.url) ? "TVmaze" : /wikidata/.test(it.url) ? "Wikidata" : "Wikipedia" }));
+    if (!isPreview && it.kind !== "youtube") add(actions, h("button", { cls: "btn ghost", "aria-pressed": it.notify !== false ? "true" : "false", text: it.notify !== false ? "🔔 Alerts on" : "🔕 Alerts off", on: { click: function () { it.notify = it.notify === false; save(it); rerenderSheet(); toast(it.notify ? "You’ll get alerts for " + it.title : "No alerts for " + it.title); } } }));
     add(body, actions);
     if (it.desc) add(body, h("p", { cls: "desc", text: it.desc }));
-    // folders
-    add(body, h("div", { cls: "sec" }, sec("Folders"), h("div", { cls: "fchips" },
-      S.folders.map(function (f) {
-        var inF = (it.folders || []).indexOf(f.id) >= 0;
-        return h("button", { cls: "chip" + (inF ? " on" : ""), text: (inF ? "✓ " : "") + (f.emoji || "📁") + " " + f.name, on: { click: function () {
-          it.folders = inF ? it.folders.filter(function (x) { return x !== f.id; }) : (it.folders || []).concat(f.id); save(it); rerenderSheet();
-        } } });
-      }),
-      h("button", { cls: "chip add", text: "+ New folder", on: { click: function () { newFolder(function (f) { it.folders = (it.folders || []).concat(f.id); save(it); rerenderSheet(); }); } } }))));
+    if ((it.kind === "movie" && it.qid) || (it.kind === "show" && (it.tvmazeId || it.qid))) { var wf = h("div", { cls: "sec wf" }); add(body, wf); watchFirst(it, wf); }
+    if (!isPreview) {
+      add(body, h("div", { cls: "sec" }, sec("Folders"), h("div", { cls: "fchips" },
+        S.folders.map(function (f) {
+          var inF = (it.folders || []).indexOf(f.id) >= 0;
+          return h("button", { cls: "chip" + (inF ? " on" : ""), text: (inF ? "✓ " : "") + (f.emoji || "📁") + " " + f.name, on: { click: function () {
+            it.folders = inF ? it.folders.filter(function (x) { return x !== f.id; }) : (it.folders || []).concat(f.id); save(it); rerenderSheet();
+          } } });
+        }),
+        h("button", { cls: "chip add", text: "+ New folder", on: { click: function () { newFolder(function (f) { it.folders = (it.folders || []).concat(f.id); save(it); rerenderSheet(); }); } } }))));
+    }
     var slot = h("div");
     add(body, slot);
-    if (it.kind === "show") showBody(it, slot);
-    if (it.kind === "company") companyBody(it, slot);
-    if (it.kind === "movie" && it.qid && !it.release) api("/api/movie?qid=" + it.qid).then(function (r) { if (r.movie && (r.movie.release || r.movie.minutes)) { it.release = r.movie.release; it.minutes = r.movie.minutes; save(it, true); rerenderSheet(); } }).catch(function () {});
-    add(body, h("div", { style: "margin-top:26px" }, h("button", { cls: "btn danger", text: it.kind === "company" ? "Unfollow" : "Remove from my list", on: { click: function () { closeSheet(); removeItem(it.id); } } })));
+    if (it.kind === "show" && !isPreview) showBody(it, slot);
+    if (it.kind === "company") companyBody(it, slot, isPreview);
+    if (it.kind === "movie" && it.qid && !it.release) api("/api/movie?qid=" + it.qid).then(function (r) { if (r.movie && (r.movie.release || r.movie.minutes)) { it.release = r.movie.release; it.minutes = r.movie.minutes; if (!isPreview) save(it, true); if (sheetId === it.id) rerenderSheet(); } }).catch(function () {});
+    if (!isPreview) add(body, h("div", { style: "margin-top:26px" }, h("button", { cls: "btn danger", text: it.kind === "company" ? "Unfollow" : "Remove from my list", on: { click: function () { closeSheet(); removeItem(it.id); } } })));
     sh.scrollTop = st;
+  }
+
+  /* ---------- Watch first ---------- */
+  var TIERS = [["essential", "Essential", "Watch these or you’ll miss the main story."], ["recommended", "Recommended", "Adds a lot of context and characters."], ["optional", "Optional", "Small connections, nice to have."]];
+  S.pre = {};
+  function preKey(it) { return it.qid ? "qid=" + it.qid : "tvmaze=" + it.tvmazeId; }
+  function loadPre(it, fresh) {
+    var key = preKey(it), c = S.pre[key];
+    if (c && !fresh) return c.p || Promise.resolve(c.data);
+    var url = "/api/prereqs?" + key + "&title=" + encodeURIComponent(it.title || "") + (fresh ? "&fresh=1" : "");
+    var p = api(url).then(function (d) { S.pre[key] = { data: d }; return d; });
+    S.pre[key] = { p: p };
+    p.catch(function () { delete S.pre[key]; });
+    return p;
+  }
+  function watchFirst(it, box) {
+    var key = preKey(it), c = S.pre[key];
+    add(box, sec("Watch first"));
+    var slot = h("div"); add(box, slot);
+    if (!(c && c.data)) add(slot, h("p", { cls: "note" }, h("span", { cls: "spin" }), "  Working out what to watch first… The first look at a title can take about 15 seconds."));
+    loadPre(it).then(function (d) {
+      if (sheetId !== it.id && !(preview && preview.id === it.id)) return;
+      clear(slot); renderPre(it, d, slot);
+    }).catch(function (e) {
+      clear(slot); add(slot, h("p", { cls: "note", text: "Couldn’t work this out right now: " + e.message + " " }), h("button", { cls: "btn sm ghost", text: "Try again", on: { click: function () { clear(box); watchFirst(it, box); } } }));
+    });
+  }
+  function renderPre(it, d, slot) {
+    var tiers = d.tiers || {};
+    var all = [].concat(tiers.essential || [], tiers.recommended || [], tiers.optional || []);
+    if (d.unknown) { add(slot, h("div", { cls: "wf-none" }, d.note || "Not enough information to work this out.")); return; }
+    if (!all.length) {
+      add(slot, h("div", { cls: "wf-none" }, h("b", { text: "🎬 No homework" }), h("span", { text: it.kind === "show" ? "This show stands on its own. Start with episode one." : "This one stands on its own. Nothing to watch first." })));
+      return;
+    }
+    var ess = tiers.essential || [];
+    var essDone = ess.filter(function (e) { return isDone(savedFor(e)); }).length;
+    var missing = ess.filter(function (e) { return !savedFor(e); });
+    var head = h("div", { cls: "wf-head" });
+    if (ess.length) add(head, h("div", { cls: "wf-prog" },
+      h("div", { cls: "top" }, h("b", { text: essDone + " of " + ess.length + (ess.length === 1 ? " essential" : " essentials") + " watched" }), h("span", { cls: "note", text: all.length + (all.length === 1 ? " title" : " titles") + " in all" })),
+      h("div", { cls: "bar" }, h("i", { style: "width:" + Math.round(100 * essDone / ess.length) + "%" }))));
+    if (missing.length) add(head, h("button", { cls: "btn sm primary", text: "+ Add all " + missing.length + " essential" + (missing.length > 1 ? "s" : ""), on: { click: function (ev) {
+      ev.currentTarget.disabled = true;
+      var chain = Promise.resolve();
+      missing.forEach(function (e) { chain = chain.then(function () { return addFromCard(e, "watch-first"); }); });
+      chain.then(function () { toast("Added " + missing.length + " essential" + (missing.length > 1 ? "s" : "") + " to your list"); rerenderSheet(); });
+    } } }));
+    add(slot, head);
+    var n = 0;
+    TIERS.forEach(function (t) {
+      var arr = tiers[t[0]] || []; if (!arr.length) return;
+      add(slot, h("div", { cls: "wf-tier " + t[0] }, h("span", { cls: "wf-badge", text: t[1] }), h("span", { cls: "note", text: t[2] })));
+      add(slot, h("div", { cls: "list" }, arr.map(function (e) { n += 1; return preRow(e, n); })));
+    });
+    add(slot, h("p", { cls: "note", style: "margin-top:10px" }, "In watch order within each group. Ranked by AI from Wikidata links" + (d.at ? ", " + fmtDate(new Date(d.at).toLocaleDateString("en-CA")).toLowerCase().replace(/^today$/, "today") : "") + ". ",
+      h("button", { cls: "link", text: "Refresh", on: { click: function () { var box = slot.parentNode; clear(box); loadPre(it, true).catch(function () {}); watchFirst(it, box); } } })));
+  }
+  function preRow(e, n) {
+    var saved = savedFor(e), done = isDone(saved);
+    var right;
+    if (saved) {
+      right = h("button", { cls: "wf-check" + (done ? " on" : ""), "aria-label": (done ? "Watched: " : "Mark watched: ") + e.title, text: "✓", on: { click: function (ev) {
+        ev.stopPropagation();
+        if (saved.kind === "show") {
+          getShow(saved).then(function (show) {
+            var airedEps = show.episodes.filter(aired);
+            if (done) setEpisodes(saved, show, show.episodes.map(function (x) { return x.id; }), false);
+            else if (airedEps.length) setEpisodes(saved, show, airedEps.map(function (x) { return x.id; }), true);
+            toast(done ? "Marked " + saved.title + " unwatched" : "Marked all of " + saved.title + " watched"); rerenderSheet(); render();
+          }).catch(function (er) { toast(er.message); });
+        } else { quickCheck(saved).then(function () { rerenderSheet(); }); }
+      } } });
+    } else {
+      right = h("button", { cls: "btn sm ghost", text: "+ Add", on: { click: function (ev) { ev.stopPropagation(); ev.currentTarget.disabled = true; addFromCard(e, "watch-first").then(function () { rerenderSheet(); }); } } });
+    }
+    return h("div", { cls: "li wf-row" + (done ? " done" : "") },
+      h("button", { cls: "wf-art", "aria-label": e.title, on: { click: function () { openCard(e, true); } } }, art({ image: e.image, title: e.title }), h("span", { cls: "wf-n", text: String(n) })),
+      h("button", { cls: "wf-main", on: { click: function () { openCard(e, true); } } },
+        h("span", { cls: "k", text: (e.kind === "show" ? "Series" : "Movie") + (e.year ? " · " + e.year : "") + (saved ? (done ? " · watched" : " · on your list") : "") }),
+        h("b", { text: e.title }), h("div", { cls: "s wf-why", text: e.reason || "" })),
+      right);
   }
   function metaLine(it) {
     if (it.kind === "show") return [it.year, it.network, it.status].filter(Boolean).join(" · ");
@@ -795,12 +927,12 @@
       });
     }).catch(function (e) { clear(slot); add(slot, h("p", { cls: "note", text: "Couldn’t load episodes: " + e.message })); });
   }
-  function companyBody(it, slot) {
+  function companyBody(it, slot, isPreview) {
     add(slot, h("p", { cls: "note" }, h("span", { cls: "spin" }), "  Loading releases…"));
     api("/api/company?qid=" + it.qid).then(function (r) {
       if (sheetId !== it.id) return;
       var works = r.works || [];
-      it.works = works.filter(function (w) { return !w.date || w.date >= today(-365); }).slice(0, 40); save(it, true);
+      it.works = works.filter(function (w) { return !w.date || w.date >= today(-365); }).slice(0, 40); if (!isPreview) save(it, true);
       clear(slot);
       var t = today();
       var soonW = works.filter(function (w) { return w.date && w.date >= t; }).reverse();
@@ -817,10 +949,15 @@
     }).catch(function (e) { clear(slot); add(slot, h("p", { cls: "note", text: "Couldn’t load releases: " + e.message })); });
   }
   function workId(w) { return "movie:" + w.qid; }
+  function workCard(w) {
+    var url = w.article ? "https://en.wikipedia.org/wiki/" + encodeURIComponent(w.article.replace(/ /g, "_")) : "https://www.wikidata.org/wiki/" + w.qid;
+    if (w.tv) return { kind: "show", id: "wd:" + w.qid, qid: w.qid, title: w.title, year: (w.date || "").slice(0, 4), image: w.image || "", url: url, tagline: w.tagline || "" };
+    return { kind: "movie", id: workId(w), qid: w.qid, title: w.title, year: (w.date || "").slice(0, 4), image: w.image || "", release: w.date && w.date.length === 10 ? w.date : "", tagline: w.tagline || "", url: url };
+  }
   function workRow(w) {
     var on = has(workId(w)) || list("show").some(function (s) { return s.title.toLowerCase() === w.title.toLowerCase(); });
-    return h("div", { cls: "li" }, art({ image: w.image, title: w.title }),
-      h("div", { style: "min-width:0" }, h("span", { cls: "k", text: w.tv ? "Series" : "Movie" }), h("b", { text: w.title }), h("div", { cls: "s", text: w.date ? (w.date >= today() ? "Coming " : "") + fmtDate(w.date, true) : "Date not announced" })),
+    return h("div", { cls: "li" }, h("button", { style: "padding:0;border:0;background:none", on: { click: function () { openCard(workCard(w), true); } } }, art({ image: w.image, title: w.title })),
+      h("button", { style: "min-width:0;padding:0;border:0;background:none;text-align:left;color:inherit", on: { click: function () { openCard(workCard(w), true); } } }, h("span", { cls: "k", text: w.tv ? "Series" : "Movie" }), h("b", { text: w.title }), h("div", { cls: "s", text: w.date ? (w.date >= today() ? "Coming " : "") + fmtDate(w.date, true) : "Date not announced" })),
       on ? h("span", { cls: "note", text: "✓ On list" }) : h("button", { cls: "btn sm ghost", text: "+ Add", on: { click: function (ev) { ev.currentTarget.disabled = true; addWork(w).then(rerenderSheet); } } }));
   }
   function addWork(w) {
@@ -852,7 +989,7 @@
     var t = location.hash.replace("#", "");
     if (TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); }
   }
-  window.addEventListener("popstate", function () { if (sheetId && !/^#item=/.test(location.hash)) closeSheet(true); else fromHash(); });
+  window.addEventListener("popstate", function () { if (sheetId && !/^#(item|view)=/.test(location.hash)) closeSheet(true); else if (!sheetId) fromHash(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheetId) closeSheet(); });
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && S.loaded) refresh(); else flush(); });
 

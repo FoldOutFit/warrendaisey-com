@@ -134,7 +134,7 @@ export async function companyWorks(qid) {
   const query = 'SELECT ?w (SAMPLE(?l) AS ?label) (MIN(?d) AS ?date) (MIN(?dus) AS ?dateUS) (SAMPLE(?t) AS ?type) (SAMPLE(?art) AS ?article) WHERE {' +
     ' VALUES ?c { wd:' + qid + ' } { ?w wdt:P272 ?c } UNION { ?w wdt:P179 ?c } UNION { ?w wdt:P1434 ?c } UNION { ?w wdt:P750 ?c } UNION { ?w wdt:P361 ?c } UNION { ?w wdt:P449 ?c }' +
     ' VALUES ?t { ' + WORK_TYPES + ' } ?w wdt:P31 ?t .' +
-    ' OPTIONAL { ?w wdt:P577 ?d } OPTIONAL { ?w p:P577 ?ps . ?ps ps:P577 ?dus ; pq:P291 wd:Q30 . } OPTIONAL { ?w rdfs:label ?l FILTER(LANG(?l) = "en" || LANG(?l) = "mul") }' +
+    ' OPTIONAL { ?w wdt:P577 ?d } OPTIONAL { ?w p:P577 ?ps . ?ps ps:P577 ?dus ; pq:P291 wd:Q30 ; wikibase:rank ?rk . FILTER(?rk != wikibase:DeprecatedRank) } OPTIONAL { ?w rdfs:label ?l FILTER(LANG(?l) = "en" || LANG(?l) = "mul") }' +
     ' OPTIONAL { ?art schema:about ?w ; schema:isPartOf <https://en.wikipedia.org/> }' +
     '} GROUP BY ?w ORDER BY DESC(?date) LIMIT 120';
   const data = await getJson("https://query.wikidata.org/sparql?format=json&query=" + encodeURIComponent(query), { headers: { Accept: "application/sparql-results+json" } }, 25000);
@@ -167,7 +167,7 @@ export function ytId(text) {
   const s = String(text || "").trim();
   const m = s.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/))([\w-]{11})/i);
   if (m) return m[1];
-  return /^[\w-]{11}$/.test(s) && /\d|[A-Z]/.test(s) && /[a-z]/.test(s) ? s : "";
+  return /^[\w-]{11}$/.test(s) && /[\d_-]|.[A-Z]/.test(s) && /[a-z]/.test(s) ? s : "";
 }
 export async function ytOembed(id) {
   const data = await getJson("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent("https://www.youtube.com/watch?v=" + id));
