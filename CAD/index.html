@@ -14,7 +14,7 @@
   <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;1,9..144,500&family=Josefin+Sans:wght@600;700&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/private/gate.css">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=4">
   <script type="importmap">
   {
     "imports": {
@@ -70,6 +70,16 @@
             <h1>3D models you can <em>spin and download</em></h1>
             <p class="lede">Preview each part in the browser, then download the STL to print. Models are grouped by project, and every file here is a free download. The complete Catan Box Organizer kit is also available in the <a href="/shop/">shop</a>.</p>
           </header>
+          <div class="gallery-search" id="gallery-search" role="search" hidden>
+            <label class="visually-hidden" for="gallery-search-input">Search models</label>
+            <div class="gallery-search-field">
+              <svg class="gallery-search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5 21 21"></path></svg>
+              <input type="search" id="gallery-search-input" class="gallery-search-input" placeholder="Search models, categories, parts…" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-describedby="gallery-search-status">
+              <kbd class="gallery-search-hint" aria-hidden="true">/</kbd>
+              <button type="button" class="gallery-search-clear" id="gallery-search-clear" aria-label="Clear search" hidden>&times;</button>
+            </div>
+            <p class="gallery-search-status" id="gallery-search-status" role="status" aria-live="polite"></p>
+          </div>
           <div id="gallery">
             <p class="status">Loading models…</p>
           </div>
@@ -85,9 +95,9 @@
   </footer>
   <script src="/assistant/crypto.js?v=2"></script>
   <script src="/private/gate.js?v=2"></script>
-  <script type="module" src="gate.js?v=2"></script>
+  <script type="module" src="gate.js?v=3"></script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=1").catch(function () {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=2").catch(function () {});
   </script>
   <noscript>
     <p class="wrap" style="padding:1rem 0 2rem">JavaScript is needed to unlock this gallery and view the 3D previews.</p>

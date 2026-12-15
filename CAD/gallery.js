@@ -197,6 +197,8 @@ function bindSectionNav(sections) {
     count.textContent = String(section.count);
     a.appendChild(count);
     li.appendChild(a);
+    li.dataset.section = section.id;
+    count.dataset.total = String(section.count);
     list.appendChild(li);
     links.set(section.id, a);
   }
@@ -604,6 +606,7 @@ function renderGallery(models) {
       }
 
       card.append(body, preview, actions);
+      card.dataset.search = searchTextFor(model, group.name);
       grid.appendChild(card);
       previewEls.push(preview);
     }
@@ -616,6 +619,184 @@ function renderGallery(models) {
 
   observePreviews(previewEls);
   bindSectionNav(navSections);
+  setupSearch();
+}
+
+/* Gallery search: filters model cards live as you type. */
+function foldText(value) {
+  return String(value == null ? "" : value)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[\u00d7x]\s*(?=\d)|(?<=\d)\s*[\u00d7]/g, "x")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function searchTextFor(model, groupName) {
+  const bits = [model.name, groupName, model.subgroup, model.description, model.groupNote, filenameFromPath(model.file || "")];
+  if (model.quantity !== undefined && model.quantity !== null && model.quantity !== "") bits.push("quantity " + model.quantity);
+  const tags = model.tags || model.keywords;
+  if (Array.isArray(tags)) bits.push(...tags);
+  else if (tags) bits.push(tags);
+  for (const extra of Array.isArray(model.extras) ? model.extras : []) {
+    if (extra) bits.push(extra.label, filenameFromPath(extra.file || ""));
+  }
+  const attr = model.cardAttribution || model.attribution;
+  if (attr && attr.creator) bits.push(attr.creator);
+  for (const extra of Array.isArray(model.groupExtras) ? model.groupExtras : []) {
+    if (extra) bits.push(extra.label);
+  }
+  const folded = foldText(bits.filter(Boolean).join(" "));
+  // Also index a version without spaces so "air tag" finds "AirTag" and vice versa.
+  return folded + " " + folded.replace(/ /g, "");
+}
+
+function cardMatches(card, tokens, joined) {
+  const hay = card.dataset.search || "";
+  if (!tokens.length) return true;
+  if (tokens.every((t) => hay.includes(t))) return true;
+  return joined.length > 1 && hay.includes(joined);
+}
+
+let searchBound = false;
+
+function setupSearch() {
+  const box = document.getElementById("gallery-search");
+  const input = document.getElementById("gallery-search-input");
+  const clear = document.getElementById("gallery-search-clear");
+  const status = document.getElementById("gallery-search-status");
+  const root = document.getElementById("gallery");
+  if (!box || !input || !root) return;
+  const cards = Array.from(root.querySelectorAll(".card"));
+  if (!cards.length) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  input.value = "";
+
+  let empty = document.getElementById("gallery-search-empty");
+  if (!empty) {
+    empty = document.createElement("div");
+    empty.id = "gallery-search-empty";
+    empty.className = "gallery-search-empty";
+    empty.hidden = true;
+    root.appendChild(empty);
+  }
+
+  const apply = () => {
+    const raw = input.value;
+    const folded = foldText(raw);
+    const tokens = folded ? folded.split(" ") : [];
+    const joined = tokens.join("");
+    const active = tokens.length > 0;
+    root.classList.toggle("is-searching", active);
+    if (clear) clear.hidden = !raw;
+    box.classList.toggle("has-value", !!raw);
+
+    let matches = 0;
+    for (const card of cards) {
+      const ok = !active || cardMatches(card, tokens, joined);
+      card.hidden = !ok;
+      if (ok && active) matches += 1;
+    }
+
+    const sections = Array.from(root.querySelectorAll("section.group"));
+    const visibleBySection = new Map();
+    for (const section of sections) {
+      const grids = Array.from(section.querySelectorAll(":scope > .grid"));
+      let shown = 0;
+      for (const grid of grids) {
+        const any = Array.from(grid.children).some((c) => c.classList.contains("card") && !c.hidden);
+        grid.hidden = active && !any;
+        const prev = grid.previousElementSibling;
+        if (prev && prev.classList.contains("subgroup-title")) prev.hidden = active && !any;
+        if (any) shown += Array.from(grid.children).filter((c) => c.classList.contains("card") && !c.hidden).length;
+      }
+      if (section.id) visibleBySection.set(section.id, shown);
+      section.hidden = active && shown === 0;
+      if (!active && section.hidden) section.hidden = false;
+    }
+
+    // Section navigator: hide sections with no matches and show match counts.
+    for (const li of document.querySelectorAll("#section-nav-list li")) {
+      const id = li.dataset.section;
+      const n = visibleBySection.get(id);
+      li.hidden = active && !n;
+      const count = li.querySelector(".section-nav-count");
+      if (count) count.textContent = active ? String(n || 0) : (count.dataset.total || count.textContent);
+    }
+
+    if (!active) {
+      status.textContent = "";
+      empty.hidden = true;
+      return;
+    }
+    const q = raw.trim();
+    if (matches === 0) {
+      status.textContent = "No results";
+      empty.innerHTML = "";
+      const p = document.createElement("p");
+      p.className = "gallery-search-empty-title";
+      p.textContent = `No results for \u201c${q}\u201d`;
+      const hint = document.createElement("p");
+      hint.textContent = "Try a different word, like a project name or a part.";
+      empty.append(p, hint);
+      empty.hidden = false;
+    } else {
+      empty.hidden = true;
+      const shownSections = sections.filter((s) => !s.hidden).length;
+      status.textContent = `${matches} ${matches === 1 ? "model" : "models"} found in ${shownSections} ${shownSections === 1 ? "section" : "sections"}`;
+    }
+  };
+
+  const clearSearch = ({ focus = true } = {}) => {
+    if (!input.value) return;
+    input.value = "";
+    apply();
+    if (focus) input.focus();
+  };
+
+  if (searchBound) {
+    apply();
+    return;
+  }
+  searchBound = true;
+
+  // Use current elements via ids so re-renders keep working.
+  const liveInput = () => document.getElementById("gallery-search-input");
+  input.addEventListener("input", apply);
+  input.addEventListener("search", apply);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (input.value) clearSearch();
+      else input.blur();
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      input.blur();
+    }
+  });
+  clear?.addEventListener("click", () => clearSearch());
+
+  document.addEventListener("keydown", (event) => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+    const el = document.activeElement;
+    const typing = el && (el.isContentEditable || /^(input|textarea|select)$/i.test(el.tagName));
+    const inp = liveInput();
+    if (!inp || document.getElementById("gallery-search")?.hidden) return;
+    if (event.key === "/" && !typing) {
+      event.preventDefault();
+      inp.focus();
+      inp.select();
+    } else if (event.key === "Escape" && !typing && inp.value) {
+      clearSearch({ focus: false });
+    }
+  });
+
+  apply();
 }
 
 function fitCamera(camera, controls, object) {
