@@ -1,0 +1,14 @@
+{
+  "name": "NFC Studio",
+  "short_name": "NFC Studio",
+  "description": "100% free NFC Talking Tags & dynamic NFC tag studio.",
+  "start_url": "/nfc/",
+  "scope": "/nfc/",
+  "id": "/nfc/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0ea5e9",
+  "icons": [
+    { "src": "favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
