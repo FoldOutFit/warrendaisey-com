@@ -1,0 +1,17 @@
+{
+  "name": "Money — Spending & Subscriptions",
+  "short_name": "Money",
+  "start_url": "/money/",
+  "scope": "/money/",
+  "display": "standalone",
+  "background_color": "#f6f8f7",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
