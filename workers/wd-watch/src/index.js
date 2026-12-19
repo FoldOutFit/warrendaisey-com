@@ -1,6 +1,7 @@
 import { guard, json } from "../../lib/http.js";
 import { isSubscription, sendPush, vapidFromEnv } from "../../lib/webpush.js";
 import { prereqs } from "./prereqs.js";
+import { findWatchLinks } from "./providers.js";
 import { tvSearch, tvShow, tvLite, tvUpdatedSince, movieSearch, movieDetail, companySearch, companyWorks, ytId, ytOembed, ytSearch, ytSearchLink, similarity, norm, strip } from "./sources.js";
 
 /* wd-watch: Warren's private watchlist (shows, movies, companies/franchises, YouTube).
@@ -9,6 +10,8 @@ import { tvSearch, tvShow, tvLite, tvUpdatedSince, movieSearch, movieDetail, com
    No cron trigger: the account is at its free cron limit. Secrets: ASSISTANT_KEY_SHA256, VAPID_PRIVATE_KEY (never committed). */
 
 const VISION_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct";
+const VISION_FALLBACK = "@cf/mistralai/mistral-small-3.1-24b-instruct";
+const WATCH_TTL = 7 * 864e5;
 const ALARM_MS = 2 * 60 * 60 * 1000;
 const hits = { identify: [], search: [] };
 function limited(name, max) {
@@ -62,6 +65,24 @@ async function route(request, env, url) {
   if (p === "/api/identify" && m === "POST") {
     if (limited("identify", 80)) throw bad("That’s a lot of photos for one hour. Try again a bit later.", 429);
     return identify(env, await body(request));
+  }
+  if (p === "/api/import-youtube-photo" && m === "POST") {
+    if (limited("identify", 80)) throw bad("That’s a lot of photos for one hour. Try again a bit later.", 429);
+    return importYoutubePhoto(env, await body(request));
+  }
+  if (p === "/api/watch-links" && m === "GET") {
+    return watchLinksOne(env, {
+      kind: url.searchParams.get("kind") || "",
+      title: url.searchParams.get("title") || "",
+      year: url.searchParams.get("year") || "",
+      network: url.searchParams.get("network") || "",
+      url: url.searchParams.get("url") || "",
+      ytId: url.searchParams.get("ytId") || "",
+      fresh: url.searchParams.get("fresh") === "1"
+    });
+  }
+  if (p === "/api/watch-links" && m === "POST") {
+    return watchLinksBatch(env, await body(request));
   }
   if (p === "/api/push/key" && m === "GET") {
     const v = vapidFromEnv(env);
@@ -215,6 +236,217 @@ async function identify(env, input) {
   return { reading, best, alternatives, kind: best ? best.kind : "" };
 }
 
+
+/* -------------------- where-to-watch links -------------------- */
+async function watchLinksOne(env, q) {
+  const kind = String(q.kind || "").trim();
+  const title = String(q.title || "").trim().slice(0, 160);
+  const year = String(q.year || "").trim().slice(0, 10);
+  if (kind === "youtube") {
+    const res = await findWatchLinks(env, q);
+    return { ...res, cached: false };
+  }
+  if (!title || (kind !== "movie" && kind !== "show")) return { source: "none", links: [] };
+  const key = "watch:v1:" + kind + ":" + norm(title) + (year ? ":" + year : "");
+  const st = store(env);
+  if (!q.fresh) {
+    const hit = await (await st.fetch(new Request("https://do/cache?key=" + encodeURIComponent(key)))).json().catch(() => null);
+    if (hit && hit.value && Array.isArray(hit.value.links) && hit.value.links.length && Date.now() - hit.at < WATCH_TTL) {
+      return { ...hit.value, cached: true };
+    }
+  }
+  const value = await findWatchLinks(env, { kind, title, year, network: q.network || "", url: q.url || "", ytId: q.ytId || "" });
+  if (value && Array.isArray(value.links) && value.links.length) {
+    await st.fetch(new Request("https://do/cache", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key, value })
+    }));
+  }
+  return value;
+}
+
+async function watchLinksBatch(env, input) {
+  const list = Array.isArray(input && input.items) ? input.items.slice(0, 10) : [];
+  const results = {};
+  for (let i = 0; i < list.length; i += 4) {
+    const chunk = list.slice(i, i + 4);
+    await Promise.all(chunk.map(async (it) => {
+      if (!it || !it.id) return;
+      try {
+        results[it.id] = await watchLinksOne(env, it);
+      } catch (e) {
+        results[it.id] = { source: "error", links: [] };
+      }
+    }));
+  }
+  return { results };
+}
+
+/* -------------------- multi-YouTube photo import -------------------- */
+const YT_MULTI_ASK = "You are reading a photo or screenshot showing one or more YouTube videos (for example a YouTube feed, Watch Later list, playlist, search results, TV screen, or desktop browser grid).\n" +
+  "Extract EVERY distinct YouTube video visible in the image, in reading order (top to bottom, left to right).\n" +
+  "Return ONLY a valid JSON array of objects, with no markdown fences and no extra text:\n" +
+  '[{"title":"exact video title","channel":"channel name if visible or empty string","duration":"video length like 12:34 if visible or empty string"}]\n' +
+  "Rules:\n" +
+  "- Include EVERY video visible, not just the first one.\n" +
+  "- Each video row/card is ONE entry. Use the video’s main title printed below or beside the thumbnail — NEVER create a separate entry for big banner text drawn inside the thumbnail graphic.\n" +
+  "- Copy each video title accurately as printed. Do not put view counts, upload dates, or durations inside the title.\n" +
+  "- Ignore UI navigation labels (Home, Shorts, Subscriptions, Watch Later, Library, Search) and Sponsored/Ad items.\n" +
+  "- If no YouTube videos are visible, return [].";
+
+function shortHash(s) {
+  let h1 = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h1 ^= s.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193);
+  }
+  return (h1 >>> 0).toString(36) + s.length.toString(36);
+}
+
+function parseYoutubeList(text) {
+  const cleaned = String(text || "").replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
+  let arr = null;
+  const start = cleaned.indexOf("[");
+  const end = cleaned.lastIndexOf("]");
+  if (start >= 0 && end > start) {
+    try { arr = JSON.parse(cleaned.slice(start, end + 1)); } catch (e) {}
+  }
+  if (!Array.isArray(arr)) {
+    // Recover complete JSON objects even if truncated
+    const objs = cleaned.match(/\{[^{}]*"title"\s*:\s*"[^"]+"[^{}]*\}/g);
+    if (objs && objs.length) {
+      arr = [];
+      for (const o of objs) { try { arr.push(JSON.parse(o)); } catch (e) {} }
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  const IGNORE = /^(home|shorts|subscriptions|library|you|history|watch later|liked videos|youtube|search|explore|trending|sponsored|ad)$/i;
+  const seen = new Set();
+  const out = [];
+  for (const raw of arr) {
+    if (!raw || typeof raw !== "object") continue;
+    const title = String(raw.title || "").replace(/\s+/g, " ").trim().slice(0, 180);
+    if (!title || title.length < 2 || IGNORE.test(title)) continue;
+    const key = norm(title);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    let channel = String(raw.channel || "").replace(/\s+/g, " ").trim().slice(0, 100);
+    if (/^(unknown|none|n\/a|not visible|empty)$/i.test(channel)) channel = "";
+    let duration = String(raw.duration || raw.length || "").trim().slice(0, 20);
+    if (!/^\d{1,2}:\d{2}(:\d{2})?$/.test(duration)) duration = "";
+    out.push({ title, channel, duration });
+    if (out.length >= 25) break;
+  }
+  // Remove thumbnail-overlay duplicates (short title with no channel that is contained in a longer extracted title)
+  const filtered = out.filter((item, i) => {
+    if (item.channel) return true;
+    const nk = norm(item.title);
+    if (nk.split(" ").length > 3) return true;
+    return !out.some((other, j) => j !== i && norm(other.title).length > nk.length && norm(other.title).includes(nk));
+  });
+  return filtered.length ? filtered : out;
+}
+
+async function runVisionMulti(env, dataUrl, model) {
+  const run = env.AI.run.bind(env.AI);
+  const call = async (payload) => {
+    try { return await run(model, payload); }
+    catch (err) {
+      if (/agree|license|5016/i.test(String(err && err.message))) { await run(model, { prompt: "agree" }); return run(model, payload); }
+      throw err;
+    }
+  };
+  let res;
+  try {
+    res = await call({
+      messages: [{ role: "user", content: [{ type: "text", text: YT_MULTI_ASK }, { type: "image_url", image_url: { url: dataUrl } }] }],
+      max_tokens: 1200,
+      temperature: 0.1
+    });
+  } catch (e) {
+    const bin = atob(dataUrl.replace(/^data:image\/\w+;base64,/, ""));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    res = await call({ prompt: YT_MULTI_ASK, image: Array.from(bytes), max_tokens: 1200, temperature: 0.1 });
+  }
+  const text = typeof res === "string" ? res : (res && (res.response || res.description || (res.result && res.result.response))) || "";
+  return String(text);
+}
+
+async function importYoutubePhoto(env, input) {
+  const image = String((input && input.image) || "");
+  if (!image) throw bad("Send a photo or screenshot showing YouTube videos.");
+  if (!/^data:image\/(jpeg|png|webp);base64,/.test(image) || image.length > 3_600_000) {
+    throw bad("That photo is too large or not an image. Try a smaller one.");
+  }
+  let rawText = "";
+  let modelUsed = VISION_MODEL;
+  let extracted = [];
+  try {
+    rawText = await runVisionMulti(env, image, VISION_MODEL);
+    extracted = parseYoutubeList(rawText);
+  } catch (e) {
+    rawText = "";
+  }
+  if (!extracted.length) {
+    try {
+      modelUsed = VISION_FALLBACK;
+      rawText = await runVisionMulti(env, image, VISION_FALLBACK);
+      extracted = parseYoutubeList(rawText);
+    } catch (e) {
+      if (!extracted.length) throw bad("Couldn’t read YouTube videos from that photo (" + (e.message || "vision error") + ").", 502);
+    }
+  }
+  if (!extracted.length) {
+    return { videos: [], count: 0, model: modelUsed, note: "No YouTube videos were detected in that photo." };
+  }
+
+  // Resolve each extracted video against YouTube search in parallel batches of 6
+  const videos = [];
+  for (let i = 0; i < extracted.length; i += 6) {
+    const batch = extracted.slice(i, i + 6);
+    const resolved = await Promise.all(batch.map(async (v) => {
+      const q = [v.title, v.channel].filter(Boolean).join(" ");
+      const searchUrl = ytSearchLink(q);
+      try {
+        const list = await settle(ytSearch(q));
+        const ranked = rankVideos(Array.isArray(list) ? list : [], v.title, v.channel);
+        const top = ranked[0];
+        if (top && top.score >= 0.42) {
+          return {
+            ...top,
+            channel: top.channel || v.channel,
+            length: top.length || v.duration,
+            resolved: true,
+            extractedTitle: v.title,
+            watchLinks: [{ name: "YouTube", slug: "youtube", url: top.url, type: "stream" }]
+          };
+        }
+      } catch (e) {}
+      const fallbackId = "yt:s:" + shortHash(norm(q || v.title));
+      return {
+        kind: "youtube",
+        id: fallbackId,
+        title: v.title,
+        channel: v.channel || "",
+        channelUrl: "",
+        length: v.duration || "",
+        image: "",
+        url: searchUrl,
+        resolved: false,
+        extractedTitle: v.title,
+        watchLinks: [{ name: "YouTube", slug: "youtube", url: searchUrl, type: "stream" }]
+      };
+    }));
+    videos.push(...resolved);
+  }
+  // Deduplicate by resolved id
+  const seenIds = new Set();
+  const unique = videos.filter((v) => (seenIds.has(v.id) ? false : (seenIds.add(v.id), true)));
+  return { videos: unique, count: unique.length, model: modelUsed };
+}
+
 /* ==================== Durable Object: all of Warren’s list ==================== */
 const DEFAULT_FOLDERS = [
   { id: "family", name: "Watch with family", emoji: "👨‍👩‍👧" },
@@ -236,7 +468,10 @@ function cleanItem(it) {
     notify: it.notify !== false, release: clean(it.release, 10), minutes: Number(it.minutes) || undefined,
     next: it.next || undefined, prev: it.prev || undefined, aired: Number(it.aired) || undefined, doneCount: Number.isFinite(Number(it.doneCount)) ? Number(it.doneCount) : undefined, nextUp: it.nextUp || null,
     lastEpId: it.lastEpId, lastChecked: it.lastChecked, releaseAlerted: it.releaseAlerted, favorite: !!it.favorite,
-    works: Array.isArray(it.works) ? it.works.slice(0, 40) : undefined
+    works: Array.isArray(it.works) ? it.works.slice(0, 40) : undefined,
+    watchLinks: Array.isArray(it.watchLinks) ? it.watchLinks.filter((l) => l && typeof l.name === "string" && typeof l.url === "string" && /^https?:\/\//i.test(l.url)).slice(0, 8)
+      .map((l) => ({ name: clean(l.name, 40), slug: clean(l.slug, 24), url: clean(l.url, 600), type: clean(l.type, 16) || "stream" })) : undefined,
+    watchLinksAt: Number(it.watchLinksAt) || undefined
   };
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   return out;
@@ -269,7 +504,7 @@ export class WatchStore {
           const it = cleanItem(raw); if (!it) continue;
           const old = await this.getItem(it.id);
           if (old) {
-            for (const k of ["lastEpId", "lastChecked", "releaseAlerted", "works", "release", "minutes", "next", "prev", "status", "image", "network"]) if ((it[k] === undefined || it[k] === "") && old[k] !== undefined) it[k] = old[k];
+            for (const k of ["lastEpId", "lastChecked", "releaseAlerted", "works", "release", "minutes", "next", "prev", "status", "image", "network", "watchLinks", "watchLinksAt"]) if ((it[k] === undefined || it[k] === "") && old[k] !== undefined) it[k] = old[k];
             if (old.next && it.next && old.lastChecked && (!it.next.id || it.next.id !== old.next.id) && (old.lastChecked > (raw.syncedAt || 0))) it.next = old.next;
             it.added = old.added || it.added;
           }
@@ -290,8 +525,8 @@ export class WatchStore {
         await this.st.put("folders", f); return reply({ ok: true, folders: f });
       }
       if (p === "/prefs" && m === "PUT") { const prefs = { notify: b.prefs && b.prefs.notify !== false, episodes: !(b.prefs && b.prefs.episodes === false), releases: !(b.prefs && b.prefs.releases === false) }; await this.st.put("prefs", prefs); return reply({ ok: true, prefs }); }
-      if (p === "/cache" && m === "GET") { const k = url.searchParams.get("key") || ""; return reply(k.startsWith("pre:") ? (await this.st.get("cache:" + k)) || {} : {}); }
-      if (p === "/cache" && m === "PUT") { if (typeof b.key === "string" && b.key.startsWith("pre:") && b.value) await this.st.put("cache:" + b.key, { at: Date.now(), value: b.value }); return reply({ ok: true }); }
+      if (p === "/cache" && m === "GET") { const k = url.searchParams.get("key") || ""; return reply(k.startsWith("pre:") || k.startsWith("watch:") ? (await this.st.get("cache:" + k)) || {} : {}); }
+      if (p === "/cache" && m === "PUT") { if (typeof b.key === "string" && (b.key.startsWith("pre:") || b.key.startsWith("watch:")) && b.value) await this.st.put("cache:" + b.key, { at: Date.now(), value: b.value }); return reply({ ok: true }); }
       if (p === "/alerts" && m === "DELETE") { await this.st.put("alerts", []); return reply({ ok: true }); }
       if (p === "/alerts/read" && m === "POST") { const a = await this.meta("alerts", []); a.forEach((x) => { x.read = true; }); await this.st.put("alerts", a); return reply({ ok: true }); }
       if (p === "/push" && m === "POST") {

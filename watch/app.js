@@ -6,7 +6,7 @@
   var CACHE_KEY = "wd-watch-cache-v1";
   var PUSH_KEY = "wd-watch-push";
   var S = { items: {}, folders: [], prefs: { notify: true, episodes: true, releases: true }, alerts: [], upcoming: [], devices: 0, lastCheck: 0,
-    tab: "home", lib: { kind: "all", folder: "", state: "all" }, shows: {}, add: { q: "", kind: "all", results: null, busy: false, photos: [] }, loaded: false };
+    tab: "home", lib: { kind: "all", folder: "", state: "all" }, shows: {}, add: { q: "", kind: "all", results: null, busy: false, photos: [], ytImport: null }, wlCache: {}, wlBusy: {}, loaded: false };
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
   /* ---------- tiny DOM helper ---------- */
@@ -134,10 +134,12 @@
     opts = opts || {};
     if (S.items[card.id]) { if (!opts.silent) toast(card.title + " is already on your list."); return S.items[card.id]; }
     var it = {};
-    ["id", "kind", "title", "year", "image", "wiki", "url", "desc", "tagline", "network", "status", "channel", "channelUrl", "length", "tvmazeId", "qid", "ytId", "release"].forEach(function (k) { if (card[k] != null && card[k] !== "") it[k] = card[k]; });
+    ["id", "kind", "title", "year", "image", "wiki", "url", "desc", "tagline", "network", "status", "channel", "channelUrl", "length", "tvmazeId", "qid", "ytId", "release", "watchLinks", "watchLinksAt"].forEach(function (k) { if (card[k] != null && card[k] !== "") it[k] = card[k]; });
     it.added = Date.now(); it.source = source || "search"; it.folders = opts.folders || (S.lib.folder ? [S.lib.folder] : []); it.notify = true;
     if (it.kind === "show") it.watchedEps = [];
+    if (it.kind === "youtube" && (!it.watchLinks || !it.watchLinks.length)) { it.watchLinks = itemWatchLinks(it); it.watchLinksAt = Date.now(); }
     save(it);
+    if ((it.kind === "movie" || it.kind === "show") && (!it.watchLinks || !it.watchLinks.length)) fetchWatchLinks(it);
     if (it.kind !== "youtube") checkSoon();
     if (!opts.silent) toast("Added " + it.title, "Undo", function () { removeItem(it.id, true); });
     render();
@@ -239,6 +241,128 @@
     return "";
   }
   function isNew(it) { return it.kind === "show" && it.prev && it.prev.date >= today(-7) && (it.watchedEps || []).indexOf(it.prev.id) < 0 && (it.watchedEps || []).length > 0; }
+
+  /* ---------- Where to watch links ---------- */
+  function wlKey(it) { return (it.kind || "") + ":" + norm(it.title || "") + ":" + (it.year || ""); }
+  function itemWatchLinks(it) {
+    if (!it || it.kind === "company") return [];
+    if (it.kind === "youtube") {
+      var u = it.url || (it.ytId ? "https://www.youtube.com/watch?v=" + it.ytId : "https://www.youtube.com/results?search_query=" + encodeURIComponent(it.title || ""));
+      return [{ name: "YouTube", slug: "youtube", url: u, type: "stream" }];
+    }
+    if (Array.isArray(it.watchLinks) && it.watchLinks.length) return it.watchLinks;
+    var cached = S.wlCache[wlKey(it)];
+    return Array.isArray(cached) ? cached : [];
+  }
+  function watchPills(it, max) {
+    var links = itemWatchLinks(it);
+    if (!links.length) return null;
+    var cap = max || 2;
+    var row = h("div", { cls: "wl-row" });
+    links.slice(0, cap).forEach(function (l) {
+      add(row, h("a", {
+        cls: "wl-pill",
+        href: l.url,
+        target: "_blank",
+        rel: "noopener",
+        "data-p": l.slug || "other",
+        title: "Watch " + it.title + " on " + l.name,
+        text: "▶ " + l.name,
+        on: { click: function (ev) { ev.stopPropagation(); } }
+      }));
+    });
+    if (links.length > cap) add(row, h("span", { cls: "wl-more", text: "+" + (links.length - cap) }));
+    return row;
+  }
+  function fetchWatchLinks(it, fresh) {
+    if (!it || (it.kind !== "movie" && it.kind !== "show")) return Promise.resolve(itemWatchLinks(it));
+    var k = wlKey(it);
+    if (!fresh && S.wlBusy[k]) return S.wlBusy[k];
+    var qs = "kind=" + encodeURIComponent(it.kind) + "&title=" + encodeURIComponent(it.title || "") +
+      (it.year ? "&year=" + encodeURIComponent(it.year) : "") +
+      (it.network ? "&network=" + encodeURIComponent(it.network) : "") +
+      (fresh ? "&fresh=1" : "");
+    var p = api("/api/watch-links?" + qs).then(function (r) {
+      var links = (r && Array.isArray(r.links)) ? r.links : [];
+      S.wlCache[k] = links;
+      if (links.length) {
+        it.watchLinks = links;
+        it.watchLinksAt = Date.now();
+        if (S.items[it.id]) { S.items[it.id].watchLinks = links; S.items[it.id].watchLinksAt = it.watchLinksAt; save(S.items[it.id], true); }
+      }
+      delete S.wlBusy[k];
+      if (sheetId === it.id || (preview && wlKey(preview) === k)) rerenderSheet();
+      render();
+      return links;
+    }).catch(function () { delete S.wlBusy[k]; return []; });
+    S.wlBusy[k] = p;
+    return p;
+  }
+  function warmWatchLinks() {
+    var now = Date.now(), staleMs = 14 * 864e5;
+    list("youtube").forEach(function (y) {
+      if (!y.watchLinks || !y.watchLinks.length) { y.watchLinks = itemWatchLinks(y); y.watchLinksAt = now; save(y, true); }
+    });
+    var need = list().filter(function (i) {
+      return (i.kind === "movie" || i.kind === "show") && (!i.watchLinks || !i.watchLinks.length || !i.watchLinksAt || now - i.watchLinksAt > staleMs);
+    }).slice(0, 30);
+    if (!need.length) return;
+    var idx = 0;
+    (function nextBatch() {
+      if (idx >= need.length) return;
+      var chunk = need.slice(idx, idx + 6);
+      idx += 6;
+      var payload = chunk.map(function (i) { return { id: i.id, kind: i.kind, title: i.title, year: i.year || "", network: i.network || "" }; });
+      api("/api/watch-links", { method: "POST", body: { items: payload } }).then(function (r) {
+        var res = (r && r.results) || {};
+        var changed = false;
+        chunk.forEach(function (i) {
+          var got = res[i.id];
+          if (got && Array.isArray(got.links) && got.links.length) {
+            S.wlCache[wlKey(i)] = got.links;
+            if (S.items[i.id]) {
+              S.items[i.id].watchLinks = got.links;
+              S.items[i.id].watchLinksAt = Date.now();
+              save(S.items[i.id], true);
+              changed = true;
+            }
+          }
+        });
+        if (changed) { render(); if (sheetId) rerenderSheet(); }
+      }).catch(function () {}).then(function () { setTimeout(nextBatch, 250); });
+    })();
+  }
+  function watchLinksSection(it) {
+    if (!it || it.kind === "company") return null;
+    var links = itemWatchLinks(it);
+    var k = wlKey(it);
+    var loading = !links.length && (it.kind === "movie" || it.kind === "show");
+    if (loading && !S.wlBusy[k]) fetchWatchLinks(it, false);
+    var secEl = h("div", { cls: "wl-sec" });
+    var head = h("div", { cls: "wl-sec-h" }, h("b", { text: "Where to watch" }),
+      it.kind !== "youtube" ? h("button", { cls: "btn sm ghost", style: "min-height:28px;padding:4px 9px;font-size:.75rem", text: "↻ Refresh", on: { click: function () { fetchWatchLinks(it, true); } } }) : null);
+    add(secEl, head);
+    if (loading) {
+      add(secEl, h("p", { cls: "note", style: "margin:2px 0" }, h("span", { cls: "spin" }), "  Finding streaming links…"));
+    } else if (!links.length) {
+      add(secEl, h("p", { cls: "note", style: "margin:2px 0" }, "No streaming links found yet."));
+    } else {
+      var btns = h("div", { cls: "wl-btns" });
+      links.forEach(function (l) {
+        var typeLab = l.type === "rent" ? "Rent" : l.type === "buy" ? "Buy" : l.type === "free" ? "Free" : l.type === "cinema" ? "Theaters" : l.type === "search" ? "Search" : "";
+        add(btns, h("a", {
+          cls: "wl-btn",
+          href: l.url,
+          target: "_blank",
+          rel: "noopener",
+          "data-p": l.slug || "other"
+        }, h("span", { text: (l.type === "search" ? "🔎 " : "▶ Watch on ") + l.name }), typeLab ? h("span", { cls: "wl-type", text: typeLab }) : null));
+      });
+      add(secEl, btns);
+    }
+    return secEl;
+  }
+
   function card(it) {
     var done = it.kind === "show" ? (it.aired && it.doneCount >= it.aired) : !!it.watched;
     var c = h("div", { cls: "pc" + (it.kind === "youtube" ? " yt" : "") + (done && it.kind !== "show" ? " done" : "") });
@@ -250,7 +374,7 @@
     if (it.kind !== "company") add(a, h("button", { cls: "check" + (done ? " on" : ""), "aria-label": it.kind === "show" ? "Mark next episode of " + it.title + " watched" : (done ? "Mark unwatched" : "Mark watched"), text: "✓",
       on: { click: function (ev) { ev.stopPropagation(); quickCheck(it); } } }));
     add(c, a);
-    add(c, h("div", { cls: "t", text: it.title }), h("div", { cls: "s", text: subLine(it) }));
+    add(c, h("div", { cls: "t", text: it.title }), h("div", { cls: "s", text: subLine(it) }), watchPills(it, 2));
     return c;
   }
 
@@ -304,7 +428,8 @@
       h("h2", { text: all.length ? "Your watchlist" : "Let’s build your watchlist" }),
       h("p", { text: all.length ? (upNext().length ? upNext().length + (upNext().length === 1 ? " show has" : " shows have") + " an episode waiting · " : "") + soon().length + (soon().length === 1 ? " thing" : " things") + " coming up" : "Search for shows, movies and studios, or add from a photo." }),
       h("div", { cls: "stats" },
-        stat(shows.length, "Shows", "show"), stat(movies.length, "Movies", "movie"), stat(comps.length, "Following", "company"), stat(yts.length, "YouTube", "youtube")));
+        stat(shows.length, "Shows", "show"), stat(movies.length, "Movies", "movie"), stat(comps.length, "Following", "company"), stat(yts.length, "YouTube", "youtube")),
+      h("div", { cls: "hero-acts" }, ytQuickImportBtn()));
     add(v, hero);
     if (!all.length) {
       add(v, h("div", { cls: "sec" }, h("div", { cls: "drop" },
@@ -343,6 +468,7 @@
         h("b", { text: it.title }),
         h("div", { cls: "s", text: epCode(n) + (n.name ? " · " + n.name : "") }),
         h("div", { cls: "s", text: (it.aired ? (it.doneCount || 0) + " of " + it.aired + " watched" : "") + (isNew(it) ? " · new episode" : "") }),
+        watchPills(it, 2),
         h("div", { cls: "acts" },
           h("button", { cls: "btn sm ok", text: "✓ Watched", on: { click: function () { quickCheck(it); } } }),
           h("button", { cls: "btn sm ghost", text: "Episodes", on: { click: function () { openItem(it.id); } } }))));
@@ -490,11 +616,12 @@
     add(v, h("div", { cls: "chips", style: "margin-top:10px" }, [["all", "Everything"], ["show", "TV shows"], ["movie", "Movies"], ["company", "Studios & franchises"], ["youtube", "YouTube"]].map(function (k) {
       return h("button", { cls: "chip" + (A.kind === k[0] ? " on" : ""), text: k[1], on: { click: function () { A.kind = k[0]; A.q = q.value.trim(); if (A.q) runSearch(); else render(); } } });
     })));
-    var dz = h("div", { cls: "drop" }, photoTile(), ytTile());
+    var dz = h("div", { cls: "drop drop-3" }, ytPhotoTile(), photoTile(), ytTile());
     ["dragenter", "dragover"].forEach(function (e) { dz.addEventListener(e, function (ev) { ev.preventDefault(); dz.classList.add("dragging"); }); });
     ["dragleave", "drop"].forEach(function (e) { dz.addEventListener(e, function () { dz.classList.remove("dragging"); }); });
     dz.addEventListener("drop", function (ev) { ev.preventDefault(); var f = [].slice.call(ev.dataTransfer.files || []).filter(function (x) { return /^image\//.test(x.type); }); if (f.length) handlePhotos(f, "auto"); });
     add(v, dz);
+    if (A.ytImport) add(v, renderYtImport(A.ytImport));
     if (A.photos.length) add(v, h("section", { cls: "sec", id: "w-photos" }, sec("From your photos", "Clear", function () { A.photos = []; render(); }), A.photos.map(photoResult)));
     var box = h("section", { id: "w-results" });
     add(v, box);
@@ -569,7 +696,7 @@
   }
 
   /* photos → AI → auto-add */
-  function shrink(file, max) {
+  function shrink(file, max, quality) {
     return new Promise(function (resolve, reject) {
       var url = URL.createObjectURL(file);
       var img = new Image();
@@ -578,12 +705,140 @@
         var cv = document.createElement("canvas"); cv.width = Math.round(img.naturalWidth * sc); cv.height = Math.round(img.naturalHeight * sc);
         cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
         URL.revokeObjectURL(url);
-        resolve(cv.toDataURL("image/jpeg", 0.82));
+        resolve(cv.toDataURL("image/jpeg", quality || 0.82));
       };
       img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("That file isn’t a photo this browser can open (HEIC from Files can fail; try from Photos).")); };
       img.src = url;
     });
   }
+
+  /* ---------- Multi-YouTube Photo Import ---------- */
+  function ytPhotoTile() {
+    var input = h("input", {
+      type: "file", accept: "image/*", "aria-label": "Import YouTube from Photo",
+      on: { change: function () { var f = input.files && input.files[0]; input.value = ""; if (f) startYtPhotoImport(f); } }
+    });
+    return h("label", { cls: "tile-yt-multi" },
+      h("span", { cls: "big", text: "📺" }),
+      h("b", { text: "Import YouTube from Photo" }),
+      h("span", { text: "Send a photo or screenshot with multiple YouTube videos to add them all at once (or paste)" }),
+      input);
+  }
+  function ytQuickImportBtn() {
+    var input = h("input", {
+      type: "file", accept: "image/*", "aria-label": "Import YouTube from Photo",
+      on: { change: function () { var f = input.files && input.files[0]; input.value = ""; if (f) startYtPhotoImport(f); } }
+    });
+    return h("label", { cls: "btn sm primary" }, "📺 Import YouTube from Photo", input);
+  }
+  function startYtPhotoImport(file) {
+    if (S.tab !== "add") go("add");
+    var job = { status: "wait", thumb: "", videos: [], selected: {}, error: "", addedCount: 0, note: "" };
+    S.add.ytImport = job;
+    render();
+    shrink(file, 1440, 0.86).then(function (dataUrl) {
+      job.thumb = dataUrl;
+      render();
+      return api("/api/import-youtube-photo", { method: "POST", body: { image: dataUrl } });
+    }).then(function (res) {
+      if (S.add.ytImport !== job) return;
+      job.status = "done";
+      job.videos = Array.isArray(res.videos) ? res.videos : [];
+      job.note = res.note || "";
+      job.selected = {};
+      job.videos.forEach(function (v) { if (!has(v.id)) job.selected[v.id] = true; });
+      render();
+      if (job.videos.length) toast("Found " + job.videos.length + " YouTube " + (job.videos.length === 1 ? "video" : "videos") + " in your photo");
+    }).catch(function (e) {
+      if (S.add.ytImport !== job) return;
+      job.status = "err";
+      job.error = (e && e.message) || "Couldn’t read YouTube videos from that photo.";
+      render();
+      toast(job.error);
+    });
+  }
+  function addSelectedYtImport(job) {
+    var toAdd = job.videos.filter(function (v) { return job.selected[v.id] && !has(v.id); });
+    if (!toAdd.length) { toast("No new videos selected."); return; }
+    toAdd.forEach(function (v) {
+      addItem(v, "youtube-photo", { silent: true });
+      job.selected[v.id] = false;
+    });
+    job.addedCount = (job.addedCount || 0) + toAdd.length;
+    flush();
+    toast("Added " + toAdd.length + " YouTube " + (toAdd.length === 1 ? "video" : "videos") + " to your list");
+    render();
+  }
+  function renderYtImport(job) {
+    var wrap = h("section", { cls: "sec", id: "w-yt-import" },
+      sec("Import YouTube from Photo", "Clear", function () { S.add.ytImport = null; render(); }));
+    var box = h("div", { cls: "yt-import" });
+    var head = h("div", { cls: "yt-import-head" },
+      job.thumb ? h("img", { cls: "yt-import-thumb", src: job.thumb, alt: "" }) : null,
+      h("div", { cls: "yt-import-meta" },
+        job.status === "wait"
+          ? [h("b", null, h("span", { cls: "spin" }), "  Reading YouTube videos from your photo…"), h("div", { cls: "s", text: "Finding every video title and resolving YouTube links" })]
+          : job.status === "err"
+            ? [h("b", { style: "color:var(--danger)", text: "Couldn’t read that photo" }), h("div", { cls: "s", text: job.error })]
+            : [h("b", { text: job.videos.length ? "Found " + job.videos.length + " YouTube " + (job.videos.length === 1 ? "video" : "videos") : "No YouTube videos found" }),
+               h("div", { cls: "s", text: job.videos.length ? "Uncheck any you don’t want, then tap Add all." : (job.note || "Try a clearer photo or closer crop of the YouTube list.") })]));
+    add(box, head);
+
+    if (job.status === "done" && job.videos.length) {
+      var selCount = job.videos.filter(function (v) { return job.selected[v.id] && !has(v.id); }).length;
+      var newCount = job.videos.filter(function (v) { return !has(v.id); }).length;
+      var bar = h("div", { cls: "yt-import-bar" },
+        h("div", { cls: "left" },
+          h("button", {
+            cls: "btn primary",
+            id: "w-yt-add-all",
+            disabled: selCount === 0,
+            text: selCount ? "+ Add all (" + selCount + ")" : (newCount === 0 ? "✓ All added" : "Select videos to add"),
+            on: { click: function () { addSelectedYtImport(job); } }
+          }),
+          newCount > 1 ? h("button", {
+            cls: "btn sm ghost",
+            text: selCount === newCount ? "Select none" : "Select all",
+            on: { click: function () {
+              var on = selCount !== newCount;
+              job.videos.forEach(function (v) { if (!has(v.id)) job.selected[v.id] = on; });
+              render();
+            } }
+          }) : null));
+      add(box, bar);
+
+      var listEl = h("div", { cls: "yt-import-list" });
+      job.videos.forEach(function (v) {
+        var already = has(v.id);
+        var checked = !already && !!job.selected[v.id];
+        var cb = h("input", {
+          type: "checkbox",
+          cls: "yt-imp-cb",
+          checked: checked,
+          disabled: already,
+          "aria-label": "Select " + v.title,
+          on: { change: function () { job.selected[v.id] = cb.checked; render(); } }
+        });
+        var thumbEl = v.image ? h("img", { cls: "yt-imp-img", src: v.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : ph(v.title);
+        var metaBits = [v.channel, v.length].filter(Boolean).join(" · ");
+        var row = h("div", { cls: "yt-imp-row" + (already ? " saved" : "") },
+          cb,
+          thumbEl,
+          h("div", { cls: "yt-imp-info" },
+            h("b", { text: v.title }),
+            h("div", { cls: "s" },
+              metaBits ? h("span", { text: metaBits }) : null,
+              already ? h("span", { cls: "yt-imp-tag ok", text: "✓ On your list" })
+                : h("span", { cls: "yt-imp-tag", text: v.resolved ? "Direct YouTube link" : "YouTube search link" }))),
+          h("a", { cls: "btn sm ghost yt-imp-link", href: v.url, target: "_blank", rel: "noopener", text: "▶ YouTube" }));
+        add(listEl, row);
+      });
+      add(box, listEl);
+    }
+    add(wrap, box);
+    return wrap;
+  }
+
   function handlePhotos(files, mode, hint) {
     var A = S.add;
     var jobs = files.slice(0, 20).map(function (f) { return { file: f, mode: mode, hint: hint || "", status: "wait", thumb: "", added: null, res: null, error: "" }; });
@@ -778,6 +1033,7 @@
     else if (it.url) add(actions, h("a", { cls: "btn ghost", href: it.url, target: "_blank", rel: "noopener", text: /tvmaze/.test(it.url) ? "TVmaze" : /wikidata/.test(it.url) ? "Wikidata" : "Wikipedia" }));
     if (!isPreview && it.kind !== "youtube") add(actions, h("button", { cls: "btn ghost", "aria-pressed": it.notify !== false ? "true" : "false", text: it.notify !== false ? "🔔 Alerts on" : "🔕 Alerts off", on: { click: function () { it.notify = it.notify === false; save(it); rerenderSheet(); toast(it.notify ? "You’ll get alerts for " + it.title : "No alerts for " + it.title); } } }));
     add(body, actions);
+    add(body, watchLinksSection(it));
     if (it.desc) add(body, h("p", { cls: "desc", text: it.desc }));
     if ((it.kind === "movie" && it.qid) || (it.kind === "show" && (it.tvmazeId || it.qid))) { var wf = h("div", { cls: "sec wf" }); add(body, wf); watchFirst(it, wf); }
     if (!isPreview) {
@@ -991,6 +1247,16 @@
   }
   window.addEventListener("popstate", function () { if (sheetId && !/^#(item|view)=/.test(location.hash)) closeSheet(true); else if (!sheetId) fromHash(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheetId) closeSheet(); });
+  document.addEventListener("paste", function (e) {
+    if (S.tab !== "add") return;
+    var items = (e.clipboardData && e.clipboardData.items) || [];
+    for (var i = 0; i < items.length; i++) {
+      if (/^image\//.test(items[i].type)) {
+        var f = items[i].getAsFile();
+        if (f) { e.preventDefault(); startYtPhotoImport(f); return; }
+      }
+    }
+  });
   document.addEventListener("visibilitychange", function () { if (document.visibilityState === "visible" && S.loaded) refresh(); else flush(); });
 
   function start() {
@@ -999,7 +1265,7 @@
     var t = location.hash.replace("#", "");
     if (TABS.some(function (x) { return x[0] === t; })) S.tab = t;
     render();
-    refresh().then(function () { fromHash(); warmShows(); });
+    refresh().then(function () { fromHash(); warmShows(); warmWatchLinks(); });
   }
   function boot() {
     WdGate.open({ title: "Watchlist", kicker: "private", onReady: function (ctx) { WdApi.setSecret(ctx.secret); start(); } });

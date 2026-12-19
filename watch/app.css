@@ -264,3 +264,68 @@ img { display: block; }
 .wf-check.on { background: var(--ok); border-color: var(--ok); color: #05351f; }
 .wf-none { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; color: var(--muted); display: grid; gap: 4px; }
 .wf-none b { color: var(--ink); }
+
+/* Multi-YouTube photo import & Where to watch links */
+.drop.drop-3 { grid-template-columns: 1fr 1fr; }
+.drop.drop-3 > .tile-yt-multi { grid-column: 1 / -1; border-color: rgba(255, 84, 112, .48); background: linear-gradient(135deg, rgba(255, 84, 112, .12), var(--card) 60%); }
+@media (min-width: 720px) {
+  .drop.drop-3 { grid-template-columns: 1.2fr 1fr 1fr; }
+  .drop.drop-3 > .tile-yt-multi { grid-column: auto; }
+}
+.hero-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.hero-acts .btn { position: relative; overflow: hidden; }
+.hero-acts input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.yt-import { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-top: 12px; display: grid; gap: 12px; }
+.yt-import-head { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.yt-import-thumb { width: 72px; height: 72px; object-fit: cover; border-radius: 10px; background: #000; flex: none; border: 1px solid var(--line); }
+.yt-import-meta { flex: 1 1 180px; min-width: 0; }
+.yt-import-meta b { display: block; font-size: 1rem; }
+.yt-import-meta .s { color: var(--muted); font-size: .82rem; margin-top: 2px; }
+.yt-import-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; padding-top: 4px; border-top: 1px solid var(--line); }
+.yt-import-bar .left { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.yt-import-list { display: grid; gap: 8px; }
+.yt-imp-row { display: grid; grid-template-columns: 34px 76px 1fr auto; gap: 10px; align-items: center; padding: 8px; border-radius: 12px; background: var(--bg-2); border: 1px solid var(--line); }
+.yt-imp-row.saved { opacity: .72; }
+.yt-imp-cb { width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; justify-self: center; }
+.yt-imp-img, .yt-imp-row .ph { width: 76px; height: 44px; object-fit: cover; border-radius: 8px; background: #000; }
+.yt-imp-row .ph { display: grid; place-items: center; font-weight: 800; font-size: .62rem; color: #fff; background: linear-gradient(150deg, var(--h1), var(--h2)); text-align: center; padding: 2px 4px; overflow: hidden; }
+.yt-imp-info { min-width: 0; }
+.yt-imp-info b { display: block; font-size: .9rem; line-height: 1.25; overflow-wrap: anywhere; }
+.yt-imp-info .s { color: var(--muted); font-size: .78rem; margin-top: 2px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.yt-imp-tag { font-size: .68rem; font-weight: 750; padding: 2px 6px; border-radius: 999px; background: rgba(255,255,255,.08); color: var(--muted); }
+.yt-imp-tag.ok { background: rgba(46, 204, 113, .16); color: var(--ok); }
+@media (max-width: 480px) {
+  .yt-imp-row { grid-template-columns: 30px 60px 1fr; }
+  .yt-imp-img, .yt-imp-row .ph { width: 60px; height: 36px; }
+  .yt-imp-row .yt-imp-link { grid-column: 2 / -1; justify-self: start; }
+}
+
+/* Where to watch pills on cards */
+.wl-row { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; align-items: center; }
+.wl-pill { display: inline-flex; align-items: center; gap: 4px; font-size: .71rem; font-weight: 750; line-height: 1; padding: 4px 8px; border-radius: 999px; text-decoration: none; color: #fff; background: #262c3d; border: 1px solid rgba(255,255,255,.12); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: transform .12s, filter .12s; }
+.wl-pill:hover { filter: brightness(1.14); transform: translateY(-1px); }
+.wl-more { font-size: .68rem; color: var(--muted); font-weight: 700; padding: 2px 4px; }
+
+/* Provider brand accents */
+.wl-pill[data-p="disney"], .wl-btn[data-p="disney"] { background: linear-gradient(135deg, #113ccf, #0b63d6); border-color: rgba(120,180,255,.35); color: #fff; }
+.wl-pill[data-p="netflix"], .wl-btn[data-p="netflix"] { background: #b80710; border-color: rgba(255,100,100,.35); color: #fff; }
+.wl-pill[data-p="hulu"], .wl-btn[data-p="hulu"] { background: #0f6b3e; border-color: rgba(28,231,131,.4); color: #eafff3; }
+.wl-pill[data-p="max"], .wl-btn[data-p="max"] { background: #3b2fd9; border-color: rgba(145,135,255,.4); color: #fff; }
+.wl-pill[data-p="prime"], .wl-btn[data-p="prime"] { background: #0a5f82; border-color: rgba(0,168,225,.45); color: #fff; }
+.wl-pill[data-p="apple"], .wl-btn[data-p="apple"] { background: #272b35; border-color: rgba(255,255,255,.26); color: #fff; }
+.wl-pill[data-p="peacock"], .wl-btn[data-p="peacock"] { background: #332c14; border-color: rgba(250,204,21,.45); color: #fef08a; }
+.wl-pill[data-p="paramount"], .wl-btn[data-p="paramount"] { background: #0047b3; border-color: rgba(96,165,250,.4); color: #fff; }
+.wl-pill[data-p="crunchyroll"], .wl-btn[data-p="crunchyroll"] { background: #b54708; border-color: rgba(251,146,60,.45); color: #fff; }
+.wl-pill[data-p="youtube"], .wl-btn[data-p="youtube"] { background: #b91c1c; border-color: rgba(255,80,80,.4); color: #fff; }
+.wl-pill[data-p="tubi"], .wl-btn[data-p="tubi"] { background: #5b21b6; border-color: rgba(196,181,253,.35); color: #fff; }
+.wl-pill[data-p="fandango"], .wl-btn[data-p="fandango"] { background: #1e3a5f; border-color: rgba(96,165,250,.35); color: #fff; }
+
+/* Where to watch section inside detail sheet */
+.wl-sec { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 12px 14px; margin: 12px 0; }
+.wl-sec-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.wl-sec-h b { font-size: .82rem; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.wl-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.wl-btn { display: inline-flex; align-items: center; gap: 6px; padding: 9px 13px; border-radius: 12px; font-size: .88rem; font-weight: 750; text-decoration: none; color: var(--ink); background: var(--card-2); border: 1px solid var(--line); transition: transform .12s, filter .12s; }
+.wl-btn:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.wl-btn .wl-type { font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; opacity: .82; background: rgba(0,0,0,.25); padding: 2px 6px; border-radius: 999px; }
