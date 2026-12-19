@@ -1,0 +1,15 @@
+{
+  // Warren's private voice-to-bullet-journal app (/bujo/).
+  // Secrets (never committed): ASSISTANT_KEY_SHA256 (same unlock as the other private apps).
+  "name": "wd-bujo",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-05",
+  "workers_dev": true,
+  "preview_urls": false,
+  "ai": { "binding": "AI" },
+  "durable_objects": { "bindings": [{ "name": "BUJO", "class_name": "BujoStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["BujoStore"] }],
+  "vars": {
+    "ALLOWED_ORIGINS": "https://warrendaisey.com,https://www.warrendaisey.com"
+  }
+}
