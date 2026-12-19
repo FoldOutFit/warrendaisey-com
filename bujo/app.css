@@ -743,6 +743,11 @@ html, body {
 
 .page-title-input {
   width: 100%;
+  display: block;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
   border: none;
   background: transparent;
   color: var(--bj-ink);
@@ -759,6 +764,12 @@ html, body {
 
 .page-subtitle-input {
   width: 100%;
+  display: block;
+  resize: none;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  line-height: 1.3;
   border: none;
   background: transparent;
   color: var(--bj-muted);
@@ -1335,5 +1346,13 @@ html, body {
   .sched-time {
     width: 68px;
     font-size: 11.5px;
+  }
+}
+
+/* Keep the title and tagline clear of corner stickers on phones. */
+@media (max-width: 640px) {
+  .page-title-input,
+  .page-subtitle-input {
+    padding-right: 64px;
   }
 }

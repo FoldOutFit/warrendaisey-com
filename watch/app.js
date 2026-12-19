@@ -731,6 +731,73 @@
     });
     return h("label", { cls: "btn sm primary" }, "📺 Import YouTube from Photo", input);
   }
+  /* Clean up multi-YouTube photo import results (the import worker can return
+     banner text read off a thumbnail as its own "video", and can attach a
+     look-alike YouTube video as a "direct" link). Runs in the app so the list
+     Warren reviews matches the photo. */
+  function ytNorm(t) {
+    return String(t || "").toLowerCase().normalize("NFKD").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
+  }
+  function ytWords(t) { return ytNorm(t).split(" ").filter(Boolean); }
+  function ytStem(w) { return w.length > 3 && w.charAt(w.length - 1) === "s" ? w.slice(0, -1) : w; }
+  function ytAllCaps(t) { var L = String(t || "").replace(/[^A-Za-z]/g, ""); return L.length >= 3 && L === L.toUpperCase(); }
+  function ytSecs(d) { return String(d || "").split(":").reduce(function (a, x) { return a * 60 + (Number(x) || 0); }, 0); }
+  function ytHash(s) { var h1 = 0x811c9dc5; for (var i = 0; i < s.length; i++) { h1 ^= s.charCodeAt(i); h1 = Math.imul(h1, 0x01000193); } return (h1 >>> 0).toString(36) + s.length.toString(36); }
+  function cleanYtImportVideos(list) {
+    var vids = (list || []).filter(function (v) { return v && (v.title || v.extractedTitle); });
+    var photoTitle = function (v) { return v.extractedTitle || v.title || ""; };
+    // 1) thumbnail banner text extracted as a separate video
+    var kept = vids.filter(function (v, i) {
+      var t = photoTitle(v);
+      var w = ytWords(t);
+      if (w.length > 3 || vids.length < 2) return true;
+      var others = vids.filter(function (o, j) { return j !== i && ytWords(photoTitle(o)).length > w.length; });
+      if (!others.length) return true;
+      var nt = ytNorm(t);
+      if (others.some(function (o) { return ytNorm(photoTitle(o)).indexOf(nt) !== -1; })) return false;
+      var stems = w.map(ytStem);
+      if (w.length >= 2 && others.some(function (o) {
+        var ow = ytWords(photoTitle(o)).map(ytStem);
+        return stems.every(function (x) { return ow.indexOf(x) !== -1; });
+      })) return false;
+      // short banner text: drop when it is ALL CAPS, or when it shares the thumbnail length stamp
+      if (!v.resolved && ytAllCaps(t)) return false;
+      if (ytAllCaps(t) && v.length && others.some(function (o) { return o.length === v.length; })) return false;
+      if (ytAllCaps(t) && !v.resolved) return false;
+      if (ytAllCaps(t)) {
+        // resolved look-alike for banner text (e.g. a compilation) — not a real listed video
+        var got = ytWords(v.title).map(ytStem);
+        var overlap = stems.filter(function (x) { return got.indexOf(x) !== -1; }).length / stems.length;
+        if (overlap < 1 || ytWords(v.title).length > w.length + 2) return false;
+      }
+      return true;
+    });
+    // 2) a "direct" match must actually be the video whose title was read from the photo
+    kept = kept.map(function (v) {
+      if (!v.resolved || !v.extractedTitle) return v;
+      var want = ytNorm(v.extractedTitle), got = ytNorm(v.title);
+      var ww = ytWords(v.extractedTitle).map(ytStem), gw = ytWords(v.title).map(ytStem);
+      var overlap = ww.filter(function (x) { return gw.indexOf(x) !== -1; }).length / Math.max(1, ww.length);
+      var contained = got === want || got.indexOf(want) !== -1 || want.indexOf(got) !== -1;
+      if ((contained && overlap >= 0.6) || overlap >= 0.99) return v;
+      var q = v.extractedTitle;
+      var url = "https://www.youtube.com/results?search_query=" + encodeURIComponent(q);
+      return Object.assign({}, v, {
+        id: "yt:s:" + ytHash(want),
+        ytId: "",
+        title: v.extractedTitle,
+        channel: "",
+        channelUrl: "",
+        image: "",
+        url: url,
+        resolved: false,
+        watchLinks: [{ name: "YouTube", slug: "youtube", url: url, type: "stream" }]
+      });
+    });
+    var seen = {};
+    return kept.filter(function (v) { var k = v.resolved ? v.id : "t:" + ytNorm(v.title); if (seen[k]) return false; seen[k] = true; return true; });
+  }
+
   function startYtPhotoImport(file) {
     if (S.tab !== "add") go("add");
     var job = { status: "wait", thumb: "", videos: [], selected: {}, error: "", addedCount: 0, note: "" };
@@ -743,7 +810,7 @@
     }).then(function (res) {
       if (S.add.ytImport !== job) return;
       job.status = "done";
-      job.videos = Array.isArray(res.videos) ? res.videos : [];
+      job.videos = cleanYtImportVideos(Array.isArray(res.videos) ? res.videos : []);
       job.note = res.note || "";
       job.selected = {};
       job.videos.forEach(function (v) { if (!has(v.id)) job.selected[v.id] = true; });

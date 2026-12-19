@@ -150,10 +150,13 @@
   }
 
   /* ---------- Starter Templates ---------- */
+  // Fixed id so every new browser/device creates the SAME starter page and
+  // syncing merges them into one instead of piling up duplicate welcome pages.
+  var WELCOME_ID = "pg_welcome";
   function makeWelcomePage() {
     var now = Date.now();
     return {
-      id: uid("pg"),
+      id: WELCOME_ID,
       title: "Welcome to Your Bullet Journal",
       subtitle: "Speak to create spreads, tap to check off, or switch to Write mode to doodle ✨",
       date: todayIso(),
@@ -340,7 +343,35 @@
     } else if (!byId[S.activeId]) {
       S.activeId = S.pages[0].id;
     }
+    if (collapseLegacyWelcomes()) {
+      // Push the deletions so other devices drop the duplicates too.
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(syncNow, 1200);
+    }
     saveLocal();
+  }
+
+  // Older versions gave each fresh browser its own random-id welcome page, which
+  // piled up as duplicates after sync. Drop untouched legacy welcome copies when
+  // another welcome page exists; edited copies (drawn on or changed) are kept.
+  function collapseLegacyWelcomes() {
+    var welcomes = S.pages.filter(function (p) { return p && p.title === "Welcome to Your Bullet Journal"; });
+    if (welcomes.length < 2) return false;
+    var starterItems = ["Tap Speak above and describe your day or week", "Opened my new interactive Bullet Journal"];
+    function untouched(p) {
+      if (p.id === WELCOME_ID) return false;
+      if (p.strokes && p.strokes.length) return false;
+      var txt = JSON.stringify(p.sections || []);
+      return starterItems.every(function (t) { return txt.indexOf(t) !== -1; });
+    }
+    var drop = welcomes.filter(untouched);
+    if (drop.length === welcomes.length) drop = drop.slice(1);
+    if (!drop.length) return false;
+    var now = Date.now();
+    drop.forEach(function (p) { S.deleted[p.id] = Math.max(now, (p.updatedAt || 0) + 1); });
+    S.pages = S.pages.filter(function (p) { return drop.indexOf(p) === -1; });
+    if (!S.pages.some(function (p) { return p.id === S.activeId; })) S.activeId = S.pages[0] ? S.pages[0].id : "";
+    return true;
   }
 
   function scheduleSync() {
@@ -982,6 +1013,15 @@
   }
 
   /* ---------- Render Notebook Dot-Grid Page ---------- */
+  function fitTitleArea(el) {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = (el.scrollHeight + 2) + "px";
+  }
+  function fitTitleAreas() {
+    document.querySelectorAll(".page-title-input, .page-subtitle-input").forEach(fitTitleArea);
+  }
+
   function renderPage() {
     var stage = document.getElementById("bj-stage");
     if (!stage) return;
@@ -1018,21 +1058,29 @@
           }
         })
       ),
-      h("input", {
+      h("textarea", {
         cls: "page-title-input",
-        type: "text",
+        rows: "1",
+        spellcheck: "false",
         value: pg.title || "",
         placeholder: "Spread Title…",
         "aria-label": "Spread title",
-        on: { input: function (ev) { pg.title = ev.target.value; touchPage(pg); renderSidebar(); } }
+        on: {
+          input: function (ev) { pg.title = ev.target.value.replace(/\s*\n\s*/g, " "); fitTitleArea(ev.target); touchPage(pg); renderSidebar(); },
+          keydown: function (ev) { if (ev.key === "Enter") ev.preventDefault(); }
+        }
       }),
-      h("input", {
+      h("textarea", {
         cls: "page-subtitle-input",
-        type: "text",
+        rows: "1",
+        spellcheck: "false",
         value: pg.subtitle || "",
         placeholder: "Add a fun tagline or focus for this spread…",
         "aria-label": "Spread subtitle",
-        on: { input: function (ev) { pg.subtitle = ev.target.value; touchPage(pg); } }
+        on: {
+          input: function (ev) { pg.subtitle = ev.target.value.replace(/\s*\n\s*/g, " "); fitTitleArea(ev.target); touchPage(pg); },
+          keydown: function (ev) { if (ev.key === "Enter") ev.preventDefault(); }
+        }
       }),
       h("div", { cls: "mood-energy-bar" },
         h("div", { cls: "mood-picker" }, MOODS.map(function (m) {
@@ -1086,6 +1134,9 @@
 
     renderStickersLayer();
     setupCanvas(canvas, sheet, pg);
+    fitTitleAreas();
+    requestAnimationFrame(fitTitleAreas);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitTitleAreas);
   }
 
   function renderSection(pg, sec) {
@@ -1354,6 +1405,7 @@
       saveLocal();
     }
 
+    if (collapseLegacyWelcomes()) saveLocal();
     render();
 
     // Fetch latest from server and merge cleanly
