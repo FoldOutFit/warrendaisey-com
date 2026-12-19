@@ -419,7 +419,8 @@
   function photoHtml(recipe) {
     var image = safeImage(recipe.image);
     if (!image) return emptyPlate();
-    return '<figure><img src="' + esc(image.url) + '" alt="' + esc(recipe.title || "Recipe") + '" width="800" height="450" decoding="async"' + focusAttr(image) + '></figure>';
+    return '<figure><img src="' + esc(image.url) + '" alt="' + esc(recipe.title || "Recipe") + '" width="800" height="450" decoding="async"' + focusAttr(image) + '></figure>' +
+      (recipe.id && recipes.indexOf(recipe) !== -1 ? '<p class="crop-row">' + cropButtonHtml('data-crop-saved="' + esc(recipe.id) + '"') + "</p>" : "");
   }
   function stepPlain(step) {
     return typeof step === "string" ? step : (step && step.text) || "";
@@ -519,7 +520,9 @@
     var steps = (recipe.steps || []).map(function (step) {
       var line = typeof step === "string" ? step : (step && step.text) || "";
       var frame = step && typeof step === "object" ? safeImage(step.image) : null;
-      return "<li>" + esc(line) + (frame ? '<img class="step-frame" src="' + esc(frame.url) + '" alt=""' + focusAttr(frame) + ">" : "") + "</li>";
+      var stepAt = (recipe.steps || []).indexOf(step);
+      return "<li>" + esc(line) + (frame ? '<img class="step-frame" src="' + esc(frame.url) + '" alt=""' + focusAttr(frame) + ">" : "") +
+        (frame && opts.saved && recipe.id && recipes.indexOf(recipe) !== -1 ? cropButtonHtml('data-crop-saved="' + esc(recipe.id) + '" data-crop-step="' + stepAt + '"', "Crop photo for step " + (stepAt + 1)) : "") + "</li>";
     }).join("");
     if (!ingredients) ingredients = '<li class="section-gap">No ingredients yet.</li>';
     if (!steps) steps = '<li class="section-gap">No steps yet.</li>';
@@ -601,12 +604,13 @@
       return '<div class="line-row step-row"><span class="n">' + (i + 1) + '</span>' +
         '<input type="text" data-step="' + i + '" placeholder="What happens next" aria-label="Step ' + (i + 1) + '" value="' + esc(line) + '">' +
         '<button type="button" class="icon-x" data-drop-step="' + i + '" aria-label="Remove step">×</button></div>' +
-        (frame ? '<img class="step-frame" src="' + esc(frame) + '" alt="How step ' + (i + 1) + ' looks">' : "");
+        (frame ? '<img class="step-frame" src="' + esc(frame) + '" alt="How step ' + (i + 1) + ' looks">' + cropButtonHtml('data-crop-draft-step="' + i + '"', "Crop photo for step " + (i + 1)) : "");
     }).join("");
     var previewSrc = draft.photoData || (/^https:\/\//.test(draft.photoUrl) ? draft.photoUrl : "");
     var preview = previewSrc
       ? '<figure><img id="photo-preview" src="' + esc(previewSrc) + '" alt="Recipe photo preview"' + focusStyleFor(previewSrc, draft.photoFocus) + "></figure>"
       : '<figure><img id="photo-preview" alt="" hidden></figure>';
+    if (previewSrc) preview += '<p class="crop-row"><button type="button" class="crop-photo-btn" id="draft-crop"><span aria-hidden="true">✂</span> Crop photo</button></p>';
     var chapterOptions = '<option value=""' + (draft.chapter ? "" : " selected") + ">Choose for me</option>" +
       CHAPTERS.map(function (chapter) {
         return '<option value="' + chapter.id + '"' + (draft.chapter === chapter.id ? " selected" : "") + ">" + esc(chapter.name) + "</option>";
@@ -669,6 +673,7 @@
       return '<li class="photo-shot" data-shot="' + esc(shot.id) + '">' +
         '<img src="' + esc(shot.url) + '" alt="Photo ' + n + ' of ' + photoShots.length + '" draggable="false">' +
         '<span class="photo-shot-tools">' +
+        '<button type="button" data-shot-crop="' + i + '" aria-label="Crop photo ' + n + '"' + (photoBusy ? " disabled" : "") + ">Crop</button>" +
         '<button type="button" data-shot-up="' + i + '" aria-label="Move photo ' + n + ' earlier"' + (i === 0 || photoBusy ? " disabled" : "") + ">↑</button>" +
         '<button type="button" data-shot-down="' + i + '" aria-label="Move photo ' + n + ' later"' + (i === photoShots.length - 1 || photoBusy ? " disabled" : "") + ">↓</button>" +
         '<button type="button" data-shot-remove="' + i + '" aria-label="Remove photo ' + n + '"' + (photoBusy ? " disabled" : "") + ">Remove</button>" +
@@ -983,14 +988,14 @@
       if (file) file.addEventListener("change", function () {
         var picked = file.files && file.files[0];
         if (!picked) return;
-        compressFile(picked).then(function (url) {
+        file.value = "";
+        cropPickedFile(picked, 1600).then(function (url) {
+          if (!url) return;
+          readForm();
           draft.photoData = url;
           draft.photoFocus = null;
           draft.photoUrl = "";
-          var field = form.querySelector("[name=photoUrl]");
-          if (field) field.value = "";
-          var img = document.getElementById("photo-preview");
-          if (img) { img.hidden = false; img.src = url; img.alt = "Recipe photo preview"; }
+          render();
           focusDraftPhoto(url);
         }, function () { toast("That photo didn’t load. Try a JPEG or PNG."); });
       });
@@ -1166,6 +1171,7 @@
         });
       });
     }
+    bindCropButtons();
     book.querySelectorAll(".remove-page").forEach(function (btn) {
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-id");
@@ -1720,6 +1726,12 @@
         paintPhotoText();
         return compressFile(file, 1024).then(function (url) {
           if (run !== photoRun) return;
+          return openCropper(url, { applyLabel: "Crop & Use", mode: "new" }).then(function (res) {
+            if (res.action === "cancel") return null;
+            return res.action === "crop" ? res.url : url;
+          });
+        }).then(function (url) {
+          if (!url || run !== photoRun) return;
           photoShots = photoShots.concat([{ id: shotId(), url: url }]);
           photoUrl = photoShots[0].url;
           photoFile = file;
@@ -2933,7 +2945,8 @@
     var steps = edit.steps.map(function (row, i) {
       return '<div class="line-row step-row"><span class="n">' + (i + 1) + "</span>" +
         '<textarea data-e-step="' + i + '" rows="2" maxlength="500" placeholder="What happens next" aria-label="Step ' + (i + 1) + '">' + esc(row.text) + "</textarea>" +
-        '<button type="button" class="icon-x" data-e-drop-step="' + i + '" aria-label="Remove step">×</button></div>';
+        '<button type="button" class="icon-x" data-e-drop-step="' + i + '" aria-label="Remove step">×</button></div>' +
+        (function () { var f = row.image ? safeImage(row.image) : null; return f ? '<div class="edit-step-photo"><img class="step-frame" src="' + esc(f.url) + '" alt="How step ' + (i + 1) + ' looks"' + focusAttr(f) + ">" + cropButtonHtml('data-crop-edit-step="' + i + '"', "Crop photo for step " + (i + 1)) + "</div>" : ""; })();
     }).join("");
     var options = CHAPTERS.map(function (chapter) {
       return '<option value="' + chapter.id + '"' + (edit.chapter === chapter.id ? " selected" : "") + ">" + esc(chapter.name) + "</option>";
@@ -2962,6 +2975,7 @@
     return '<div class="stack"><span>Photograph</span>' + preview +
       '<div class="photo-row">' +
       '<label class="ink-link file-label' + (edit.photoBusy ? " is-off" : "") + '">' + (image ? "Replace photo" : "Add a photo") + '<input type="file" id="e-photo-file" accept="image/*"' + (edit.photoBusy ? " disabled" : "") + "></label>" +
+      (image ? '<button type="button" class="ink-link" id="e-photo-crop"' + (edit.photoBusy ? " disabled" : "") + ">Crop photo</button>" : "") +
       (image ? '<button type="button" class="ink-link" id="e-photo-remove"' + (edit.photoBusy ? " disabled" : "") + ">Remove photo</button>" : "") +
       '<button type="button" class="ink-link" id="e-photo-ai"' + (edit.photoBusy ? " disabled" : "") + ">New photo with AI</button></div>" +
       '<p class="status' + (edit.photoBad ? " bad" : "") + '" id="e-photo-status" role="status">' + esc(edit.photoBusy ? "Working on the photo…" : edit.photoMsg || "") + "</p></div>";
@@ -2978,8 +2992,9 @@
     editPhotoNote("", false);
     readEdit();
     render();
-    compressFile(file, 1600).then(function (url) {
+    cropPickedFile(file, 1600).then(function (url) {
       if (!edit || edit.id !== id) return;
+      if (!url) { edit.photoBusy = false; readEdit(); render(); return; }
       edit.image = { source: "upload", url: url, credit: "", license: "", page: "" };
       edit.imageChanged = true;
       edit.photoBusy = false;
@@ -3680,6 +3695,7 @@
   setInterval(function () { if (!document.hidden) scheduleSync(0); }, 60000);
   document.addEventListener("keydown", function (event) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (cropState) return;
     var tag = event.target && event.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (event.key === "Escape" && aiOpen) { rememberAsk(); aiOpen = false; render(); return; }
@@ -3968,5 +3984,471 @@
       }
     });
   }
+
+  /* ---- Photo cropper: crop a photo while adding it, or any photo already in a recipe ---- */
+  var cropState = null;
+  function loadCropImage(src) {
+    return new Promise(function (resolve, reject) {
+      var img = new Image();
+      if (/^https:/i.test(src)) img.crossOrigin = "anonymous";
+      img.onload = function () {
+        if (!img.naturalWidth || !img.naturalHeight) { reject(new Error("decode")); return; }
+        // Keep cropping quick on phones: work from a copy no bigger than 2400px.
+        var longest = Math.max(img.naturalWidth, img.naturalHeight);
+        if (longest > 2400) {
+          var s = 2400 / longest;
+          var c = document.createElement("canvas");
+          c.width = Math.round(img.naturalWidth * s);
+          c.height = Math.round(img.naturalHeight * s);
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          resolve(c);
+          return;
+        }
+        var c2 = document.createElement("canvas");
+        c2.width = img.naturalWidth;
+        c2.height = img.naturalHeight;
+        var g = c2.getContext("2d");
+        g.fillStyle = "#fff";
+        g.fillRect(0, 0, c2.width, c2.height);
+        g.drawImage(img, 0, 0);
+        resolve(c2);
+      };
+      img.onerror = function () { reject(new Error("decode")); };
+      img.src = src;
+    });
+  }
+  // Opens the cropper on a photo (data URL or https). Resolves with
+  // { action: "crop", url }, { action: "full" } or { action: "cancel" }.
+  function openCropper(src, opts) {
+    opts = opts || {};
+    return loadCropImage(src).then(function (base) {
+      return new Promise(function (resolve) {
+        closeCropperDom();
+        var root = document.createElement("div");
+        root.className = "cropper";
+        root.id = "cropper";
+        root.setAttribute("role", "dialog");
+        root.setAttribute("aria-modal", "true");
+        root.setAttribute("aria-label", "Crop photo");
+        root.innerHTML =
+          '<div class="cropper-panel">' +
+            '<div class="cropper-head"><h2>Crop photo</h2><p class="cropper-hint">Drag the box to move it, or drag its corners and edges to resize.</p></div>' +
+            '<div class="cropper-stage" id="crop-stage"><canvas id="crop-canvas"></canvas>' +
+              '<div class="cropper-shade" id="crop-shade"></div>' +
+              '<div class="crop-box" id="crop-box" tabindex="0" aria-label="Crop area">' +
+                '<i class="crop-grid"></i>' +
+                ["nw", "n", "ne", "e", "se", "s", "sw", "w"].map(function (h) { return '<b class="crop-h crop-' + h + '" data-h="' + h + '"></b>'; }).join("") +
+              "</div></div>" +
+            '<div class="cropper-tools" role="group" aria-label="Aspect ratio">' +
+              [["free", "Free"], ["1", "Square 1:1"], ["1.3333", "4:3"], ["1.7778", "16:9"], ["0.75", "3:4"]].map(function (a, i) {
+                return '<button type="button" class="crop-chip' + (i === 0 ? " is-on" : "") + '" data-aspect="' + a[0] + '" aria-pressed="' + (i === 0) + '">' + a[1] + "</button>";
+              }).join("") +
+              '<button type="button" class="crop-chip" id="crop-rotate">Rotate 90°</button>' +
+              '<button type="button" class="crop-chip" id="crop-reset">Reset</button>' +
+            "</div>" +
+            '<div class="cropper-actions">' +
+              '<button type="button" class="btn crop-primary" id="crop-apply">' + esc(opts.applyLabel || "Crop & Save") + "</button>" +
+              '<button type="button" class="crop-secondary" id="crop-full">' + esc(opts.fullLabel || "Use Full Photo") + "</button>" +
+              '<button type="button" class="crop-secondary" id="crop-cancel">Cancel</button>' +
+            "</div>" +
+            '<p class="cropper-size" id="crop-size" aria-live="polite"></p>' +
+          "</div>";
+        document.body.appendChild(root);
+        document.documentElement.classList.add("cropper-open");
+        var st = cropState = {
+          root: root, base: base, rot: 0, src: null, aspect: null, box: null, view: null, resolve: resolve,
+          prevFocus: document.activeElement, mode: opts.mode || "new"
+        };
+        st.src = base;
+        function done(result) {
+          if (cropState !== st) return;
+          cropState = null;
+          closeCropperDom();
+          if (st.prevFocus && st.prevFocus.focus) { try { st.prevFocus.focus({ preventScroll: true }); } catch (e) {} }
+          resolve(result);
+        }
+        st.done = done;
+        root.querySelector("#crop-apply").addEventListener("click", function () {
+          var url = exportCrop(st);
+          if (!url) { toast("That crop didn’t work. Try again."); return; }
+          done({ action: "crop", url: url, width: st.outW, height: st.outH });
+        });
+        root.querySelector("#crop-full").addEventListener("click", function () { done({ action: "full" }); });
+        root.querySelector("#crop-cancel").addEventListener("click", function () { done({ action: "cancel" }); });
+        root.querySelector("#crop-rotate").addEventListener("click", function () {
+          st.rot = (st.rot + 90) % 360;
+          st.src = rotatedCanvas(st.base, st.rot);
+          layoutCrop(st, true);
+        });
+        root.querySelector("#crop-reset").addEventListener("click", function () {
+          st.rot = 0; st.src = st.base; st.aspect = null;
+          setAspectChips(st);
+          layoutCrop(st, true);
+        });
+        root.querySelectorAll("[data-aspect]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var a = btn.getAttribute("data-aspect");
+            st.aspect = a === "free" ? null : Number(a);
+            setAspectChips(st);
+            if (st.aspect) { st.box = fitAspect(st, st.aspect); }
+            drawCrop(st);
+          });
+        });
+        bindCropPointer(st);
+        root.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); done({ action: "cancel" }); return; }
+          event.stopPropagation();
+        });
+        st.onResize = function () { layoutCrop(st, false); };
+        window.addEventListener("resize", st.onResize);
+        window.addEventListener("orientationchange", st.onResize);
+        requestAnimationFrame(function () { layoutCrop(st, true); var b = root.querySelector("#crop-box"); if (b) b.focus({ preventScroll: true }); });
+      });
+    }, function () {
+      toast("That photo couldn’t be opened for cropping.");
+      return { action: "full" };
+    });
+  }
+  function closeCropperDom() {
+    var old = document.getElementById("cropper");
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (cropState && cropState.onResize) {
+      window.removeEventListener("resize", cropState.onResize);
+      window.removeEventListener("orientationchange", cropState.onResize);
+    }
+    document.documentElement.classList.remove("cropper-open");
+  }
+  function setAspectChips(st) {
+    st.root.querySelectorAll("[data-aspect]").forEach(function (btn) {
+      var a = btn.getAttribute("data-aspect");
+      var on = a === "free" ? !st.aspect : !!st.aspect && Math.abs(Number(a) - st.aspect) < 0.001;
+      btn.classList.toggle("is-on", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+  }
+  function rotatedCanvas(base, rot) {
+    if (!rot) return base;
+    var c = document.createElement("canvas");
+    var swap = rot % 180 !== 0;
+    c.width = swap ? base.height : base.width;
+    c.height = swap ? base.width : base.height;
+    var g = c.getContext("2d");
+    g.translate(c.width / 2, c.height / 2);
+    g.rotate(rot * Math.PI / 180);
+    g.drawImage(base, -base.width / 2, -base.height / 2);
+    return c;
+  }
+  function layoutCrop(st, resetBox) {
+    var stage = st.root.querySelector("#crop-stage");
+    var canvas = st.root.querySelector("#crop-canvas");
+    if (!stage || !canvas) return;
+    var sw = stage.clientWidth, sh = stage.clientHeight;
+    var iw = st.src.width, ih = st.src.height;
+    var scale = Math.min(sw / iw, sh / ih);
+    var dw = Math.max(1, iw * scale), dh = Math.max(1, ih * scale);
+    var prev = st.view;
+    var oldBox = st.box;
+    st.view = { x: (sw - dw) / 2, y: (sh - dh) / 2, w: dw, h: dh, scale: scale };
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.round(dw * dpr);
+    canvas.height = Math.round(dh * dpr);
+    canvas.style.width = dw + "px";
+    canvas.style.height = dh + "px";
+    canvas.style.left = st.view.x + "px";
+    canvas.style.top = st.view.y + "px";
+    var g = canvas.getContext("2d");
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.drawImage(st.src, 0, 0, dw, dh);
+    if (resetBox || !oldBox || !prev) {
+      st.box = { x: 0, y: 0, w: iw, h: ih };
+      if (st.aspect) st.box = fitAspect(st, st.aspect);
+    }
+    drawCrop(st);
+  }
+  function fitAspect(st, aspect) {
+    var iw = st.src.width, ih = st.src.height;
+    var w = iw * 0.9, h = w / aspect;
+    if (h > ih * 0.9) { h = ih * 0.9; w = h * aspect; }
+    return { x: (iw - w) / 2, y: (ih - h) / 2, w: w, h: h };
+  }
+  function drawCrop(st) {
+    var box = st.root.querySelector("#crop-box");
+    var shade = st.root.querySelector("#crop-shade");
+    if (!box || !st.view || !st.box) return;
+    var v = st.view, b = st.box;
+    var left = v.x + b.x * v.scale, top = v.y + b.y * v.scale, w = b.w * v.scale, h = b.h * v.scale;
+    box.style.left = left + "px";
+    box.style.top = top + "px";
+    box.style.width = w + "px";
+    box.style.height = h + "px";
+    if (shade) {
+      shade.style.left = v.x + "px";
+      shade.style.top = v.y + "px";
+      shade.style.width = v.w + "px";
+      shade.style.height = v.h + "px";
+      var x1 = left - v.x, y1 = top - v.y;
+      shade.style.clipPath = "polygon(0 0, 100% 0, 100% 100%, 0 100%, 0 0, " + x1 + "px " + y1 + "px, " + x1 + "px " + (y1 + h) + "px, " + (x1 + w) + "px " + (y1 + h) + "px, " + (x1 + w) + "px " + y1 + "px, " + x1 + "px " + y1 + "px)";
+    }
+    var size = st.root.querySelector("#crop-size");
+    if (size) size.textContent = Math.round(b.w) + " × " + Math.round(b.h) + " px";
+  }
+  function bindCropPointer(st) {
+    var stage = st.root.querySelector("#crop-stage");
+    var drag = null;
+    function point(e) {
+      var r = stage.getBoundingClientRect();
+      return { x: (e.clientX - r.left - st.view.x) / st.view.scale, y: (e.clientY - r.top - st.view.y) / st.view.scale };
+    }
+    stage.addEventListener("pointerdown", function (e) {
+      if (!st.view) return;
+      var handle = e.target && e.target.getAttribute && e.target.getAttribute("data-h");
+      var inBox = e.target && e.target.closest && e.target.closest("#crop-box");
+      if (!handle && !inBox) return;
+      e.preventDefault();
+      try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+      var p = point(e);
+      drag = { id: e.pointerId, handle: handle || "move", start: p, box: { x: st.box.x, y: st.box.y, w: st.box.w, h: st.box.h } };
+    });
+    stage.addEventListener("pointermove", function (e) {
+      if (!drag || drag.id !== e.pointerId) return;
+      e.preventDefault();
+      var p = point(e);
+      var dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+      var iw = st.src.width, ih = st.src.height;
+      var b = drag.box;
+      if (drag.handle === "move") {
+        st.box = { x: clampN(b.x + dx, 0, iw - b.w), y: clampN(b.y + dy, 0, ih - b.h), w: b.w, h: b.h };
+      } else {
+        st.box = resizeCrop(st, b, drag.handle, dx, dy);
+      }
+      drawCrop(st);
+    });
+    function end(e) {
+      if (drag && drag.id === e.pointerId) drag = null;
+    }
+    stage.addEventListener("pointerup", end);
+    stage.addEventListener("pointercancel", end);
+    stage.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
+    var box = st.root.querySelector("#crop-box");
+    box.addEventListener("keydown", function (e) {
+      var step = (e.shiftKey ? 20 : 5);
+      var dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+      var dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+      if (!dx && !dy) return;
+      e.preventDefault();
+      st.box = { x: clampN(st.box.x + dx, 0, st.src.width - st.box.w), y: clampN(st.box.y + dy, 0, st.src.height - st.box.h), w: st.box.w, h: st.box.h };
+      drawCrop(st);
+    });
+  }
+  function clampN(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+  function resizeCrop(st, b, h, dx, dy) {
+    var iw = st.src.width, ih = st.src.height;
+    var minSize = Math.max(16, Math.min(iw, ih) * 0.05);
+    var left = b.x, top = b.y, right = b.x + b.w, bottom = b.y + b.h;
+    var west = h.indexOf("w") !== -1, east = h.indexOf("e") !== -1, north = h === "n" || h === "nw" || h === "ne", south = h === "s" || h === "sw" || h === "se";
+    if (west) left = clampN(left + dx, 0, right - minSize);
+    if (east) right = clampN(right + dx, left + minSize, iw);
+    if (north) top = clampN(top + dy, 0, bottom - minSize);
+    if (south) bottom = clampN(bottom + dy, top + minSize, ih);
+    var a = st.aspect;
+    if (a) {
+      var w = right - left, hh = bottom - top;
+      if (h === "n" || h === "s") w = hh * a; else if (h === "e" || h === "w") hh = w / a;
+      else { if (w / hh > a) hh = w / a; else w = hh * a; }
+      // anchor opposite side/corner
+      var ax = west ? right : east ? left : (left + right) / 2;
+      var ay = north ? bottom : south ? top : (top + bottom) / 2;
+      var maxW = west ? ax : east ? iw - ax : 2 * Math.min(ax, iw - ax);
+      var maxH = north ? ay : south ? ih - ay : 2 * Math.min(ay, ih - ay);
+      if (w > maxW) { w = maxW; hh = w / a; }
+      if (hh > maxH) { hh = maxH; w = hh * a; }
+      if (w < minSize) { w = minSize; hh = w / a; }
+      if (hh < minSize) { hh = minSize; w = hh * a; }
+      left = west ? ax - w : east ? ax : ax - w / 2;
+      right = left + w;
+      top = north ? ay - hh : south ? ay : ay - hh / 2;
+      bottom = top + hh;
+      if (left < 0) { right -= left; left = 0; }
+      if (top < 0) { bottom -= top; top = 0; }
+      if (right > iw) { left -= right - iw; right = iw; }
+      if (bottom > ih) { top -= bottom - ih; bottom = ih; }
+    }
+    return { x: left, y: top, w: right - left, h: bottom - top };
+  }
+  function exportCrop(st) {
+    var b = st.box;
+    var sx = Math.max(0, Math.round(b.x)), sy = Math.max(0, Math.round(b.y));
+    var sw = Math.max(1, Math.min(st.src.width - sx, Math.round(b.w))), sh = Math.max(1, Math.min(st.src.height - sy, Math.round(b.h)));
+    var longest = 1600;
+    for (var attempt = 0; attempt < 5; attempt++) {
+      var scale = Math.min(1, longest / Math.max(sw, sh));
+      var c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(sw * scale));
+      c.height = Math.max(1, Math.round(sh * scale));
+      var g = c.getContext("2d");
+      g.fillStyle = "#fff";
+      g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(st.src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+      var qualities = [0.82, 0.72, 0.62, 0.5, 0.4];
+      for (var q = 0; q < qualities.length; q++) {
+        var out = c.toDataURL("image/jpeg", qualities[q]);
+        if (out.indexOf("data:image/jpeg") === 0 && out.length <= 380000) {
+          st.outW = c.width; st.outH = c.height;
+          return out;
+        }
+      }
+      longest = Math.round(longest * 0.75);
+    }
+    return "";
+  }
+  // Crop a picked file before it is attached. Resolves with a data URL, or null if cancelled.
+  function cropPickedFile(file, maxSize, applyLabel) {
+    return compressFile(file, maxSize || 1600).then(function (url) {
+      return openCropper(url, { applyLabel: applyLabel || "Crop & Use", mode: "new" }).then(function (res) {
+        if (res.action === "cancel") return null;
+        if (res.action === "crop") return res.url;
+        return url;
+      });
+    });
+  }
+  function cropButtonHtml(attrs, label) {
+    return '<button type="button" class="crop-photo-btn" ' + attrs + ' aria-label="' + esc(label || "Crop photo") + '"><span aria-hidden="true">✂</span> Crop photo</button>';
+  }
+  // Crop a photo that is already in a saved recipe (cover or a step photo) and sync it.
+  function cropSavedPhoto(id, stepIndex) {
+    var recipe = recipes.filter(function (r) { return r.id === id; })[0];
+    if (!recipe) return;
+    var holder = stepIndex >= 0 ? (recipe.steps || [])[stepIndex] : null;
+    var image = stepIndex >= 0 ? (holder && typeof holder === "object" ? safeImage(holder.image) : null) : safeImage(recipe.image);
+    if (!image) return;
+    var before = image.url;
+    openCropper(before, { applyLabel: "Crop & Save", fullLabel: "Keep Full Photo", mode: "saved" }).then(function (res) {
+      if (res.action !== "crop") return;
+      var current = recipes.filter(function (r) { return r.id === id; })[0];
+      if (!current) return;
+      if (stepIndex >= 0) {
+        var step = (current.steps || [])[stepIndex];
+        if (!step || typeof step !== "object" || !step.image || step.image.url !== before) { toast("That photo changed while cropping. Try again."); return; }
+        step.image = { source: step.image.source || "video", url: res.url, credit: step.image.credit || "", license: step.image.license || "", page: step.image.page || "" };
+      } else {
+        if (!current.image || current.image.url !== before) { toast("That photo changed while cropping. Try again."); return; }
+        current.image = { source: "upload", url: res.url, credit: current.image.credit || "", license: current.image.license || "", page: current.image.page || "" };
+        delete current.imageRemoved;
+      }
+      markChanged(current);
+      updatedAt = Date.now();
+      saveLocal();
+      pushBook();
+      render();
+      toast("Cropped photo saved.");
+      if (stepIndex < 0) refocusCover(current);
+    });
+  }
+  function refocusCover(recipe) {
+    if (!recipe || !recipe.image || !recipe.image.url) return;
+    var url = recipe.image.url;
+    detectFocus(url).then(function (result) {
+      var current = recipes.filter(function (r) { return r.id === recipe.id; })[0];
+      if (!current || !current.image || current.image.url !== url) return;
+      if (result && result.focus) {
+        current.image.focus = result.focus;
+        current.image.focusTried = true;
+        saveLocal();
+        pushBook();
+        applyFocusToShown(url, result.focus);
+      }
+    }, function () {});
+  }
+  function cropDraftPhoto() {
+    readForm();
+    var src = draft.photoData || (/^https:\/\//.test(draft.photoUrl) ? draft.photoUrl : "");
+    if (!src) return;
+    openCropper(src, { applyLabel: "Crop & Use", fullLabel: "Keep Full Photo" }).then(function (res) {
+      if (res.action !== "crop") return;
+      draft.photoData = res.url;
+      draft.photoFocus = null;
+      draft.photoUrl = "";
+      render();
+      focusDraftPhoto(res.url);
+    });
+  }
+  function cropDraftStep(i) {
+    readForm();
+    var src = draft.stepImages && draft.stepImages[i];
+    if (!src) return;
+    openCropper(src, { applyLabel: "Crop & Use", fullLabel: "Keep Full Photo" }).then(function (res) {
+      if (res.action !== "crop") return;
+      if (draft.stepImages && draft.stepImages[i] === src) draft.stepImages[i] = res.url;
+      render();
+    });
+  }
+  function cropShot(i) {
+    var shot = photoShots[i];
+    if (!shot) return;
+    openCropper(shot.url, { applyLabel: "Crop & Use", fullLabel: "Keep Full Photo" }).then(function (res) {
+      if (res.action !== "crop") return;
+      var at = photoShots.indexOf(shot);
+      if (at < 0) return;
+      photoShots[at] = { id: shot.id, url: res.url };
+      photoUrl = photoShots[0].url;
+      render();
+    });
+  }
+  function cropEditPhoto() {
+    if (!edit) return;
+    readEdit();
+    var image = safeImage(edit.image);
+    if (!image) return;
+    var id = edit.id, before = image.url;
+    openCropper(before, { applyLabel: "Crop & Use", fullLabel: "Keep Full Photo" }).then(function (res) {
+      if (res.action !== "crop" || !edit || edit.id !== id || !edit.image || edit.image.url !== before) return;
+      readEdit();
+      edit.image = { source: "upload", url: res.url, credit: image.credit || "", license: image.license || "", page: image.page || "" };
+      edit.imageChanged = true;
+      editPhotoNote("Photo cropped. Tap Save changes to keep it.", false);
+      render();
+      focusEditPhoto(id, res.url);
+    });
+  }
+  function cropEditStep(i) {
+    if (!edit) return;
+    readEdit();
+    var row = edit.steps[i];
+    var image = row && row.image ? safeImage(row.image) : null;
+    if (!image) return;
+    var id = edit.id, before = image.url;
+    openCropper(before, { applyLabel: "Crop & Use", fullLabel: "Keep Full Photo" }).then(function (res) {
+      if (res.action !== "crop" || !edit || edit.id !== id) return;
+      var now = edit.steps[i];
+      if (!now || !now.image || now.image.url !== before) return;
+      readEdit();
+      now.image = { source: now.image.source || "video", url: res.url, credit: now.image.credit || "", license: now.image.license || "", page: now.image.page || "" };
+      edit.stepsChanged = true;
+      render();
+    });
+  }
+  function bindCropButtons() {
+    document.querySelectorAll("[data-crop-saved]").forEach(function (btn) {
+      btn.addEventListener("click", function (e) {
+        e.preventDefault(); e.stopPropagation();
+        var step = btn.getAttribute("data-crop-step");
+        cropSavedPhoto(btn.getAttribute("data-crop-saved"), step === null ? -1 : Number(step));
+      });
+    });
+    var d = document.getElementById("draft-crop");
+    if (d) d.addEventListener("click", cropDraftPhoto);
+    document.querySelectorAll("[data-crop-draft-step]").forEach(function (btn) {
+      btn.addEventListener("click", function () { cropDraftStep(Number(btn.getAttribute("data-crop-draft-step"))); });
+    });
+    document.querySelectorAll("[data-shot-crop]").forEach(function (btn) {
+      btn.addEventListener("click", function () { cropShot(Number(btn.getAttribute("data-shot-crop"))); });
+    });
+    var ep = document.getElementById("e-photo-crop");
+    if (ep) ep.addEventListener("click", cropEditPhoto);
+    document.querySelectorAll("[data-crop-edit-step]").forEach(function (btn) {
+      btn.addEventListener("click", function () { cropEditStep(Number(btn.getAttribute("data-crop-edit-step"))); });
+    });
+  }
+
   boot();
 })();
