@@ -693,6 +693,13 @@ html.cropper-open, html.cropper-open body { overflow: hidden !important; }
   background: rgba(255, 250, 242, 0.85); color: #7a4b28;
   font: inherit; font-size: 0.85rem; cursor: pointer;
 }
+.edit-crop-row { margin: 0.55rem 0 0.35rem; text-align: left; }
+.edit-crop-btn {
+  min-height: 2.75rem; padding: 0.35rem 1.25rem; font-size: 1rem; font-weight: 600;
+  background: #1f3a32; color: #f6ecd8; border-color: #1f3a32;
+  box-shadow: 0 2px 8px rgba(31, 58, 50, 0.18);
+}
+.edit-crop-btn[disabled] { opacity: 0.5; }
 .method .crop-photo-btn, .edit-step-photo .crop-photo-btn { margin: 0.3rem 0 0.4rem; min-height: 2rem; font-size: 0.8rem; }
 .edit-step-photo { display: flex; flex-direction: column; align-items: flex-start; margin: 0.2rem 0 0.5rem 1.6rem; }
 .crop-photo-btn:focus-visible, .crop-chip:focus-visible, .crop-secondary:focus-visible, .crop-primary:focus-visible { outline: 2px solid #c4a15a; outline-offset: 2px; }
@@ -769,4 +776,5 @@ html.cropper-open, html.cropper-open body { overflow: hidden !important; }
   .crop-chip.is-on { background: #c4a15a; color: #1c2230; border-color: #c4a15a; }
   .crop-secondary { color: #e6c98a; border-color: rgba(230, 201, 138, 0.4); }
   .crop-photo-btn { background: rgba(38, 46, 61, 0.9); color: #e6c98a; border-color: rgba(230, 201, 138, 0.4); }
+  .edit-crop-btn { background: #c4a15a; color: #1c2230; border-color: #c4a15a; }
 }
