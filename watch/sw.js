@@ -1,4 +1,4 @@
-var CACHE = "wd-watch-v4";
+var CACHE = "wd-watch-v5";
 var STATIC = /\.(?:css|js|png|svg|webmanifest)$/;
 self.addEventListener("install", function (event) { event.waitUntil(self.skipWaiting()); });
 self.addEventListener("activate", function (event) {

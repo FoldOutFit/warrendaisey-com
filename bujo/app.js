@@ -802,21 +802,53 @@
     scheduleSync();
   }
 
+  /* The wd-bujo worker checks Authorization: Bearer <SHA-256 hex of the
+     assistant key>, the same as the other private apps. The key comes from the
+     unlock (ctx.secret), then this tab's copy, then this phone's saved copy. */
+  var unlockedSecret = "";
+
+  function apiSecret() {
+    if (unlockedSecret) return unlockedSecret;
+    try {
+      var tab = sessionStorage.getItem("wd-assistant-tab-secret");
+      if (tab) return tab;
+    } catch (e) {}
+    try {
+      if (window.AssistantCrypto && typeof AssistantCrypto.readDevice === "function") {
+        return AssistantCrypto.readDevice() || "";
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  function sha256Hex(value) {
+    return crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then(function (buf) {
+      var view = new Uint8Array(buf);
+      var hex = "";
+      for (var i = 0; i < view.length; i++) {
+        var part = view[i].toString(16);
+        hex += part.length === 1 ? "0" + part : part;
+      }
+      return hex;
+    });
+  }
+
+  var KEY_MISSING = "Your unlock key isn\u2019t available right now. Tap \ud83d\udd12 to lock, then unlock the journal again.";
+
   function api(path, opts) {
     if (preview()) return Promise.reject(new Error("Preview mode (local only)"));
     opts = opts || {};
-    var headers = { "Content-Type": "application/json" };
-    if (window.WdApi && typeof WdApi.getSecret === "function") {
-      var sec = WdApi.getSecret();
-      if (sec) headers["X-Assistant-Key"] = sec;
-    } else if (window.WdGate && typeof WdGate.secret === "function") {
-      var s2 = WdGate.secret();
-      if (s2) headers["X-Assistant-Key"] = s2;
-    }
-    var reqOpts = { method: opts.method || "GET", headers: headers };
-    if (opts.body !== undefined) reqOpts.body = JSON.stringify(opts.body);
-    return fetch(ENDPOINT + path, reqOpts).then(function (r) {
+    var headers = { "Content-Type": "application/json", Accept: "application/json" };
+    var secret = apiSecret();
+    var ready = secret ? sha256Hex(secret) : Promise.resolve("");
+    return ready.then(function (bearer) {
+      if (bearer) headers.Authorization = "Bearer " + bearer;
+      var reqOpts = { method: opts.method || "GET", headers: headers, mode: "cors", credentials: "omit", cache: "no-store" };
+      if (opts.body !== undefined) reqOpts.body = JSON.stringify(opts.body);
+      return fetch(ENDPOINT + path, reqOpts);
+    }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
+        if (r.status === 401) throw new Error(KEY_MISSING);
         if (!r.ok) throw new Error((data && data.error) || ("HTTP " + r.status));
         return data;
       });
@@ -2897,6 +2929,7 @@
         kicker: "private",
         onReady: function (ctx) {
           if (window.WdApi) WdApi.setSecret(ctx.secret);
+          unlockedSecret = (ctx && ctx.secret) || "";
           start();
         }
       });

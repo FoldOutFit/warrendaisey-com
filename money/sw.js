@@ -1,4 +1,4 @@
-const CACHE = "wd-money-v1";
+const CACHE = "wd-money-v2";
 const SHELL = [
   "/money/",
   "/money/index.html",

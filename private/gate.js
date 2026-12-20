@@ -71,18 +71,46 @@
     });
   }
 
-  function secretNow() {
-    try { return cryptoApi().readDevice() || ""; }
+  /* The tab session only keeps the briefing's AES key, which cannot be turned
+     back into the passphrase the workers need. So the passphrase is also kept
+     for this tab (sessionStorage), and a copy is kept in localStorage for later
+     visits. If localStorage cannot be written or was cleared, the tab copy
+     still lets worker calls (Cookbook video links, Bullet Journal pages, sync)
+     send the key after a reload. */
+  var TAB_KEY = "wd-assistant-tab-secret";
+
+  function readTab() {
+    try { return sessionStorage.getItem(TAB_KEY) || ""; }
     catch (e) { return ""; }
+  }
+
+  function saveTab(value) {
+    try { if (value) sessionStorage.setItem(TAB_KEY, value); } catch (e) {}
+  }
+
+  function clearTab() {
+    try { sessionStorage.removeItem(TAB_KEY); } catch (e) {}
+  }
+
+  function secretNow() {
+    var device = "";
+    try { device = cryptoApi().readDevice() || ""; }
+    catch (e) { device = ""; }
+    return device || readTab();
   }
 
   function finish(data, passphrase) {
     var remembered = true;
     if (passphrase) {
+      saveTab(passphrase);
       try { cryptoApi().saveDevice(passphrase); }
       catch (e) { remembered = false; }
     }
     var secret = passphrase || secretNow();
+    if (secret && !passphrase) {
+      saveTab(secret);
+      try { if (!cryptoApi().readDevice()) cryptoApi().saveDevice(secret); } catch (e) {}
+    }
     return cryptoApi().saveSession(SRC, pendingFile, data.key).catch(function () {}).then(function () {
       return handoff({ briefing: data.data, secret: secret }, passphrase && !remembered);
     });
@@ -250,6 +278,7 @@
     document.getElementById("forget-device").addEventListener("click", function () {
       cryptoApi().clearDevice();
       cryptoApi().clearSession();
+      clearTab();
       location.reload();
     });
   }
@@ -266,7 +295,17 @@
       if (!raw) return tryDevice();
       setStatus("Unlocking this tab’s saved key…", "");
       return cryptoApi().decryptWithRaw(file, raw).then(function (data) {
-        return handoff({ briefing: data, secret: secretNow() }, false);
+        var secret = secretNow();
+        if (!secret) {
+          /* The briefing opens, but no passphrase is available for the workers.
+             Ask for the key again instead of opening an app whose calls fail. */
+          cryptoApi().clearSession();
+          autoMiss = false;
+          reveal("Enter your key once more so this app can reach its saved data.", "");
+          return;
+        }
+        saveTab(secret);
+        return handoff({ briefing: data, secret: secret }, false);
       }, function () {
         cryptoApi().clearSession();
         return tryDevice();
@@ -290,6 +329,7 @@
   function lock() {
     try { cryptoApi().clearDevice(); cryptoApi().clearSession(); }
     catch (e) {}
+    clearTab();
     location.reload();
   }
 
