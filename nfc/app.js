@@ -1,5 +1,5 @@
 /* NFC Studio (/nfc/) — Warren's 100% Free Talking Tags & Dynamic NFC Manager.
-   Unlocks via /private/gate.js (WdGate) and talks to https://wd-nfc.wtdaisey.workers.dev. */
+   Open to anyone (no unlock or key). Talks to https://wd-nfc.wtdaisey.workers.dev. */
 (function () {
   "use strict";
 
@@ -198,7 +198,6 @@
   function api(path, opts) {
     opts = opts || {};
     var headers = Object.assign({ Accept: "application/json" }, opts.headers || {});
-    if (S.bearer) headers.Authorization = "Bearer " + S.bearer;
     var body = opts.body;
     if (body && typeof body === "object" && !(body instanceof Blob) && !(body instanceof Uint8Array) && !(body instanceof ArrayBuffer)) {
       headers["Content-Type"] = "application/json";
@@ -2339,7 +2338,7 @@
     S.quick = {
       tag: tag,
       blank: blank,
-      // Blank tags open on the giant Record Voice button; the type chips let the owner assign something else.
+      // Blank tags open on the giant Record Voice button; the type chips let anyone assign something else.
       type: blank ? "voice" : (tag.type || "voice"),
       saving: false,
       done: null,
@@ -2587,30 +2586,18 @@
     if (S.recording) animateMeter();
   }
 
-  function start(secret) {
-    S.secret = secret || "";
-    var p = S.secret ? sha256Hex(S.secret) : Promise.resolve("");
-    p.then(function (hex) {
-      S.bearer = hex;
-      render();
-      refreshTags().then(function () {
-        if (!S.loading) openRecordFromQuery();
-      });
+  function start() {
+    S.secret = "";
+    S.bearer = "";
+    render();
+    refreshTags().then(function () {
+      if (!S.loading) openRecordFromQuery();
     });
   }
 
-  document.addEventListener("DOMContentLoaded", function () {
-    if (window.WdGate && typeof WdGate.open === "function") {
-      WdGate.open({
-        title: "NFC Studio",
-        kicker: "private",
-        onReady: function (ctx) {
-          if (window.WdApi) WdApi.setSecret(ctx.secret);
-          start(ctx.secret);
-        }
-      });
-    } else {
-      start("");
-    }
-  });
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", start);
+  } else {
+    start();
+  }
 })();

@@ -2,9 +2,9 @@
    - SQLite-backed Durable Object (NfcStore) for tags + chunked binary audio.
    - Workers AI (@cf/openai/whisper) for automatic voice transcription.
    - Public zero-login /t/<id> pages and Range-206 /a/<id> audio streaming for instant tap playback on any iPhone or Android.
-   - Private /api/* management endpoints protected by ASSISTANT_KEY_SHA256 via lib/http.js. */
+   - Open /api/* management endpoints: anyone using NFC Studio can read, record, edit, and delete (no key). */
 
-import { guard, json } from "../../lib/http.js";
+import { allowedOrigin, json as libJson } from "../../lib/http.js";
 
 const WHISPER_MODEL = "@cf/openai/whisper";
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
@@ -15,6 +15,18 @@ const MAX_LABELS = 12;
 const GENERIC_TITLES = new Set(["untitled", "untitled talking tag", "untitled tag", "untitled nfc tag", "talking tag", "nfc tag"]);
 const TAG_TYPES = new Set(["voice", "redirect", "note", "vcard", "wifi"]);
 const ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ";
+
+function corsHeaders(origin) {
+  const h = new Headers(libJson(null, 204, origin).headers);
+  if (origin) h.set("Access-Control-Allow-Headers", "Authorization,Content-Type,Accept,X-Assistant-Key");
+  return h;
+}
+
+function json(data, status, origin) {
+  const res = libJson(data, status, origin);
+  if (origin) res.headers.set("Access-Control-Allow-Headers", "Authorization,Content-Type,Accept,X-Assistant-Key");
+  return res;
+}
 
 function str(v, max = 400) {
   return typeof v === "string" ? v.replace(/\r/g, "").slice(0, max) : "";
@@ -220,7 +232,7 @@ function studioRecordUrl(id) {
 }
 
 // A tag is "blank" when whoever taps it would see nothing useful yet, so the
-// owner can be offered a big Record / Assign button instead.
+// whoever taps it can be offered a big Record / Assign button instead.
 function isBlankTag(tag) {
   const p = tag.payload || {};
   const has = (v) => typeof v === "string" && v.trim() !== "";
@@ -278,7 +290,7 @@ function renderPublicPage(tag, baseOrigin) {
   parts.push('.speed-row{display:flex;gap:8px;margin-top:12px;}.chip{border:1px solid var(--border);background:var(--card-2);color:var(--text);border-radius:999px;padding:8px 14px;font-weight:700;font-size:0.9rem;cursor:pointer;}.chip.active{background:var(--accent);color:#fff;border-color:transparent;}');
   parts.push('.kv{display:grid;gap:10px;}.kv-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:var(--card-2);border:1px solid var(--border);border-radius:14px;}.kv-k{font-size:0.85rem;color:var(--muted);font-weight:600;}.kv-v{font-size:1.05rem;font-weight:700;word-break:break-all;text-align:right;}');
   parts.push('footer{margin-top:18px;text-align:center;font-size:0.82rem;color:var(--muted);}.status{min-height:1.4em;margin-top:10px;font-size:0.95rem;color:var(--muted);text-align:center;}');
-  parts.push('.setup-emoji{font-size:3.2rem;line-height:1;text-align:center;margin:4px 0 12px;}.setup-card{text-align:center;}.setup-card h1{margin-bottom:10px;}.setup-card .sub{margin-bottom:22px;font-size:1.02rem;line-height:1.5;}.setup-btn{min-height:92px;font-size:clamp(1.25rem,5.2vw,1.55rem);background:linear-gradient(135deg,#0ea5e9,#4f46e5);box-shadow:0 14px 30px rgba(79,70,229,0.35);border-radius:22px;}.setup-hint{margin:16px 0 0;color:var(--muted);font-size:0.9rem;line-height:1.5;}.setup-id{display:inline-block;margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.82rem;color:var(--muted);background:var(--card-2);border:1px dashed var(--border);border-radius:10px;padding:5px 10px;}.owner-link{display:inline-block;margin-top:8px;font-size:0.78rem;color:var(--muted);opacity:0.8;text-decoration:underline;text-underline-offset:3px;}.owner-link:hover{opacity:1;}');
+  parts.push('.setup-emoji{font-size:3.2rem;line-height:1;text-align:center;margin:4px 0 12px;}.setup-card{text-align:center;}.setup-card h1{margin-bottom:10px;}.setup-card .sub{margin-bottom:22px;font-size:1.02rem;line-height:1.5;}.setup-btn{min-height:92px;font-size:clamp(1.25rem,5.2vw,1.55rem);background:linear-gradient(135deg,#0ea5e9,#4f46e5);box-shadow:0 14px 30px rgba(79,70,229,0.35);border-radius:22px;}.setup-hint{margin:16px 0 0;color:var(--muted);font-size:0.9rem;line-height:1.5;}.setup-id{display:inline-block;margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.82rem;color:var(--muted);background:var(--card-2);border:1px dashed var(--border);border-radius:10px;padding:5px 10px;}.edit-footer{width:100%;max-width:520px;margin-top:28px;padding-top:18px;border-top:1px solid var(--border);display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;font-size:0.82rem;color:var(--muted);}.edit-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:10px 26px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--muted);font-size:0.95rem;font-weight:700;text-decoration:none;}.edit-btn:hover,.edit-btn:focus-visible{color:var(--text);border-color:var(--muted);}');
   parts.push('.tag-photo{margin:4px 0 18px;border-radius:18px;overflow:hidden;background:var(--card-2);border:1px solid var(--border);}.tag-photo img{display:block;width:100%;height:auto;max-height:72vh;object-fit:contain;margin:0 auto;}');
   parts.push('.label-pills{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;}.label-pill{display:inline-flex;align-items:center;font-size:0.82rem;font-weight:700;padding:5px 11px;border-radius:999px;background:var(--card-2);border:1px solid var(--border);color:var(--text);}');
   parts.push('.sub-first{margin-top:2px;}');
@@ -294,17 +306,17 @@ function renderPublicPage(tag, baseOrigin) {
     parts.push('<h1>This tag is ready to be set up</h1>');
     parts.push('<p class="sub">' + (named ? title : "This tag") + ' doesn’t have anything on it yet. Record a voice message, or assign a link, note, contact, or Wi-Fi — the sticker never needs rewriting.</p>');
     parts.push('<a class="big-btn setup-btn" id="record-assign-btn" href="' + escHtml(recordUrl) + '">🎙️ Record / Assign This Tag</a>');
-    parts.push('<p class="setup-hint">Owner only: opens NFC Studio, which unlocks with your saved key.</p>');
+    parts.push('<p class="setup-hint">Opens NFC Studio — no app or login needed.</p>');
     parts.push('<span class="setup-id">Tag ID: ' + escHtml(tag.id) + '</span>');
     parts.push('</div>');
   } else if (tag.type === "voice") {
     const audioSrc = tag.audioBytes > 0 ? baseOrigin + "/a/" + tag.id + "?v=" + tag.audioVersion : "";
     const noteText = tag.payload && tag.payload.speakerNote ? escHtml(tag.payload.speakerNote) : (updated ? "Talking Tag · Updated " + escHtml(updated) : "Talking Tag");
-    parts.push('<div class="badge" aria-hidden="true">🔊 Talking Tag</div>');
+    if (photoHtml) parts.push(photoHtml);
     if (named) parts.push('<h1>' + title + '</h1>');
     if (labelsHtml) parts.push(labelsHtml);
-    if (photoHtml) parts.push(photoHtml);
-    parts.push('<p class="sub' + (named ? '' : ' sub-first') + '">' + noteText + '</p>');
+    parts.push('<div class="badge" aria-hidden="true">🔊 Talking Tag</div>');
+    parts.push('<p class="sub">' + noteText + '</p>');
     if (audioSrc) {
       parts.push('<audio id="player" preload="metadata" playsinline src="' + escHtml(audioSrc) + '"></audio>');
       parts.push('<button id="play-btn" class="big-btn" type="button" aria-label="Play voice message">▶ Play Voice Message</button>');
@@ -322,10 +334,10 @@ function renderPublicPage(tag, baseOrigin) {
     }
   } else if (tag.type === "note") {
     const p = tag.payload || {};
-    parts.push('<div class="badge" aria-hidden="true">📝 Info Card</div>');
-    if (labelsHtml) parts.push(labelsHtml);
     if (photoHtml) parts.push(photoHtml);
     if (named) parts.push('<h1>' + title + '</h1>');
+    if (labelsHtml) parts.push(labelsHtml);
+    parts.push('<div class="badge" aria-hidden="true">📝 Info Card</div>');
     parts.push('<p class="sub">Updated ' + escHtml(updated || "recently") + '</p>');
     parts.push('<section class="panel"><p class="transcript" id="note-body">' + escHtml(p.body || "") + '</p></section>');
     parts.push('<div class="row"><button id="speak-btn" class="big-btn secondary" type="button">🔊 Read Aloud</button>');
@@ -335,9 +347,10 @@ function renderPublicPage(tag, baseOrigin) {
     const p = tag.payload || {};
     const name = escHtml(p.fullName || tag.title || "Contact");
     const sub = [p.role, p.org].filter(Boolean).map(escHtml).join(" · ");
-    parts.push('<div class="badge" aria-hidden="true">👤 Contact Card</div><h1>' + name + '</h1>');
-    if (labelsHtml) parts.push(labelsHtml);
     if (photoHtml) parts.push(photoHtml);
+    parts.push('<h1>' + name + '</h1>');
+    if (labelsHtml) parts.push(labelsHtml);
+    parts.push('<div class="badge" aria-hidden="true">👤 Contact Card</div>');
     parts.push('<p class="sub">' + (sub || "Tap below to save this contact.") + '</p>');
     parts.push('<a class="big-btn green" href="' + escHtml(baseOrigin) + '/t/' + tag.id + '/vcard">＋ Save Contact (.vcf)</a>');
     parts.push('<div class="row">');
@@ -351,10 +364,10 @@ function renderPublicPage(tag, baseOrigin) {
     parts.push('</div>');
   } else if (tag.type === "wifi") {
     const p = tag.payload || {};
-    parts.push('<div class="badge" aria-hidden="true">📶 Wi-Fi Share</div>');
-    if (labelsHtml) parts.push(labelsHtml);
     if (photoHtml) parts.push(photoHtml);
     parts.push('<h1>' + escHtml(p.ssid || tag.title || "Wi-Fi Network") + '</h1>');
+    if (labelsHtml) parts.push(labelsHtml);
+    parts.push('<div class="badge" aria-hidden="true">📶 Wi-Fi Share</div>');
     parts.push('<p class="sub">' + (p.security === "nopass" ? "Open Network" : escHtml(p.security || "WPA/WPA2")) + (p.note ? " · " + escHtml(p.note) : "") + '</p>');
     parts.push('<div class="kv"><div class="kv-item"><span class="kv-k">Network (SSID)</span><span class="kv-v">' + escHtml(p.ssid || "") + '</span></div>');
     if (p.security !== "nopass") {
@@ -366,16 +379,20 @@ function renderPublicPage(tag, baseOrigin) {
     }
   } else if (tag.type === "redirect") {
     const p = tag.payload || {};
-    parts.push('<div class="badge" aria-hidden="true">🔗 Dynamic Link</div>');
+    if (photoHtml) parts.push(photoHtml);
     if (named) parts.push('<h1>' + title + '</h1>');
     if (labelsHtml) parts.push(labelsHtml);
-    if (photoHtml) parts.push(photoHtml);
+    parts.push('<div class="badge" aria-hidden="true">🔗 Dynamic Link</div>');
     parts.push('<p class="sub">' + (p.description ? escHtml(p.description) : "This NFC tag redirects to:") + '</p>');
     parts.push('<div class="panel"><p class="transcript" style="font-size:1rem;">' + escHtml(p.targetUrl || "No destination URL set yet.") + '</p></div>');
     if (p.targetUrl) parts.push('<div class="row" style="margin-top:16px;"><a class="big-btn" href="' + escHtml(p.targetUrl) + '" rel="noopener noreferrer">Open Destination ↗</a></div>');
   }
 
-  parts.push('</main><footer>Powered by NFC Studio · No app required' + (blank ? '' : '<br><a class="owner-link" id="owner-edit-link" href="' + escHtml(recordUrl) + '">Owner: Edit / Re-record</a>') + '</footer></body></html>');
+  if (blank) {
+    parts.push('</main><footer>Powered by NFC Studio · No app required</footer></body></html>');
+  } else {
+    parts.push('</main><footer class="edit-footer"><a class="edit-btn" id="edit-btn" href="' + escHtml(recordUrl) + '">✏️ Edit</a><span>Powered by NFC Studio · No app required</span></footer></body></html>');
+  }
   return parts.join("");
 }
 
@@ -738,9 +755,16 @@ export default {
       });
     }
 
-    const g = guard(request, env);
-    if (g.response) return g.response;
-    const { origin } = g;
+    // Open API: no owner key required. A cached client may still send
+    // Authorization or X-Assistant-Key; those headers are ignored.
+    const origin = allowedOrigin(request, env);
+    if (request.method === "OPTIONS") {
+      if (!origin) return new Response(null, { status: 403 });
+      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+    }
+    if (!origin && request.headers.get("Origin")) {
+      return json({ error: "This origin can’t call the worker." }, 403, "");
+    }
 
     try {
       if (p === "/api/tags" && request.method === "GET") {
