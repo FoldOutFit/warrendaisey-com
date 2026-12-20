@@ -2238,7 +2238,8 @@
         ),
         h("button", { cls: "btn btn-sm btn-indigo", type: "button", disabled: !S.tags.length, text: "⚡ Quick-Tap Queue", on: { click: function () { openQuickTapModal(); } } }),
         h("button", { cls: "btn btn-sm", type: "button", disabled: !S.tags.length, text: "⬇ Export Links", on: { click: function () { openExportModal(); } } }),
-        h("button", { cls: "btn btn-sm", type: "button", text: "📱 Free Setup Guide", on: { click: openSetupGuideModal } })
+        h("button", { cls: "btn btn-sm", type: "button", text: "📱 Free Setup Guide", on: { click: openSetupGuideModal } }),
+        h("a", { cls: "btn btn-sm", href: "/collection/", text: "🖼 View Collection" })
       )
     );
 
