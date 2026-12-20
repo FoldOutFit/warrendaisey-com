@@ -756,7 +756,7 @@
         note: f.wifiNote.trim()
       };
     }
-    return { speakerNote: f.speakerNote.trim(), durationSec: S.pendingDuration || 0 };
+    return Object.assign({ durationSec: S.pendingDuration || 0 }, (f.speakerNote || "").trim() === "Ready to record — edit in NFC Studio" ? { speakerNote: "" } : {}); // subtitle field removed; keep any existing speakerNote
   }
 
   function uploadAudioToTag(tagId, blob, mime, durationSec) {
@@ -1951,7 +1951,6 @@
         renderPhotoField(S.photo, function () { render(); }),
         inputField("Name (optional)", "title", { placeholder: "Name (optional) — e.g. Grandma’s ornament" }),
         renderLabelsField(S.form.labels || (S.form.labels = []), function () { render(); }),
-        inputField("Subtitle / Short Label (optional)", "speakerNote", { placeholder: "Shown under the name on the player page" }),
         S.editingTag ? inputField("Transcript (auto-filled by Whisper, editable)", "transcript", { textarea: true, placeholder: "Edit transcript text..." }) : null
       );
     } else if (S.activeType === "redirect") {
@@ -2377,7 +2376,7 @@
     if (t === "note") return { body: f.noteBody.trim(), linkUrl: f.linkUrl.trim(), linkLabel: f.linkLabel.trim() };
     if (t === "vcard") return { fullName: f.fullName.trim(), phone: f.phone.trim(), email: f.email.trim(), org: f.org.trim(), role: f.role.trim(), website: f.website.trim(), note: f.vcardNote.trim() };
     if (t === "wifi") return { ssid: f.ssid.trim(), password: f.password, security: f.security || "WPA", note: f.wifiNote.trim() };
-    return { speakerNote: f.speakerNote.trim(), durationSec: S.pendingDuration || (S.quick.tag.payload && S.quick.tag.payload.durationSec) || 0 };
+    return Object.assign({ durationSec: S.pendingDuration || (S.quick.tag.payload && S.quick.tag.payload.durationSec) || 0 }, ((S.quick.tag.payload && S.quick.tag.payload.speakerNote) || "").trim() === "Ready to record — edit in NFC Studio" ? { speakerNote: "" } : {}); // subtitle field removed; keep any existing speakerNote
   }
 
   function saveQuick() {
@@ -2389,7 +2388,7 @@
     if (type === "wifi" && !payload.ssid) { toast("Enter the Wi-Fi network name (SSID)."); return; }
     if (type === "note" && !payload.body && !payload.linkUrl) { toast("Write a message (or add a link) for this info card."); return; }
     if (type === "voice" && !S.pendingBlob && !(Q.tag.type === "voice" && Number(Q.tag.audioBytes) > 0)) {
-      toast("Tap the big Record button first, or switch the tag type below.");
+      toast("Tap the big Record button first.");
       return;
     }
     Q.saving = true;
@@ -2501,7 +2500,6 @@
       nodes.push(qField("Name (optional)", "title", { placeholder: "Name (optional) — e.g. Grandma’s ornament" }));
       nodes.push(renderLabelsField(Q.form.labels || (Q.form.labels = []), rerenderQuickIfOpen));
       if (Q.type === "voice") {
-        nodes.push(qField("Subtitle / Short Label (optional)", "speakerNote", { placeholder: "Shown under the title on the player page" }));
         if (tag.type === "voice" && Number(tag.audioBytes) > 0) nodes.push(qField("Transcript (editable)", "transcript", { textarea: true, rows: 3 }));
       } else if (Q.type === "redirect") {
         nodes.push(qField("Destination URL", "targetUrl", { type: "url", placeholder: "https://…" }));
@@ -2536,19 +2534,6 @@
         nodes.push(qField("Note (optional)", "wifiNote"));
       }
 
-      var typeChips = h("div", { cls: "quick-types", role: "group", "aria-label": "Tag type" },
-        Object.keys(TYPE_META).map(function (t) {
-          return h("button", {
-            cls: "quick-type" + (Q.type === t ? " active" : ""),
-            type: "button",
-            "aria-pressed": Q.type === t ? "true" : "false",
-            disabled: S.recording || Q.saving,
-            text: TYPE_META[t].icon + " " + TYPE_META[t].label,
-            on: { click: function () { Q.type = t; renderQuickSheet(); } }
-          });
-        })
-      );
-
       sheet = h("div", { cls: "modal-sheet quick-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Record or assign tag" },
         h("div", { cls: "modal-head" },
           h("h2", { text: Q.blank ? "🎙️ Record / Assign This Tag" : "✏️ Edit / Re-record This Tag" }),
@@ -2560,11 +2545,6 @@
           Q.blank ? h("span", { cls: "quick-blank", text: "Blank — ready to set up" }) : null
         ),
         nodes,
-        h("details", { cls: "quick-type-details", open: Q.type !== "voice" || !Q.blank },
-          h("summary", { text: "Change tag type (link, note, contact, Wi-Fi…)" }),
-          typeChips
-        ),
-        Q.type === "voice" ? null : h("p", { cls: "quick-sub", style: "margin-top:8px;", text: "Want a voice message instead? Pick 🔊 Talking Tag above." }),
         h("div", { cls: "quick-actions" },
           h("button", {
             cls: "btn btn-lg btn-primary quick-save",
