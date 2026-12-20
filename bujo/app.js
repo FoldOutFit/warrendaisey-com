@@ -49,24 +49,124 @@
     { hex: "#d86497", name: "Rose" }
   ];
 
-  var SVG_DOODLES = {
-    sparkle: '<svg viewBox="0 0 64 64"><path d="M32 4 L37 25 L58 32 L37 39 L32 60 L27 39 L6 32 L27 25 Z" fill="#f6c967" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><circle cx="52" cy="14" r="3.5" fill="#e06d53"/><circle cx="13" cy="50" r="2.8" fill="#6eb898"/></svg>',
-    coffee: '<svg viewBox="0 0 64 64"><path d="M14 24 H44 V42 C44 50 38 55 29 55 C20 55 14 50 14 42 Z" fill="#f4a582" stroke="#2c241e" stroke-width="2.5"/><path d="M44 28 H50 C54 28 56 31 56 35 C56 39 54 42 50 42 H44" fill="none" stroke="#2c241e" stroke-width="2.5"/><path d="M22 18 C22 13 26 13 26 8 M32 18 C32 13 36 13 36 8" fill="none" stroke="#76675a" stroke-width="2.5" stroke-linecap="round"/></svg>',
-    plant: '<svg viewBox="0 0 64 64"><path d="M22 40 H42 L39 56 H25 Z" fill="#e06d53" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 40 V18" stroke="#2c241e" stroke-width="2.5" stroke-linecap="round"/><path d="M32 30 C20 30 14 22 16 14 C24 14 31 20 32 30 Z" fill="#7ec8a4" stroke="#2c241e" stroke-width="2.3"/><path d="M32 25 C44 25 50 17 48 9 C40 9 33 15 32 25 Z" fill="#9cd8b8" stroke="#2c241e" stroke-width="2.3"/></svg>',
-    sun: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="14" fill="#fbd570" stroke="#2c241e" stroke-width="2.5"/><g stroke="#e89b54" stroke-width="3" stroke-linecap="round"><line x1="32" y1="6" x2="32" y2="12"/><line x1="32" y1="52" x2="32" y2="58"/><line x1="6" y1="32" x2="12" y2="32"/><line x1="52" y1="32" x2="58" y2="32"/><line x1="14" y1="14" x2="18" y2="18"/><line x1="46" y1="46" x2="50" y2="50"/><line x1="50" y1="14" x2="46" y2="18"/><line x1="18" y1="46" x2="14" y2="50"/></g></svg>',
-    heart: '<svg viewBox="0 0 64 64"><path d="M32 54 C14 42 8 31 8 22 C8 14 14 9 21 9 C26 9 30 12 32 16 C34 12 38 9 43 9 C50 9 56 14 56 22 C56 31 50 42 32 54 Z" fill="#f29cb8" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/></svg>',
-    star: '<svg viewBox="0 0 64 64"><polygon points="32,6 39,23 58,25 44,37 48,56 32,46 16,56 20,37 6,25 25,23" fill="#ffe07d" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/></svg>',
-    book: '<svg viewBox="0 0 64 64"><path d="M10 16 C18 14 26 16 32 20 C38 16 46 14 54 16 V48 C46 46 38 48 32 52 C26 48 18 46 10 48 Z" fill="#d8c8f2" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><line x1="32" y1="20" x2="32" y2="52" stroke="#2c241e" stroke-width="2.2"/></svg>',
-    moon: '<svg viewBox="0 0 64 64"><path d="M40 12 C27 14 18 25 20 38 C22 49 32 56 44 54 C35 50 30 40 32 29 C33 21 37 16 40 12 Z" fill="#c8d8f8" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/></svg>'
-  };
+  var HANDWRITING_FONTS = [
+    { id: "caveat", name: "Caveat", family: '"Caveat", cursive' },
+    { id: "dancing", name: "Dancing Script", family: '"Dancing Script", cursive' },
+    { id: "pacifico", name: "Pacifico", family: '"Pacifico", cursive' },
+    { id: "patrick", name: "Patrick Hand", family: '"Patrick Hand", cursive' },
+    { id: "shadows", name: "Shadows Into Light", family: '"Shadows Into Light", cursive' },
+    { id: "indie", name: "Indie Flower", family: '"Indie Flower", cursive' },
+    { id: "homemade", name: "Homemade Apple", family: '"Homemade Apple", cursive' },
+    { id: "satisfy", name: "Satisfy", family: '"Satisfy", cursive' },
+    { id: "kalam", name: "Kalam", family: '"Kalam", cursive' },
+    { id: "sacramento", name: "Sacramento", family: '"Sacramento", cursive' }
+  ];
+
+  function fontFamilyFor(fontId) {
+    for (var i = 0; i < HANDWRITING_FONTS.length; i++) {
+      if (HANDWRITING_FONTS[i].id === fontId) return HANDWRITING_FONTS[i].family;
+    }
+    return HANDWRITING_FONTS[0].family;
+  }
+
+  var TEXT_COLORS = [
+    { hex: "#2a211a", name: "Classic Pen" },
+    { hex: "#243b6b", name: "Navy" },
+    { hex: "#2f6b4f", name: "Forest Green" },
+    { hex: "#7c283b", name: "Burgundy" },
+    { hex: "#c26b7c", name: "Dusty Rose" },
+    { hex: "#6b4278", name: "Plum" },
+    { hex: "#b8861e", name: "Gold" },
+    { hex: "#c95c3f", name: "Terracotta" }
+  ];
+
+  var STICKER_PACKS = [
+    {
+      id: "washi",
+      label: "🎀 Washi & Tape",
+      items: [
+        { key: "washiPeach", label: "Peach Tape", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M4 6 L116 4 L112 18 L117 31 L5 33 L9 18 Z" fill="#f7b79c" fill-opacity="0.86" stroke="#d9896c" stroke-width="1.5"/><circle cx="24" cy="18" r="3" fill="#fff" fill-opacity="0.7"/><circle cx="48" cy="18" r="3" fill="#fff" fill-opacity="0.7"/><circle cx="72" cy="18" r="3" fill="#fff" fill-opacity="0.7"/><circle cx="96" cy="18" r="3" fill="#fff" fill-opacity="0.7"/></svg>' },
+        { key: "washiMint", label: "Mint Stripes", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M5 5 L115 6 L111 19 L116 32 L4 31 L8 18 Z" fill="#a8dec1" fill-opacity="0.88" stroke="#62a885" stroke-width="1.5"/><path d="M22 6 L12 31 M42 6 L32 31 M62 6 L52 31 M82 6 L72 31 M102 6 L92 31" stroke="#fff" stroke-opacity="0.65" stroke-width="4"/></svg>' },
+        { key: "washiLilac", label: "Lilac Gingham", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M4 6 L116 5 L113 18 L116 31 L5 32 L8 19 Z" fill="#d7c3f3" fill-opacity="0.86" stroke="#9e80c9" stroke-width="1.5"/><path d="M18 6 V31 M38 6 V31 M58 6 V31 M78 6 V31 M98 6 V31 M6 14 H114 M6 24 H114" stroke="#fff" stroke-opacity="0.45" stroke-width="3"/></svg>' },
+        { key: "washiGold", label: "Gold Foil", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M5 6 L115 5 L112 18 L116 31 L4 32 L8 19 Z" fill="#f5d98a" fill-opacity="0.9" stroke="#c89d3a" stroke-width="1.5"/><path d="M28 18 L32 11 L36 18 L32 25 Z M60 18 L64 11 L68 18 L64 25 Z M92 18 L96 11 L100 18 L96 25 Z" fill="#fff8dc"/></svg>' },
+        { key: "washiRose", label: "Heart Tape", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M4 5 L116 6 L112 19 L115 32 L5 31 L9 18 Z" fill="#f8c2d4" fill-opacity="0.88" stroke="#d47b99" stroke-width="1.5"/><path d="M28 23 C22 18 22 13 26 13 C28 13 28 15 28 15 C28 15 28 13 30 13 C34 13 34 18 28 23 Z M60 23 C54 18 54 13 58 13 C60 13 60 15 60 15 C60 15 60 13 62 13 C66 13 66 18 60 23 Z M92 23 C86 18 86 13 90 13 C92 13 92 15 92 15 C92 15 92 13 94 13 C98 13 98 18 92 23 Z" fill="#d9537f"/></svg>' },
+        { key: "washiSky", label: "Sky Clouds", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M5 6 L115 5 L113 18 L116 31 L5 32 L8 18 Z" fill="#b7daf7" fill-opacity="0.88" stroke="#6ea5d6" stroke-width="1.5"/><circle cx="30" cy="19" r="5" fill="#fff" fill-opacity="0.85"/><circle cx="37" cy="18" r="6" fill="#fff" fill-opacity="0.85"/><circle cx="44" cy="19" r="4.5" fill="#fff" fill-opacity="0.85"/><circle cx="80" cy="19" r="5" fill="#fff" fill-opacity="0.85"/><circle cx="87" cy="18" r="6" fill="#fff" fill-opacity="0.85"/><circle cx="94" cy="19" r="4.5" fill="#fff" fill-opacity="0.85"/></svg>' },
+        { key: "washiFloral", label: "Floral Strip", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M4 6 L116 6 L113 18 L116 30 L4 30 L7 18 Z" fill="#fdf2dc" fill-opacity="0.92" stroke="#d5b37e" stroke-width="1.5"/><circle cx="26" cy="18" r="5" fill="#f39bb4"/><circle cx="26" cy="18" r="2" fill="#fbd570"/><circle cx="60" cy="18" r="5" fill="#9bc9a9"/><circle cx="60" cy="18" r="2" fill="#fbd570"/><circle cx="94" cy="18" r="5" fill="#f39bb4"/><circle cx="94" cy="18" r="2" fill="#fbd570"/></svg>' },
+        { key: "washiKraft", label: "Kraft Tape", kind: "washi", svg: '<svg viewBox="0 0 120 36"><path d="M6 5 L114 6 L111 19 L115 31 L5 32 L9 18 Z" fill="#d9ba93" fill-opacity="0.88" stroke="#9e7b51" stroke-width="1.5"/><line x1="14" y1="18" x2="106" y2="18" stroke="#fff8ea" stroke-opacity="0.65" stroke-width="2" stroke-dasharray="6 5"/></svg>' }
+      ]
+    },
+    {
+      id: "cozy",
+      label: "🌸 Cute & Cozy",
+      items: [
+        { key: "sparkle", label: "Sparkle", svg: '<svg viewBox="0 0 64 64"><path d="M32 4 L37 25 L58 32 L37 39 L32 60 L27 39 L6 32 L27 25 Z" fill="#f6c967" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><circle cx="52" cy="14" r="3.5" fill="#e06d53"/><circle cx="13" cy="50" r="2.8" fill="#6eb898"/></svg>' },
+        { key: "heart", label: "Heart", svg: '<svg viewBox="0 0 64 64"><path d="M32 54 C14 42 8 31 8 22 C8 14 14 9 21 9 C26 9 30 12 32 16 C34 12 38 9 43 9 C50 9 56 14 56 22 C56 31 50 42 32 54 Z" fill="#f29cb8" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><path d="M18 19 C18 15 21 14 24 15" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/></svg>' },
+        { key: "star", label: "Gold Star", svg: '<svg viewBox="0 0 64 64"><polygon points="32,6 39,23 58,25 44,37 48,56 32,46 16,56 20,37 6,25 25,23" fill="#ffe07d" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/></svg>' },
+        { key: "bow", label: "Coquette Bow", svg: '<svg viewBox="0 0 64 64"><path d="M32 28 C20 14 8 16 10 28 C12 38 22 36 32 30 Z" fill="#f6b3c9" stroke="#2c241e" stroke-width="2.3"/><path d="M32 28 C44 14 56 16 54 28 C52 38 42 36 32 30 Z" fill="#f6b3c9" stroke="#2c241e" stroke-width="2.3"/><path d="M29 31 L20 54 L27 49 L31 33 M35 31 L44 54 L37 49 L33 33" fill="#f6b3c9" stroke="#2c241e" stroke-width="2.2" stroke-linejoin="round"/><circle cx="32" cy="29" r="5" fill="#e87ea1" stroke="#2c241e" stroke-width="2.3"/></svg>' },
+        { key: "coffee", label: "Coffee", svg: '<svg viewBox="0 0 64 64"><path d="M14 24 H44 V42 C44 50 38 55 29 55 C20 55 14 50 14 42 Z" fill="#f4a582" stroke="#2c241e" stroke-width="2.5"/><path d="M44 28 H50 C54 28 56 31 56 35 C56 39 54 42 50 42 H44" fill="none" stroke="#2c241e" stroke-width="2.5"/><path d="M22 18 C22 13 26 13 26 8 M32 18 C32 13 36 13 36 8" fill="none" stroke="#76675a" stroke-width="2.5" stroke-linecap="round"/></svg>' },
+        { key: "matcha", label: "Iced Matcha", svg: '<svg viewBox="0 0 64 64"><path d="M18 22 H46 L42 56 H22 Z" fill="#b7dfa9" stroke="#2c241e" stroke-width="2.4" stroke-linejoin="round"/><path d="M16 22 H48" stroke="#2c241e" stroke-width="2.6" stroke-linecap="round"/><path d="M20 22 C22 14 42 14 44 22" fill="#f5fbf0" stroke="#2c241e" stroke-width="2.2"/><line x1="36" y1="8" x2="32" y2="30" stroke="#5b8e55" stroke-width="3.2" stroke-linecap="round"/></svg>' },
+        { key: "plant", label: "Potted Plant", svg: '<svg viewBox="0 0 64 64"><path d="M22 40 H42 L39 56 H25 Z" fill="#e06d53" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><path d="M32 40 V18" stroke="#2c241e" stroke-width="2.5" stroke-linecap="round"/><path d="M32 30 C20 30 14 22 16 14 C24 14 31 20 32 30 Z" fill="#7ec8a4" stroke="#2c241e" stroke-width="2.3"/><path d="M32 25 C44 25 50 17 48 9 C40 9 33 15 32 25 Z" fill="#9cd8b8" stroke="#2c241e" stroke-width="2.3"/></svg>' },
+        { key: "flower", label: "Blossom", svg: '<svg viewBox="0 0 64 64"><g fill="#f9bfd3" stroke="#2c241e" stroke-width="2.2"><circle cx="32" cy="17" r="10"/><circle cx="46" cy="27" r="10"/><circle cx="41" cy="43" r="10"/><circle cx="23" cy="43" r="10"/><circle cx="18" cy="27" r="10"/></g><circle cx="32" cy="31" r="8" fill="#fbd570" stroke="#2c241e" stroke-width="2.2"/></svg>' },
+        { key: "book", label: "Open Book", svg: '<svg viewBox="0 0 64 64"><path d="M10 16 C18 14 26 16 32 20 C38 16 46 14 54 16 V48 C46 46 38 48 32 52 C26 48 18 46 10 48 Z" fill="#d8c8f2" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><line x1="32" y1="20" x2="32" y2="52" stroke="#2c241e" stroke-width="2.2"/></svg>' },
+        { key: "cloud", label: "Fluffy Cloud", svg: '<svg viewBox="0 0 64 64"><path d="M18 46 H48 C54 46 58 42 58 36 C58 31 54 27 49 27 C48 19 41 14 33 14 C26 14 20 19 19 26 C13 26 8 30 8 36 C8 42 12 46 18 46 Z" fill="#eef6ff" stroke="#2c241e" stroke-width="2.4" stroke-linejoin="round"/><circle cx="26" cy="35" r="2" fill="#2c241e"/><circle cx="38" cy="35" r="2" fill="#2c241e"/><path d="M29 39 Q32 42 35 39" fill="none" stroke="#2c241e" stroke-width="2" stroke-linecap="round"/></svg>' },
+        { key: "strawberry", label: "Strawberry", svg: '<svg viewBox="0 0 64 64"><path d="M32 56 C18 48 14 33 18 23 C22 16 42 16 46 23 C50 33 46 48 32 56 Z" fill="#ee6c74" stroke="#2c241e" stroke-width="2.4"/><path d="M22 20 L28 13 L32 19 L36 13 L42 20" fill="#78bf86" stroke="#2c241e" stroke-width="2.2" stroke-linejoin="round"/><circle cx="26" cy="30" r="1.5" fill="#fff4c4"/><circle cx="36" cy="29" r="1.5" fill="#fff4c4"/><circle cx="31" cy="38" r="1.5" fill="#fff4c4"/><circle cx="25" cy="41" r="1.5" fill="#fff4c4"/><circle cx="38" cy="40" r="1.5" fill="#fff4c4"/></svg>' },
+        { key: "butterfly", label: "Butterfly", svg: '<svg viewBox="0 0 64 64"><path d="M32 32 C20 12 6 16 10 30 C13 38 24 36 32 32 Z" fill="#c7b5f7" stroke="#2c241e" stroke-width="2.2"/><path d="M32 32 C44 12 58 16 54 30 C51 38 40 36 32 32 Z" fill="#c7b5f7" stroke="#2c241e" stroke-width="2.2"/><path d="M32 34 C20 38 14 52 24 52 C30 52 32 42 32 34 Z" fill="#f7c0d8" stroke="#2c241e" stroke-width="2.2"/><path d="M32 34 C44 38 50 52 40 52 C34 52 32 42 32 34 Z" fill="#f7c0d8" stroke="#2c241e" stroke-width="2.2"/><line x1="32" y1="20" x2="32" y2="48" stroke="#2c241e" stroke-width="3" stroke-linecap="round"/></svg>' },
+        { key: "paw", label: "Cute Paw", svg: '<svg viewBox="0 0 64 64"><ellipse cx="32" cy="42" rx="14" ry="11" fill="#f5c6aa" stroke="#2c241e" stroke-width="2.3"/><circle cx="17" cy="27" r="6" fill="#f5c6aa" stroke="#2c241e" stroke-width="2.2"/><circle cx="27" cy="19" r="6" fill="#f5c6aa" stroke="#2c241e" stroke-width="2.2"/><circle cx="38" cy="19" r="6" fill="#f5c6aa" stroke="#2c241e" stroke-width="2.2"/><circle cx="47" cy="27" r="6" fill="#f5c6aa" stroke="#2c241e" stroke-width="2.2"/></svg>' },
+        { key: "moon", label: "Crescent Moon", svg: '<svg viewBox="0 0 64 64"><path d="M40 12 C27 14 18 25 20 38 C22 49 32 56 44 54 C35 50 30 40 32 29 C33 21 37 16 40 12 Z" fill="#c8d8f8" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><circle cx="46" cy="20" r="2.5" fill="#fbd570"/></svg>' }
+      ]
+    },
+    {
+      id: "planner",
+      label: "📌 Planner",
+      items: [
+        { key: "todo", label: "To Do", kind: "banner", svg: '<svg viewBox="0 0 110 48"><rect x="5" y="7" width="100" height="34" rx="17" fill="#ffe29a" stroke="#2c241e" stroke-width="2.5"/><text x="55" y="30" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="22" fill="#2c241e">TO DO</text></svg>' },
+        { key: "yay", label: "Yay!", kind: "banner", svg: '<svg viewBox="0 0 110 48"><path d="M12 24 L24 8 L46 13 L64 6 L82 14 L100 10 L94 26 L102 38 L78 36 L60 44 L42 36 L18 40 L22 28 Z" fill="#f8b7cc" stroke="#2c241e" stroke-width="2.3" stroke-linejoin="round"/><text x="56" y="30" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="22" fill="#2c241e">YAY!</text></svg>' },
+        { key: "important", label: "Important", kind: "banner", svg: '<svg viewBox="0 0 116 48"><path d="M6 10 H110 L102 24 L110 38 H6 L14 24 Z" fill="#f29b82" stroke="#2c241e" stroke-width="2.3" stroke-linejoin="round"/><text x="58" y="29" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="18" fill="#2c241e">IMPORTANT</text></svg>' },
+        { key: "goal", label: "Goal", kind: "banner", svg: '<svg viewBox="0 0 110 48"><rect x="6" y="8" width="98" height="32" rx="8" fill="#a8dec1" stroke="#2c241e" stroke-width="2.4"/><text x="55" y="30" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="22" fill="#2c241e">★ GOAL</text></svg>' },
+        { key: "done", label: "Done!", kind: "banner", svg: '<svg viewBox="0 0 110 48"><rect x="6" y="8" width="98" height="32" rx="16" fill="#c7e6a5" stroke="#2c241e" stroke-width="2.4"/><text x="55" y="30" text-anchor="middle" font-family="Caveat, cursive" font-weight="700" font-size="21" fill="#2c241e">✓ DONE!</text></svg>' },
+        { key: "arrow", label: "Arrow", svg: '<svg viewBox="0 0 64 64"><path d="M10 32 H48 M38 20 L52 32 L38 44" fill="none" stroke="#d46248" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
+        { key: "curvedArrow", label: "Curved Arrow", svg: '<svg viewBox="0 0 64 64"><path d="M14 48 C14 22 30 16 50 22 M42 13 L52 22 L40 30" fill="none" stroke="#4b8f6b" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
+        { key: "check", label: "Check Badge", svg: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="#8ad4ab" stroke="#2c241e" stroke-width="2.5"/><path d="M21 33 L29 41 L45 23" fill="none" stroke="#2c241e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>' },
+        { key: "flag", label: "Flag", svg: '<svg viewBox="0 0 64 64"><line x1="18" y1="10" x2="18" y2="56" stroke="#2c241e" stroke-width="3" stroke-linecap="round"/><path d="M18 12 H52 L44 23 L52 34 H18 Z" fill="#f49d80" stroke="#2c241e" stroke-width="2.4" stroke-linejoin="round"/></svg>' },
+        { key: "pin", label: "Push Pin", svg: '<svg viewBox="0 0 64 64"><circle cx="32" cy="20" r="12" fill="#ea6f66" stroke="#2c241e" stroke-width="2.5"/><path d="M24 30 L40 30 L35 42 L29 42 Z" fill="#d95950" stroke="#2c241e" stroke-width="2.2"/><line x1="32" y1="42" x2="32" y2="56" stroke="#2c241e" stroke-width="3" stroke-linecap="round"/></svg>' },
+        { key: "calendar", label: "Calendar", svg: '<svg viewBox="0 0 64 64"><rect x="10" y="16" width="44" height="38" rx="6" fill="#fffdf8" stroke="#2c241e" stroke-width="2.5"/><path d="M10 26 H54" stroke="#2c241e" stroke-width="2.4"/><rect x="10" y="16" width="44" height="10" rx="4" fill="#f4a582" stroke="#2c241e" stroke-width="2.2"/><line x1="22" y1="10" x2="22" y2="20" stroke="#2c241e" stroke-width="3" stroke-linecap="round"/><line x1="42" y1="10" x2="42" y2="20" stroke="#2c241e" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="37" r="2.5" fill="#d46248"/><circle cx="34" cy="37" r="2.5" fill="#4b8f6b"/><circle cx="44" cy="37" r="2.5" fill="#8b6cc1"/></svg>' },
+        { key: "lightbulb", label: "Idea Bulb", svg: '<svg viewBox="0 0 64 64"><path d="M32 10 C21 10 15 18 15 27 C15 34 20 38 23 44 H41 C44 38 49 34 49 27 C49 18 43 10 32 10 Z" fill="#ffe17d" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><rect x="24" y="44" width="16" height="6" rx="2" fill="#d8cfc4" stroke="#2c241e" stroke-width="2.2"/><line x1="27" y1="54" x2="37" y2="54" stroke="#2c241e" stroke-width="2.5" stroke-linecap="round"/></svg>' }
+      ]
+    },
+    {
+      id: "mood",
+      label: "☀️ Mood & Weather",
+      items: [
+        { key: "sun", label: "Happy Sun", svg: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="14" fill="#fbd570" stroke="#2c241e" stroke-width="2.5"/><g stroke="#e89b54" stroke-width="3" stroke-linecap="round"><line x1="32" y1="6" x2="32" y2="12"/><line x1="32" y1="52" x2="32" y2="58"/><line x1="6" y1="32" x2="12" y2="32"/><line x1="52" y1="32" x2="58" y2="32"/><line x1="14" y1="14" x2="18" y2="18"/><line x1="46" y1="46" x2="50" y2="50"/><line x1="50" y1="14" x2="46" y2="18"/><line x1="18" y1="46" x2="14" y2="50"/></g><circle cx="28" cy="31" r="1.6" fill="#2c241e"/><circle cx="36" cy="31" r="1.6" fill="#2c241e"/><path d="M29 36 Q32 39 35 36" fill="none" stroke="#2c241e" stroke-width="1.8" stroke-linecap="round"/></svg>' },
+        { key: "rainbow", label: "Rainbow", svg: '<svg viewBox="0 0 64 64"><path d="M8 46 A24 24 0 0 1 56 46" fill="none" stroke="#f07e74" stroke-width="5.5" stroke-linecap="round"/><path d="M14 46 A18 18 0 0 1 50 46" fill="none" stroke="#f8cb6a" stroke-width="5.5" stroke-linecap="round"/><path d="M20 46 A12 12 0 0 1 44 46" fill="none" stroke="#85cfa8" stroke-width="5.5" stroke-linecap="round"/><path d="M26 46 A6 6 0 0 1 38 46" fill="none" stroke="#8cbdf5" stroke-width="5.5" stroke-linecap="round"/></svg>' },
+        { key: "rain", label: "Rain Cloud", svg: '<svg viewBox="0 0 64 64"><path d="M16 36 H48 C53 36 56 32 56 28 C56 23 52 20 48 20 C46 13 40 9 32 9 C25 9 20 14 19 20 C13 20 8 24 8 28 C8 33 11 36 16 36 Z" fill="#cfe0f5" stroke="#2c241e" stroke-width="2.3"/><line x1="22" y1="43" x2="19" y2="53" stroke="#5b9bd5" stroke-width="3" stroke-linecap="round"/><line x1="33" y1="43" x2="30" y2="53" stroke="#5b9bd5" stroke-width="3" stroke-linecap="round"/><line x1="44" y1="43" x2="41" y2="53" stroke="#5b9bd5" stroke-width="3" stroke-linecap="round"/></svg>' },
+        { key: "starry", label: "Starry Night", svg: '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="24" fill="#3a3b64" stroke="#2c241e" stroke-width="2.4"/><path d="M36 16 C27 18 21 25 23 34 C25 42 32 46 40 44 C33 41 30 34 31 27 C32 22 34 18 36 16 Z" fill="#ffe28a"/><circle cx="44" cy="24" r="2.2" fill="#fff"/><circle cx="20" cy="22" r="1.8" fill="#fff"/><circle cx="44" cy="39" r="1.6" fill="#ffe28a"/></svg>' },
+        { key: "cozyMug", label: "Cozy Vibes", svg: '<svg viewBox="0 0 64 64"><rect x="14" y="24" width="30" height="28" rx="8" fill="#f7c8a2" stroke="#2c241e" stroke-width="2.4"/><path d="M44 29 H50 C54 29 55 32 55 36 C55 40 53 43 50 43 H44" fill="none" stroke="#2c241e" stroke-width="2.4"/><path d="M29 41 C24 37 24 33 27 33 C29 33 29 35 29 35 C29 35 29 33 31 33 C34 33 34 37 29 41 Z" fill="#e06d53"/><path d="M23 18 Q25 13 23 9 M33 18 Q35 13 33 9" fill="none" stroke="#8a7463" stroke-width="2.3" stroke-linecap="round"/></svg>' },
+        { key: "sparkleHeart", label: "Sparkle Heart", svg: '<svg viewBox="0 0 64 64"><path d="M32 52 C15 41 10 31 10 23 C10 15 16 10 22 10 C27 10 30 13 32 17 C34 13 37 10 42 10 C48 10 54 15 54 23 C54 31 49 41 32 52 Z" fill="#f7b3cc" stroke="#2c241e" stroke-width="2.4"/><path d="M52 10 L54 16 L60 18 L54 20 L52 26 L50 20 L44 18 L50 16 Z" fill="#fbd570" stroke="#2c241e" stroke-width="1.4"/></svg>' },
+        { key: "sleepyMoon", label: "Sleepy Moon", svg: '<svg viewBox="0 0 64 64"><path d="M42 12 C26 14 16 26 18 40 C20 51 32 58 45 55 C35 51 29 41 31 30 C32 21 37 16 42 12 Z" fill="#f9e090" stroke="#2c241e" stroke-width="2.4"/><text x="41" y="28" font-family="Caveat, cursive" font-weight="700" font-size="14" fill="#6b5c8a">z</text><text x="48" y="21" font-family="Caveat, cursive" font-weight="700" font-size="17" fill="#6b5c8a">Z</text></svg>' },
+        { key: "bolt", label: "Energy Bolt", svg: '<svg viewBox="0 0 64 64"><polygon points="36,6 16,35 31,35 26,58 48,28 33,28" fill="#ffd95e" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/></svg>' },
+        { key: "breeze", label: "Leaf Breeze", svg: '<svg viewBox="0 0 64 64"><path d="M12 46 C14 24 32 14 52 14 C50 34 38 48 16 48 Z" fill="#9cd8b8" stroke="#2c241e" stroke-width="2.4" stroke-linejoin="round"/><path d="M12 48 C24 38 34 28 48 18" fill="none" stroke="#2c241e" stroke-width="2.2" stroke-linecap="round"/></svg>' },
+        { key: "crown", label: "Little Crown", svg: '<svg viewBox="0 0 64 64"><path d="M10 46 L14 20 L26 32 L32 16 L38 32 L50 20 L54 46 Z" fill="#fbd570" stroke="#2c241e" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="14" r="3" fill="#f29cb8" stroke="#2c241e" stroke-width="1.6"/></svg>' }
+      ]
+    }
+  ];
+
+  var SVG_DOODLES = {};
+  var SVG_DOODLE_KIND = {};
+  STICKER_PACKS.forEach(function (pack) {
+    pack.items.forEach(function (item) {
+      SVG_DOODLES[item.key] = item.svg;
+      if (item.kind) SVG_DOODLE_KIND[item.key] = item.kind;
+    });
+  });
 
   var EMOJI_STICKERS = ["✨", "🌿", "☕", "🎯", "🔥", "⭐", "🌸", "📚", "🏃", "💡", "🎵", "💛", "🗓️", "🌈", "📌", "🎉"];
 
   var VOICE_EXAMPLES = [
-    "Daily log with top 3 priorities, a morning gym block, and gratitude",
-    "Weekly spread for classes, workouts, reading, and weekend plans",
-    "Trip packing checklist and itinerary notes",
-    "Habit tracker for hydration, coding, and sleep"
+    "Plan April with a monthly calendar, habit tracker, and 4 weekly spreads",
+    "Vacation planner with itinerary, packing list, and budget",
+    "Semester tracker with goals, book list, and weekly routine",
+    "Daily log with top 3 priorities, a morning gym block, and gratitude"
   ];
 
   /* ---------- Utilities ---------- */
@@ -642,6 +742,13 @@
     inkWidth: 3,
     lastDrawnPageId: "",
     selectedStickerId: "",
+    selectedMediaId: "",
+    selectedTextBoxId: "",
+    editingTextBoxId: "",
+    stickerTab: "cozy",
+    customStickers: [],
+    uploadingMedia: false,
+    uploadingSticker: false,
     modal: "",             // "" | "templates" | "voice" | "stickers"
     stickerTargetPageId: "",
     tocQuery: "",
@@ -855,6 +962,281 @@
     });
   }
 
+  var cachedKeyHash = "";
+
+  function ensureKeyHash() {
+    if (cachedKeyHash) return Promise.resolve(cachedKeyHash);
+    var secret = apiSecret();
+    if (!secret) return Promise.resolve("");
+    return sha256Hex(secret).then(function (hHex) {
+      cachedKeyHash = hHex;
+      return hHex;
+    });
+  }
+
+  function mediaUrl(mediaId) {
+    if (!mediaId) return "";
+    return ENDPOINT + "/api/media/" + encodeURIComponent(mediaId) + (cachedKeyHash ? "?k=" + cachedKeyHash : "");
+  }
+
+  function customStickerUrl(stickerId) {
+    if (!stickerId) return "";
+    return ENDPOINT + "/api/stickers/" + encodeURIComponent(stickerId) + (cachedKeyHash ? "?k=" + cachedKeyHash : "");
+  }
+
+  function uploadBinary(path, blob, extraHeaders) {
+    if (preview()) return Promise.reject(new Error("Preview mode (local only)"));
+    return ensureKeyHash().then(function (bearer) {
+      var headers = Object.assign({ Accept: "application/json" }, extraHeaders || {});
+      if (bearer) headers.Authorization = "Bearer " + bearer;
+      return fetch(ENDPOINT + path, {
+        method: "POST",
+        headers: headers,
+        body: blob,
+        mode: "cors",
+        credentials: "omit",
+        cache: "no-store"
+      });
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (r.status === 401) throw new Error(KEY_MISSING);
+        if (!r.ok) throw new Error((data && data.error) || ("HTTP " + r.status));
+        return data;
+      });
+    });
+  }
+
+  function loadCustomStickers() {
+    if (preview()) return Promise.resolve();
+    return ensureKeyHash().then(function () {
+      return api("/api/stickers", { method: "GET" });
+    }).then(function (res) {
+      if (res && Array.isArray(res.stickers)) {
+        S.customStickers = res.stickers;
+        if (S.modal === "stickers") render();
+      }
+    }).catch(function () {});
+  }
+
+  function resizeImageToBlob(file, maxDim, outMime, quality) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        URL.revokeObjectURL(url);
+        var w = img.naturalWidth || img.width || 1;
+        var hgt = img.naturalHeight || img.height || 1;
+        var scale = Math.min(1, maxDim / Math.max(w, hgt));
+        var cw = Math.max(1, Math.round(w * scale));
+        var ch = Math.max(1, Math.round(hgt * scale));
+        var c = document.createElement("canvas");
+        c.width = cw;
+        c.height = ch;
+        var ctx = c.getContext("2d");
+        if (outMime === "image/jpeg") {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, cw, ch);
+        }
+        ctx.drawImage(img, 0, 0, cw, ch);
+        c.toBlob(function (blob) {
+          if (blob) resolve(blob);
+          else reject(new Error("Could not encode image."));
+        }, outMime, quality);
+      };
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error("Could not read image file."));
+      };
+      img.src = url;
+    });
+  }
+
+  function openMediaPicker(pg) {
+    var target = pg || primaryVisiblePage();
+    if (!target) {
+      toast("Open a journal page first to add a photo or video.");
+      return;
+    }
+    var inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "image/*,video/*";
+    inp.style.display = "none";
+    document.body.appendChild(inp);
+    inp.addEventListener("change", function () {
+      var file = inp.files && inp.files[0];
+      inp.remove();
+      if (file) handleMediaFile(target, file);
+    });
+    inp.click();
+  }
+
+  function handleMediaFile(pg, file) {
+    var isVideo = (file.type && file.type.indexOf("video/") === 0) || /\.(mp4|mov|m4v|webm|ogg)$/i.test(file.name || "");
+    if (isVideo) {
+      if (file.size > 20 * 1024 * 1024) {
+        toast("That video is over 20 MB — please trim or pick a shorter clip.");
+        return;
+      }
+      var mime = file.type || (/\.mov$/i.test(file.name || "") ? "video/quicktime" : /\.webm$/i.test(file.name || "") ? "video/webm" : "video/mp4");
+      S.uploadingMedia = true;
+      toast("Uploading video…");
+      uploadBinary("/api/media", file, {
+        "Content-Type": mime,
+        "X-Media-Kind": "video",
+        "X-Filename": (file.name || "clip.mp4").slice(0, 100)
+      }).then(function (res) {
+        S.uploadingMedia = false;
+        pg.media = pg.media || [];
+        var item = {
+          id: uid("pm"),
+          mediaId: res.id,
+          kind: "video",
+          mime: res.mime || mime,
+          frame: "clean",
+          caption: "",
+          x: 0.5,
+          y: 0.48,
+          w: 0.62,
+          rot: 0
+        };
+        pg.media.push(item);
+        S.selectedMediaId = item.id;
+        S.selectedStickerId = "";
+        S.selectedTextBoxId = "";
+        S.editingTextBoxId = "";
+        touchPage(pg);
+        render();
+        toast("Added video to page 🎬");
+      }).catch(function (err) {
+        S.uploadingMedia = false;
+        toast(err.message || "Couldn't upload video.");
+      });
+      return;
+    }
+
+    S.uploadingMedia = true;
+    toast("Adding photo…");
+    var isPng = file.type === "image/png" || /\.png$/i.test(file.name || "");
+    var outMime = isPng && file.size < 900 * 1024 ? "image/png" : "image/jpeg";
+    resizeImageToBlob(file, 1400, outMime, 0.82).then(function (blob) {
+      return uploadBinary("/api/media", blob, {
+        "Content-Type": outMime,
+        "X-Media-Kind": "image",
+        "X-Filename": (file.name || "photo.jpg").slice(0, 100)
+      });
+    }).then(function (res) {
+      S.uploadingMedia = false;
+      pg.media = pg.media || [];
+      var item = {
+        id: uid("pm"),
+        mediaId: res.id,
+        kind: "image",
+        mime: res.mime || outMime,
+        frame: "tape",
+        caption: "",
+        x: 0.5 + (Math.random() * 0.1 - 0.05),
+        y: 0.44 + (Math.random() * 0.1 - 0.05),
+        w: 0.48,
+        rot: Math.round(Math.random() * 8 - 4)
+      };
+      pg.media.push(item);
+      S.selectedMediaId = item.id;
+      S.selectedStickerId = "";
+      S.selectedTextBoxId = "";
+      S.editingTextBoxId = "";
+      touchPage(pg);
+      render();
+      toast("Added photo to page 📷");
+    }).catch(function (err) {
+      S.uploadingMedia = false;
+      toast(err.message || "Couldn't upload photo.");
+    });
+  }
+
+  function openCustomStickerPicker() {
+    var inp = document.createElement("input");
+    inp.type = "file";
+    inp.accept = "image/png,image/webp,image/jpeg,image/gif";
+    inp.style.display = "none";
+    document.body.appendChild(inp);
+    inp.addEventListener("change", function () {
+      var file = inp.files && inp.files[0];
+      inp.remove();
+      if (!file) return;
+      S.uploadingSticker = true;
+      toast("Saving custom sticker…");
+      // Preserve PNG transparency by encoding custom stickers as PNG at max 400px
+      resizeImageToBlob(file, 400, "image/png", 0.92).then(function (blob) {
+        var cleanName = (file.name || "My Sticker").replace(/\.[^.]+$/, "").slice(0, 40) || "My Sticker";
+        return uploadBinary("/api/stickers", blob, {
+          "Content-Type": "image/png",
+          "X-Sticker-Name": cleanName
+        });
+      }).then(function (res) {
+        S.uploadingSticker = false;
+        if (res && res.sticker) {
+          S.customStickers.unshift(res.sticker);
+          S.stickerTab = "custom";
+          render();
+          toast("Saved to My Stickers ✨");
+        }
+      }).catch(function (err) {
+        S.uploadingSticker = false;
+        toast(err.message || "Couldn't save custom sticker.");
+      });
+    });
+    inp.click();
+  }
+
+  function deleteCustomStickerFromLibrary(id) {
+    S.customStickers = S.customStickers.filter(function (s) { return s.id !== id; });
+    render();
+    api("/api/stickers/" + encodeURIComponent(id), { method: "DELETE" }).catch(function () {});
+    toast("Removed custom sticker");
+  }
+
+  function addTextBoxToPage(pg, opts) {
+    var target = pg || primaryVisiblePage();
+    if (!target) {
+      toast("Open a journal page first to type.");
+      return;
+    }
+    opts = opts || {};
+    target.textBoxes = target.textBoxes || [];
+    var tb = {
+      id: uid("tb"),
+      text: opts.text !== undefined ? opts.text : "",
+      font: opts.font || "caveat",
+      size: opts.size || 28,
+      color: opts.color || "#2a211a",
+      align: opts.align || "left",
+      x: opts.x !== undefined ? opts.x : (0.5 + (Math.random() * 0.1 - 0.05)),
+      y: opts.y !== undefined ? opts.y : (0.34 + (Math.random() * 0.12 - 0.06)),
+      w: opts.w || 0.56,
+      rot: opts.rot || 0
+    };
+    target.textBoxes.push(tb);
+    S.mode = "edit";
+    S.selectedTextBoxId = tb.id;
+    S.editingTextBoxId = tb.id;
+    S.selectedStickerId = "";
+    S.selectedMediaId = "";
+    touchPage(target);
+    render();
+  }
+
+  function findSelectedTextBox() {
+    if (!S.selectedTextBoxId) return null;
+    var vis = visiblePages();
+    for (var i = 0; i < vis.length; i++) {
+      var list = vis[i].textBoxes || [];
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].id === S.selectedTextBoxId) return { page: vis[i], box: list[j] };
+      }
+    }
+    return null;
+  }
+
   function mergeServerState(res) {
     if (!res || !Array.isArray(res.pages)) return;
     var del = Object.assign({}, S.deleted, res.deleted || {});
@@ -997,13 +1379,17 @@
       id: uid("stk"),
       emoji: opts.emoji || "",
       svgKey: opts.svgKey || "",
-      x: 0.78 + (Math.random() * 0.12 - 0.06),
-      y: 0.18 + (Math.random() * 0.16 - 0.08),
-      rot: Math.round(Math.random() * 24 - 12),
+      customId: opts.customId || "",
+      x: 0.52 + (Math.random() * 0.24 - 0.12),
+      y: 0.24 + (Math.random() * 0.2 - 0.1),
+      rot: Math.round(Math.random() * 16 - 8),
       scale: 1
     };
     pg.stickers.push(stk);
     S.selectedStickerId = stk.id;
+    S.selectedMediaId = "";
+    S.selectedTextBoxId = "";
+    S.editingTextBoxId = "";
     S.modal = "";
     touchPage(pg);
     render();
@@ -1143,24 +1529,31 @@
       }
     }).then(function (res) {
       S.generating = false;
-      var gen = res && res.page;
-      if (!gen) throw new Error("No page returned.");
+      var list = (res && Array.isArray(res.pages) && res.pages.length)
+        ? res.pages
+        : (res && res.page ? [res.page] : []);
+      if (!list.length) throw new Error("No page returned.");
       if (S.genMode === "append" && cur) {
-        cur.sections = (cur.sections || []).concat(gen.sections || []);
-        cur.stickers = (cur.stickers || []).concat(gen.stickers || []);
+        var first = list[0];
+        cur.sections = (cur.sections || []).concat(first.sections || []);
+        cur.stickers = (cur.stickers || []).concat(first.stickers || []);
         touchPage(cur);
         S.modal = "";
         S.promptText = "";
         render();
         toast("Added blocks to “" + cur.title + "” ✨");
       } else {
-        S.pages.unshift(gen);
+        S.pages = list.concat(S.pages);
         S.modal = "";
         S.promptText = "";
         saveLocal();
         scheduleSync();
-        jumpToPageId(gen.id);
-        toast("Created “" + gen.title + "” ✨");
+        jumpToPageId(list[0].id);
+        if (list.length > 1) {
+          toast("Added " + list.length + " pages to your journal ✨");
+        } else {
+          toast("Created “" + list[0].title + "” ✨");
+        }
       }
     }).catch(function (err) {
       S.generating = false;
@@ -1371,9 +1764,34 @@
       h("button", {
         type: "button",
         cls: "chrome-btn" + (S.listening || S.recording ? " speak-live" : ""),
-        title: "Speak or describe a page to generate",
+        title: "Speak or describe 1 or more pages to generate",
         on: { click: function () { S.modal = "voice"; render(); } }
-      }, S.listening || S.recording ? "● Listening…" : "🎙️ Speak")
+      }, S.listening || S.recording ? "● Listening…" : "🎙️ Speak"),
+      h("button", {
+        type: "button",
+        cls: "chrome-btn tool-btn",
+        title: "Add a photo or video to the current page",
+        on: { click: function () { openMediaPicker(primaryVisiblePage()); } }
+      }, "📷 Photo/Video"),
+      h("button", {
+        type: "button",
+        cls: "chrome-btn tool-btn",
+        title: "Open built-in & custom stickers",
+        on: {
+          click: function () {
+            var curPg = primaryVisiblePage();
+            S.stickerTargetPageId = curPg ? curPg.id : "";
+            S.modal = "stickers";
+            render();
+          }
+        }
+      }, "✨ Stickers"),
+      h("button", {
+        type: "button",
+        cls: "chrome-btn tool-btn",
+        title: "Type a handwriting or cursive note on the page",
+        on: { click: function () { addTextBoxToPage(primaryVisiblePage()); } }
+      }, "Aa Type")
     );
 
     var modePill = h("div", { cls: "seg-pill", role: "group", "aria-label": "Edit or Write mode" },
@@ -1486,6 +1904,150 @@
         }
       }, "Clear")
     );
+  }
+
+  function buildTextStyleBar() {
+    var sel = findSelectedTextBox();
+    if (!sel || S.mode === "draw") return null;
+    var pg = sel.page;
+    var tb = sel.box;
+
+    var fontPills = h("div", { cls: "tsb-fonts", role: "group", "aria-label": "Handwriting font" },
+      HANDWRITING_FONTS.map(function (f) {
+        return h("button", {
+          type: "button",
+          cls: "tsb-font-pill" + (tb.font === f.id ? " is-on" : ""),
+          style: "font-family:" + f.family,
+          title: f.name,
+          text: f.name,
+          on: {
+            click: function (ev) {
+              ev.stopPropagation();
+              tb.font = f.id;
+              touchPage(pg);
+              render();
+            }
+          }
+        });
+      })
+    );
+
+    var sizePresets = [
+      { label: "S", val: 18 },
+      { label: "M", val: 26 },
+      { label: "L", val: 36 },
+      { label: "XL", val: 48 }
+    ];
+
+    var controlsRow = h("div", { cls: "tsb-row" },
+      h("div", { cls: "tsb-sizes", title: "Text size" },
+        sizePresets.map(function (sp) {
+          var isOn = Math.abs((tb.size || 26) - sp.val) <= 3;
+          return h("button", {
+            type: "button",
+            cls: "tsb-size-btn" + (isOn ? " is-on" : ""),
+            text: sp.label,
+            on: {
+              click: function (ev) {
+                ev.stopPropagation();
+                tb.size = sp.val;
+                touchPage(pg);
+                render();
+              }
+            }
+          });
+        })
+      ),
+      h("input", {
+        type: "range",
+        cls: "tsb-slider",
+        min: 14,
+        max: 64,
+        value: tb.size || 26,
+        title: "Font size",
+        on: {
+          input: function (ev) {
+            tb.size = Number(ev.target.value) || 26;
+            touchPage(pg);
+            var el = document.querySelector('.textbox-node[data-tb-id="' + tb.id + '"]');
+            if (el) el.style.fontSize = tb.size + "px";
+          },
+          change: function () { render(); }
+        }
+      }),
+      h("div", { cls: "tsb-swatches", title: "Ink color" },
+        TEXT_COLORS.map(function (c) {
+          return h("button", {
+            type: "button",
+            cls: "tsb-swatch" + ((tb.color || "#2a211a").toLowerCase() === c.hex.toLowerCase() ? " is-on" : ""),
+            style: "background:" + c.hex,
+            title: c.name,
+            on: {
+              click: function (ev) {
+                ev.stopPropagation();
+                tb.color = c.hex;
+                touchPage(pg);
+                render();
+              }
+            }
+          });
+        })
+      ),
+      h("button", {
+        type: "button",
+        cls: "chrome-btn" + (pg.bodyFont === tb.font ? " is-active" : ""),
+        title: "Apply this handwriting font to the page title & text",
+        text: pg.bodyFont === tb.font ? "✓ Page Font" : "Page Font",
+        on: {
+          click: function (ev) {
+            ev.stopPropagation();
+            pg.bodyFont = pg.bodyFont === tb.font ? "" : tb.font;
+            touchPage(pg);
+            render();
+          }
+        }
+      }),
+      h("button", {
+        type: "button",
+        cls: "chrome-btn",
+        title: "Duplicate text box",
+        text: "⧉ Copy",
+        on: {
+          click: function (ev) {
+            ev.stopPropagation();
+            addTextBoxToPage(pg, {
+              text: tb.text,
+              font: tb.font,
+              size: tb.size,
+              color: tb.color,
+              align: tb.align,
+              x: Math.min(0.88, (tb.x || 0.5) + 0.05),
+              y: Math.min(0.88, (tb.y || 0.35) + 0.06),
+              w: tb.w,
+              rot: tb.rot
+            });
+          }
+        }
+      }),
+      h("button", {
+        type: "button",
+        cls: "chrome-btn",
+        title: "Delete text box",
+        text: "🗑️",
+        on: {
+          click: function (ev) {
+            ev.stopPropagation();
+            pg.textBoxes = (pg.textBoxes || []).filter(function (x) { return x.id !== tb.id; });
+            S.selectedTextBoxId = "";
+            S.editingTextBoxId = "";
+            touchPage(pg);
+            render();
+          }
+        }
+      })
+    );
+
+    return h("div", { cls: "text-style-bar", role: "toolbar", "aria-label": "Text formatting" }, fontPills, controlsRow);
   }
 
   function buildCover() {
@@ -2480,25 +3042,68 @@
     layer.innerHTML = "";
     (pg.stickers || []).forEach(function (stk) {
       var selected = S.selectedStickerId === stk.id;
+      var kindCls = stk.svgKey && SVG_DOODLE_KIND[stk.svgKey] ? (" is-" + SVG_DOODLE_KIND[stk.svgKey]) : "";
+      var scale = stk.scale || 1;
       var node = h("div", {
-        cls: "sticker-node" + (selected ? " is-selected" : ""),
-        style: "left:" + ((stk.x || 0.85) * 100) + "%;top:" + ((stk.y || 0.1) * 100) + "%;transform:translate(-50%,-50%) rotate(" + (stk.rot || 0) + "deg)"
+        cls: "sticker-node" + kindCls + (selected ? " is-selected" : ""),
+        style: "left:" + ((stk.x || 0.85) * 100) + "%;top:" + ((stk.y || 0.1) * 100) + "%;transform:translate(-50%,-50%) rotate(" + (stk.rot || 0) + "deg) scale(" + scale + ")"
       });
-      if (stk.svgKey && SVG_DOODLES[stk.svgKey]) node.innerHTML = SVG_DOODLES[stk.svgKey];
-      else node.textContent = stk.emoji || "✨";
+      if (stk.customId) {
+        node.appendChild(h("img", {
+          cls: "sticker-custom-img",
+          src: customStickerUrl(stk.customId),
+          alt: "Custom sticker",
+          draggable: false
+        }));
+      } else if (stk.svgKey && SVG_DOODLES[stk.svgKey]) {
+        node.innerHTML = SVG_DOODLES[stk.svgKey];
+      } else {
+        node.textContent = stk.emoji || "✨";
+      }
 
       if (selected) {
-        var ctrls = h("div", { cls: "sticker-controls", on: { pointerdown: function (ev) { ev.stopPropagation(); } } },
-          h("button", { type: "button", title: "Rotate", text: "↻", on: { click: function (ev) { ev.stopPropagation(); stk.rot = ((stk.rot || 0) + 15) % 360; touchPage(pg); renderStickersInto(layer, pg); } } }),
-          h("button", { type: "button", title: "Delete", text: "✕", on: { click: function (ev) { ev.stopPropagation(); pg.stickers = pg.stickers.filter(function (x) { return x.id !== stk.id; }); S.selectedStickerId = ""; touchPage(pg); renderStickersInto(layer, pg); } } })
+        var ctrls = h("div", { cls: "item-controls", on: { pointerdown: function (ev) { ev.stopPropagation(); } } },
+          h("button", { type: "button", title: "Smaller", text: "−", on: { click: function (ev) { ev.stopPropagation(); stk.scale = Math.max(0.4, Math.round(((stk.scale || 1) - 0.15) * 100) / 100); touchPage(pg); renderStickersInto(layer, pg); } } }),
+          h("button", { type: "button", title: "Larger", text: "+", on: { click: function (ev) { ev.stopPropagation(); stk.scale = Math.min(2.8, Math.round(((stk.scale || 1) + 0.15) * 100) / 100); touchPage(pg); renderStickersInto(layer, pg); } } }),
+          h("button", { type: "button", title: "Rotate left", text: "↺", on: { click: function (ev) { ev.stopPropagation(); stk.rot = ((stk.rot || 0) - 15) % 360; touchPage(pg); renderStickersInto(layer, pg); } } }),
+          h("button", { type: "button", title: "Rotate right", text: "↻", on: { click: function (ev) { ev.stopPropagation(); stk.rot = ((stk.rot || 0) + 15) % 360; touchPage(pg); renderStickersInto(layer, pg); } } }),
+          h("button", { type: "button", cls: "del-btn", title: "Delete", text: "✕", on: { click: function (ev) { ev.stopPropagation(); pg.stickers = pg.stickers.filter(function (x) { return x.id !== stk.id; }); S.selectedStickerId = ""; touchPage(pg); renderStickersInto(layer, pg); } } })
         );
         node.appendChild(ctrls);
+
+        var rHandle = h("div", { cls: "item-resize-handle", title: "Drag to resize" });
+        rHandle.addEventListener("pointerdown", function (ev) {
+          ev.stopPropagation();
+          var startX = ev.clientX;
+          var startScale = stk.scale || 1;
+          try { rHandle.setPointerCapture(ev.pointerId); } catch (e) {}
+          function onRM(me) {
+            var dx = me.clientX - startX;
+            stk.scale = Math.round(Math.min(2.8, Math.max(0.4, startScale + dx / 90)) * 100) / 100;
+            node.style.transform = "translate(-50%,-50%) rotate(" + (stk.rot || 0) + "deg) scale(" + stk.scale + ")";
+          }
+          function onRU() {
+            rHandle.removeEventListener("pointermove", onRM);
+            rHandle.removeEventListener("pointerup", onRU);
+            rHandle.removeEventListener("pointercancel", onRU);
+            touchPage(pg);
+            renderStickersInto(layer, pg);
+          }
+          rHandle.addEventListener("pointermove", onRM);
+          rHandle.addEventListener("pointerup", onRU);
+          rHandle.addEventListener("pointercancel", onRU);
+        });
+        node.appendChild(rHandle);
       }
 
       node.addEventListener("pointerdown", function (ev) {
         if (S.mode === "draw") return;
         ev.stopPropagation();
+        var prevTextSel = S.selectedTextBoxId;
         S.selectedStickerId = stk.id;
+        S.selectedMediaId = "";
+        S.selectedTextBoxId = "";
+        S.editingTextBoxId = "";
         var moved = false;
         var rect = layer.getBoundingClientRect();
         try { node.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -2507,8 +3112,8 @@
           moved = true;
           var nx = (me.clientX - rect.left) / Math.max(1, rect.width);
           var ny = (me.clientY - rect.top) / Math.max(1, rect.height);
-          stk.x = Math.round(Math.min(0.95, Math.max(0.05, nx)) * 1000) / 1000;
-          stk.y = Math.round(Math.min(0.95, Math.max(0.05, ny)) * 1000) / 1000;
+          stk.x = Math.round(Math.min(0.96, Math.max(0.04, nx)) * 1000) / 1000;
+          stk.y = Math.round(Math.min(0.96, Math.max(0.04, ny)) * 1000) / 1000;
           node.style.left = (stk.x * 100) + "%";
           node.style.top = (stk.y * 100) + "%";
         }
@@ -2517,12 +3122,338 @@
           node.removeEventListener("pointerup", onUp);
           node.removeEventListener("pointercancel", onUp);
           if (moved) touchPage(pg);
-          renderStickersInto(layer, pg);
+          if (prevTextSel) render();
+          else renderStickersInto(layer, pg);
         }
         node.addEventListener("pointermove", onMove);
         node.addEventListener("pointerup", onUp);
         node.addEventListener("pointercancel", onUp);
       });
+
+      layer.appendChild(node);
+    });
+  }
+
+  function renderMediaInto(layer, pg) {
+    layer.innerHTML = "";
+    (pg.media || []).forEach(function (item) {
+      var selected = S.selectedMediaId === item.id;
+      var wPct = Math.round((item.w || 0.48) * 1000) / 10;
+      var node = h("div", {
+        cls: "media-node" + (selected ? " is-selected" : ""),
+        style: "left:" + ((item.x || 0.5) * 100) + "%;top:" + ((item.y || 0.45) * 100) + "%;width:" + wPct + "%;transform:translate(-50%,-50%) rotate(" + (item.rot || 0) + "deg)"
+      });
+
+      var cardCls = "media-card frame-" + (item.frame || (item.kind === "video" ? "clean" : "tape"));
+      var card = h("div", { cls: cardCls });
+
+      if (item.kind === "video") {
+        var bar = h("div", { cls: "media-video-bar" },
+          h("span", { text: "🎬 Video" }),
+          h("span", { text: "⠿ drag" })
+        );
+        var vid = h("video", {
+          cls: "media-video",
+          src: mediaUrl(item.mediaId),
+          controls: true,
+          playsinline: true,
+          preload: "metadata",
+          on: { pointerdown: function (ev) { ev.stopPropagation(); } }
+        });
+        vid.setAttribute("playsinline", "");
+        vid.setAttribute("webkit-playsinline", "");
+        card.appendChild(bar);
+        card.appendChild(vid);
+      } else {
+        card.appendChild(h("img", {
+          cls: "media-img",
+          src: mediaUrl(item.mediaId),
+          alt: item.caption || "Journal photo",
+          draggable: false
+        }));
+        if (item.frame === "polaroid") {
+          var cap = h("input", {
+            type: "text",
+            cls: "media-polaroid-cap",
+            value: item.caption || "",
+            placeholder: "Write a caption…",
+            on: {
+              pointerdown: function (ev) { ev.stopPropagation(); },
+              click: function (ev) { ev.stopPropagation(); },
+              input: function (ev) { item.caption = ev.target.value; touchPage(pg); }
+            }
+          });
+          card.appendChild(cap);
+        }
+      }
+      node.appendChild(card);
+
+      if (selected) {
+        var frameOrder = ["tape", "polaroid", "clean"];
+        var ctrls = h("div", { cls: "item-controls", on: { pointerdown: function (ev) { ev.stopPropagation(); } } },
+          item.kind === "image"
+            ? h("button", {
+                type: "button",
+                title: "Cycle photo frame (Tape / Polaroid / Clean)",
+                text: item.frame === "polaroid" ? "🖼️ Polaroid" : item.frame === "clean" ? "⬜ Clean" : "🎀 Tape",
+                on: {
+                  click: function (ev) {
+                    ev.stopPropagation();
+                    var idx = frameOrder.indexOf(item.frame || "tape");
+                    item.frame = frameOrder[(idx + 1) % frameOrder.length];
+                    touchPage(pg);
+                    renderMediaInto(layer, pg);
+                  }
+                }
+              })
+            : null,
+          h("button", { type: "button", title: "Smaller", text: "−", on: { click: function (ev) { ev.stopPropagation(); item.w = Math.max(0.2, Math.round(((item.w || 0.48) - 0.06) * 100) / 100); touchPage(pg); renderMediaInto(layer, pg); } } }),
+          h("button", { type: "button", title: "Larger", text: "+", on: { click: function (ev) { ev.stopPropagation(); item.w = Math.min(0.92, Math.round(((item.w || 0.48) + 0.06) * 100) / 100); touchPage(pg); renderMediaInto(layer, pg); } } }),
+          h("button", { type: "button", title: "Rotate left", text: "↺", on: { click: function (ev) { ev.stopPropagation(); item.rot = ((item.rot || 0) - 6) % 360; touchPage(pg); renderMediaInto(layer, pg); } } }),
+          h("button", { type: "button", title: "Rotate right", text: "↻", on: { click: function (ev) { ev.stopPropagation(); item.rot = ((item.rot || 0) + 6) % 360; touchPage(pg); renderMediaInto(layer, pg); } } }),
+          h("button", {
+            type: "button",
+            cls: "del-btn",
+            title: "Delete media",
+            text: "✕",
+            on: {
+              click: function (ev) {
+                ev.stopPropagation();
+                pg.media = (pg.media || []).filter(function (x) { return x.id !== item.id; });
+                S.selectedMediaId = "";
+                touchPage(pg);
+                renderMediaInto(layer, pg);
+                api("/api/media/" + encodeURIComponent(item.mediaId), { method: "DELETE" }).catch(function () {});
+              }
+            }
+          })
+        );
+        node.appendChild(ctrls);
+
+        var rHandle = h("div", { cls: "item-resize-handle", title: "Drag to resize" });
+        rHandle.addEventListener("pointerdown", function (ev) {
+          ev.stopPropagation();
+          var rect = layer.getBoundingClientRect();
+          var startX = ev.clientX;
+          var startW = item.w || 0.48;
+          try { rHandle.setPointerCapture(ev.pointerId); } catch (e) {}
+          function onRM(me) {
+            var dw = ((me.clientX - startX) * 2) / Math.max(1, rect.width);
+            item.w = Math.round(Math.min(0.92, Math.max(0.2, startW + dw)) * 1000) / 1000;
+            node.style.width = (item.w * 100) + "%";
+          }
+          function onRU() {
+            rHandle.removeEventListener("pointermove", onRM);
+            rHandle.removeEventListener("pointerup", onRU);
+            rHandle.removeEventListener("pointercancel", onRU);
+            touchPage(pg);
+            renderMediaInto(layer, pg);
+          }
+          rHandle.addEventListener("pointermove", onRM);
+          rHandle.addEventListener("pointerup", onRU);
+          rHandle.addEventListener("pointercancel", onRU);
+        });
+        node.appendChild(rHandle);
+      }
+
+      node.addEventListener("pointerdown", function (ev) {
+        if (S.mode === "draw") return;
+        ev.stopPropagation();
+        var prevTextSel = S.selectedTextBoxId;
+        S.selectedMediaId = item.id;
+        S.selectedStickerId = "";
+        S.selectedTextBoxId = "";
+        S.editingTextBoxId = "";
+        var moved = false;
+        var rect = layer.getBoundingClientRect();
+        var startClientX = ev.clientX;
+        var startClientY = ev.clientY;
+        var origX = item.x || 0.5;
+        var origY = item.y || 0.45;
+        try { node.setPointerCapture(ev.pointerId); } catch (e) {}
+
+        function onMove(me) {
+          var dx = me.clientX - startClientX;
+          var dy = me.clientY - startClientY;
+          if (!moved && Math.hypot(dx, dy) < 4) return;
+          moved = true;
+          var nx = origX + dx / Math.max(1, rect.width);
+          var ny = origY + dy / Math.max(1, rect.height);
+          item.x = Math.round(Math.min(0.94, Math.max(0.06, nx)) * 1000) / 1000;
+          item.y = Math.round(Math.min(0.94, Math.max(0.06, ny)) * 1000) / 1000;
+          node.style.left = (item.x * 100) + "%";
+          node.style.top = (item.y * 100) + "%";
+        }
+        function onUp() {
+          node.removeEventListener("pointermove", onMove);
+          node.removeEventListener("pointerup", onUp);
+          node.removeEventListener("pointercancel", onUp);
+          if (moved) touchPage(pg);
+          if (prevTextSel) render();
+          else renderMediaInto(layer, pg);
+        }
+        node.addEventListener("pointermove", onMove);
+        node.addEventListener("pointerup", onUp);
+        node.addEventListener("pointercancel", onUp);
+      });
+
+      layer.appendChild(node);
+    });
+  }
+
+  function renderTextBoxesInto(layer, pg) {
+    layer.innerHTML = "";
+    (pg.textBoxes || []).forEach(function (tb) {
+      var selected = S.selectedTextBoxId === tb.id;
+      var editing = S.editingTextBoxId === tb.id;
+      var wPct = Math.round((tb.w || 0.54) * 1000) / 10;
+      var fam = fontFamilyFor(tb.font);
+      var node = h("div", {
+        cls: "textbox-node" + (selected ? " is-selected" : "") + (editing ? " is-editing" : ""),
+        "data-tb-id": tb.id,
+        style: "left:" + ((tb.x || 0.5) * 100) + "%;top:" + ((tb.y || 0.35) * 100) + "%;width:" + wPct + "%;font-family:" + fam + ";font-size:" + (tb.size || 26) + "px;color:" + (tb.color || "#2a211a") + ";text-align:" + (tb.align || "left") + ";transform:translate(-50%,-50%) rotate(" + (tb.rot || 0) + "deg)"
+      });
+
+      if (editing) {
+        var ta = h("textarea", {
+          cls: "textbox-input",
+          rows: 1,
+          value: tb.text || "",
+          placeholder: "Type something cute…",
+          on: {
+            pointerdown: function (ev) { ev.stopPropagation(); },
+            click: function (ev) { ev.stopPropagation(); },
+            input: function (ev) {
+              tb.text = ev.target.value;
+              autoResize(ev.target);
+              touchPage(pg);
+            }
+          }
+        });
+        node.appendChild(ta);
+        requestAnimationFrame(function () {
+          autoResize(ta);
+          ta.focus();
+        });
+      } else {
+        var hasText = !!(tb.text && tb.text.trim());
+        node.appendChild(h("div", {
+          cls: "textbox-display" + (hasText ? "" : " is-placeholder"),
+          text: hasText ? tb.text : "Tap Edit to type…"
+        }));
+      }
+
+      if (selected) {
+        var ctrls = h("div", { cls: "item-controls", on: { pointerdown: function (ev) { ev.stopPropagation(); } } },
+          h("button", {
+            type: "button",
+            title: editing ? "Done typing" : "Edit text",
+            text: editing ? "✓ Done" : "✏️ Edit",
+            on: {
+              click: function (ev) {
+                ev.stopPropagation();
+                S.editingTextBoxId = editing ? "" : tb.id;
+                renderTextBoxesInto(layer, pg);
+              }
+            }
+          }),
+          h("button", { type: "button", title: "Rotate left", text: "↺", on: { click: function (ev) { ev.stopPropagation(); tb.rot = ((tb.rot || 0) - 8) % 360; touchPage(pg); renderTextBoxesInto(layer, pg); } } }),
+          h("button", { type: "button", title: "Rotate right", text: "↻", on: { click: function (ev) { ev.stopPropagation(); tb.rot = ((tb.rot || 0) + 8) % 360; touchPage(pg); renderTextBoxesInto(layer, pg); } } }),
+          h("button", {
+            type: "button",
+            cls: "del-btn",
+            title: "Delete text box",
+            text: "✕",
+            on: {
+              click: function (ev) {
+                ev.stopPropagation();
+                pg.textBoxes = (pg.textBoxes || []).filter(function (x) { return x.id !== tb.id; });
+                S.selectedTextBoxId = "";
+                S.editingTextBoxId = "";
+                touchPage(pg);
+                render();
+              }
+            }
+          })
+        );
+        node.appendChild(ctrls);
+
+        var rHandle = h("div", { cls: "item-resize-handle", title: "Drag to resize width" });
+        rHandle.addEventListener("pointerdown", function (ev) {
+          ev.stopPropagation();
+          var rect = layer.getBoundingClientRect();
+          var startX = ev.clientX;
+          var startW = tb.w || 0.54;
+          try { rHandle.setPointerCapture(ev.pointerId); } catch (e) {}
+          function onRM(me) {
+            var dw = ((me.clientX - startX) * 2) / Math.max(1, rect.width);
+            tb.w = Math.round(Math.min(0.92, Math.max(0.2, startW + dw)) * 1000) / 1000;
+            node.style.width = (tb.w * 100) + "%";
+          }
+          function onRU() {
+            rHandle.removeEventListener("pointermove", onRM);
+            rHandle.removeEventListener("pointerup", onRU);
+            rHandle.removeEventListener("pointercancel", onRU);
+            touchPage(pg);
+            renderTextBoxesInto(layer, pg);
+          }
+          rHandle.addEventListener("pointermove", onRM);
+          rHandle.addEventListener("pointerup", onRU);
+          rHandle.addEventListener("pointercancel", onRU);
+        });
+        node.appendChild(rHandle);
+      }
+
+      if (!editing) {
+        var lastTap = 0;
+        node.addEventListener("pointerdown", function (ev) {
+          if (S.mode === "draw") return;
+          ev.stopPropagation();
+          var now = Date.now();
+          if (now - lastTap < 340) {
+            S.selectedTextBoxId = tb.id;
+            S.editingTextBoxId = tb.id;
+            render();
+            return;
+          }
+          lastTap = now;
+          var wasSelected = S.selectedTextBoxId === tb.id;
+          S.selectedTextBoxId = tb.id;
+          S.selectedStickerId = "";
+          S.selectedMediaId = "";
+          var moved = false;
+          var rect = layer.getBoundingClientRect();
+          var startClientX = ev.clientX;
+          var startClientY = ev.clientY;
+          var origX = tb.x || 0.5;
+          var origY = tb.y || 0.35;
+          try { node.setPointerCapture(ev.pointerId); } catch (e) {}
+
+          function onMove(me) {
+            var dx = me.clientX - startClientX;
+            var dy = me.clientY - startClientY;
+            if (!moved && Math.hypot(dx, dy) < 5) return;
+            moved = true;
+            var nx = origX + dx / Math.max(1, rect.width);
+            var ny = origY + dy / Math.max(1, rect.height);
+            tb.x = Math.round(Math.min(0.94, Math.max(0.06, nx)) * 1000) / 1000;
+            tb.y = Math.round(Math.min(0.94, Math.max(0.06, ny)) * 1000) / 1000;
+            node.style.left = (tb.x * 100) + "%";
+            node.style.top = (tb.y * 100) + "%";
+          }
+          function onUp() {
+            node.removeEventListener("pointermove", onMove);
+            node.removeEventListener("pointerup", onUp);
+            node.removeEventListener("pointercancel", onUp);
+            if (moved) touchPage(pg);
+            if (!wasSelected) render();
+            else renderTextBoxesInto(layer, pg);
+          }
+          node.addEventListener("pointermove", onMove);
+          node.addEventListener("pointerup", onUp);
+          node.addEventListener("pointercancel", onUp);
+        });
+      }
 
       layer.appendChild(node);
     });
@@ -2603,24 +3534,48 @@
       h("button", {
         type: "button",
         cls: "pg-chip-btn",
+        text: "📷 Photo/Video",
+        on: { click: function () { openMediaPicker(pg); } }
+      }),
+      h("button", {
+        type: "button",
+        cls: "pg-chip-btn",
         text: "✨ Sticker",
         on: { click: function () { S.stickerTargetPageId = pg.id; S.modal = "stickers"; render(); } }
+      }),
+      h("button", {
+        type: "button",
+        cls: "pg-chip-btn",
+        text: "Aa Type",
+        on: { click: function () { addTextBoxToPage(pg); } }
       }),
       S.pages.length > 1
         ? h("button", { type: "button", cls: "pg-chip-btn danger", text: "🗑️ Delete", on: { click: function () { deletePage(pg.id); } } })
         : null
     );
 
+    var mediaLayer = h("div", { cls: "media-layer" });
     var stickersLayer = h("div", { cls: "stickers-layer" });
+    var textBoxesLayer = h("div", { cls: "textboxes-layer" });
     var inkCanvas = h("canvas", { cls: "ink-canvas" + (S.mode === "draw" ? " is-drawing" : "") });
 
     var stage = h("div", {
       cls: "page-canvas-stage",
       on: {
         click: function () {
+          var hadText = !!(S.selectedTextBoxId || S.editingTextBoxId);
           if (S.selectedStickerId) {
             S.selectedStickerId = "";
             renderStickersInto(stickersLayer, pg);
+          }
+          if (S.selectedMediaId) {
+            S.selectedMediaId = "";
+            renderMediaInto(mediaLayer, pg);
+          }
+          if (hadText) {
+            S.selectedTextBoxId = "";
+            S.editingTextBoxId = "";
+            render();
           }
         }
       }
@@ -2641,16 +3596,21 @@
       moodRow,
       sectionsEl,
       quickActions,
+      mediaLayer,
       stickersLayer,
+      textBoxesLayer,
       inkCanvas
     );
 
+    renderMediaInto(mediaLayer, pg);
     renderStickersInto(stickersLayer, pg);
+    renderTextBoxesInto(textBoxesLayer, pg);
     setupPageCanvas(inkCanvas, stage, pg);
     requestAnimationFrame(function () { autoResize(titleTa); autoResize(subTa); });
 
     var folioLabel = side === "only" ? ("Page " + pageNum + " of " + S.pages.length) : ("p. " + pageNum);
-    return h("article", { cls: "page", "data-theme": pg.theme || "cream", "data-page-id": pg.id },
+    var pageFontCls = pg.bodyFont ? (" pg-font-" + pg.bodyFont) : "";
+    return h("article", { cls: "page" + pageFontCls, "data-theme": pg.theme || "cream", "data-page-id": pg.id },
       h("div", { cls: "washi washi-" + (pg.washiColor || "coral") }),
       h("div", { cls: "page-body" + (S.mode === "draw" ? " draw-locked" : "") }, stage),
       buildPageFooter(side, folioLabel)
@@ -2705,14 +3665,14 @@
       var cur = primaryVisiblePage();
       cardContent = [
         h("div", { cls: "modal-head" },
-          h("h3", { text: "🎙️ Speak a Journal Page" }),
+          h("h3", { text: "🎙️ AI Journal Spread Generator" }),
           h("button", { type: "button", cls: "modal-close", text: "✕", on: { click: close } })
         ),
         h("textarea", {
           id: "bj-prompt",
           cls: "voice-textarea",
           value: S.promptText,
-          placeholder: "Describe the spread you want — e.g. “Daily log for tomorrow with gym at 7am, exam prep tasks, and a hydration tracker”",
+          placeholder: "Describe 1 page or a whole multi-page set — e.g. “Plan April with a monthly calendar, habit tracker, and 4 weekly spreads”",
           on: { input: function (e) { S.promptText = e.target.value; } }
         }),
         h("div", { cls: "voice-controls" },
@@ -2732,7 +3692,7 @@
             cls: "chrome-btn accent",
             disabled: S.generating,
             on: { click: runGenerate }
-          }, S.generating ? "Creating…" : "✨ Generate Page")
+          }, S.generating ? "Creating…" : "✨ Generate")
         ),
         h("div", { cls: "voice-chips" },
           VOICE_EXAMPLES.map(function (ex) {
@@ -2747,38 +3707,96 @@
       ];
     } else if (S.modal === "stickers") {
       var targetPg = findPageById(S.stickerTargetPageId) || primaryVisiblePage();
-      cardContent = [
-        h("div", { cls: "modal-head" },
-          h("h3", { text: "✨ Place a Sticker" }),
-          h("button", { type: "button", cls: "modal-close", text: "✕", on: { click: close } })
-        ),
-        h("div", { cls: "stk-grid" },
-          Object.keys(SVG_DOODLES).map(function (k) {
+      var allTabs = STICKER_PACKS.map(function (p) { return { id: p.id, label: p.label }; })
+        .concat([{ id: "custom", label: "⭐ My Stickers (" + S.customStickers.length + ")" }]);
+
+      var tabsBar = h("div", { cls: "stk-tabs", role: "tablist" },
+        allTabs.map(function (t) {
+          return h("button", {
+            type: "button",
+            cls: "stk-tab" + (S.stickerTab === t.id ? " is-on" : ""),
+            text: t.label,
+            on: { click: function () { S.stickerTab = t.id; render(); } }
+          });
+        })
+      );
+
+      var uploadRow = h("div", { cls: "stk-upload-row" },
+        h("span", { cls: "stk-upload-hint", text: "Upload your own PNG, WebP, or photo sticker (transparent PNGs preserved!)" }),
+        h("button", {
+          type: "button",
+          cls: "chrome-btn accent",
+          disabled: S.uploadingSticker,
+          text: S.uploadingSticker ? "Saving…" : "＋ Add Sticker",
+          on: { click: openCustomStickerPicker }
+        })
+      );
+
+      var gridBody;
+      if (S.stickerTab === "custom") {
+        if (!S.customStickers.length) {
+          gridBody = h("p", {
+            cls: "blank-hint",
+            text: "No custom stickers yet — tap ＋ Add Sticker above to upload your own!"
+          });
+        } else {
+          gridBody = h("div", { cls: "stk-grid-rich" },
+            S.customStickers.map(function (cs) {
+              return h("div", {
+                cls: "stk-pick-card",
+                title: cs.name || "Custom sticker",
+                on: { click: function () { addStickerToPage(targetPg, { customId: cs.id }); } }
+              },
+                h("img", { src: customStickerUrl(cs.id), alt: cs.name || "Custom sticker" }),
+                h("span", { cls: "stk-pick-label", text: cs.name || "Sticker" }),
+                h("button", {
+                  type: "button",
+                  cls: "stk-custom-del",
+                  title: "Delete from My Stickers",
+                  text: "✕",
+                  on: {
+                    click: function (ev) {
+                      ev.stopPropagation();
+                      deleteCustomStickerFromLibrary(cs.id);
+                    }
+                  }
+                })
+              );
+            })
+          );
+        }
+      } else {
+        var activePack = STICKER_PACKS.filter(function (p) { return p.id === S.stickerTab; })[0] || STICKER_PACKS[0];
+        gridBody = h("div", { cls: "stk-grid-rich" },
+          activePack.items.map(function (item) {
             return h("button", {
               type: "button",
-              cls: "stk-pick",
-              title: k,
-              html: SVG_DOODLES[k],
-              on: { click: function () { addStickerToPage(targetPg, { svgKey: k }); } }
-            });
-          }).concat(
-            EMOJI_STICKERS.map(function (em) {
-              return h("button", {
-                type: "button",
-                cls: "stk-pick",
-                text: em,
-                on: { click: function () { addStickerToPage(targetPg, { emoji: em }); } }
-              });
-            })
-          )
-        )
+              cls: "stk-pick-card" + (item.kind === "washi" ? " is-washi" : ""),
+              title: item.label,
+              on: { click: function () { addStickerToPage(targetPg, { svgKey: item.key }); } }
+            },
+              h("span", { html: item.svg }),
+              h("span", { cls: "stk-pick-label", text: item.label })
+            );
+          })
+        );
+      }
+
+      cardContent = [
+        h("div", { cls: "modal-head" },
+          h("h3", { text: "✨ Sticker Tray" }),
+          h("button", { type: "button", cls: "modal-close", text: "✕", on: { click: close } })
+        ),
+        tabsBar,
+        uploadRow,
+        gridBody
       ];
     }
 
     return h("div", {
       cls: "modal-backdrop",
       on: { click: function (e) { if (e.target === e.currentTarget) close(); } }
-    }, h("div", { cls: "modal-card" }, cardContent));
+    }, h("div", { cls: "modal-card" + (S.modal === "stickers" ? " stk-modal-card" : "") }, cardContent));
   }
 
   /* ---------- Main Render ---------- */
@@ -2835,6 +3853,7 @@
     var wrap = h("div", { cls: "book-wrap", "data-layout": spread ? "spread" : "single" },
       buildChrome(),
       buildInkBar(),
+      buildTextStyleBar(),
       h("div", { cls: "book-stage" }, bookEl),
       buildModal()
     );
@@ -2849,7 +3868,7 @@
     bookEl.addEventListener("touchstart", function (ev) {
       if (S.mode === "draw" || S.modal || ev.touches.length !== 1) return;
       var t = ev.target;
-      if (t && t.closest && t.closest("input, textarea, button, .sticker-node")) return;
+      if (t && t.closest && t.closest("input, textarea, button, video, .sticker-node, .media-node, .textbox-node")) return;
       startX = ev.touches[0].clientX;
       startY = ev.touches[0].clientY;
       active = true;
@@ -2905,7 +3924,9 @@
     S.slotIndex = spreadMode() ? 0 : (S.pages.length ? 1 : 0);
     render();
 
-    syncNow().then(function () {
+    ensureKeyHash().then(function () {
+      return Promise.all([syncNow(), loadCustomStickers()]);
+    }).then(function () {
       S.slotIndex = clampSlot(S.slotIndex);
       render();
     });

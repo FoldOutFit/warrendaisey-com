@@ -2020,3 +2020,503 @@ button, input, textarea, select {
   .wday-body { grid-template-columns: 1fr; }
   .wday-notes { border-right: 0; border-bottom: 1px dashed rgba(42, 33, 26, 0.28); min-height: 54px; }
 }
+
+
+/* ==========================================================================
+   V5 Upgrades: Photo & Video Items, Rich Sticker Tray, Handwriting Text Boxes
+   ========================================================================== */
+
+/* Page-level optional handwriting font overrides */
+.page.pg-font-caveat .pg-title,
+.page.pg-font-caveat .pg-subtitle,
+.page.pg-font-caveat .task-text,
+.page.pg-font-caveat .notes-area { font-family: "Caveat", cursive; }
+.page.pg-font-dancing .pg-title,
+.page.pg-font-dancing .pg-subtitle,
+.page.pg-font-dancing .task-text,
+.page.pg-font-dancing .notes-area { font-family: "Dancing Script", cursive; }
+.page.pg-font-pacifico .pg-title,
+.page.pg-font-pacifico .pg-subtitle { font-family: "Pacifico", cursive; }
+.page.pg-font-patrick .pg-title,
+.page.pg-font-patrick .pg-subtitle,
+.page.pg-font-patrick .task-text,
+.page.pg-font-patrick .notes-area { font-family: "Patrick Hand", cursive; }
+.page.pg-font-shadows .pg-title,
+.page.pg-font-shadows .pg-subtitle,
+.page.pg-font-shadows .task-text,
+.page.pg-font-shadows .notes-area { font-family: "Shadows Into Light", cursive; }
+.page.pg-font-indie .pg-title,
+.page.pg-font-indie .pg-subtitle,
+.page.pg-font-indie .task-text,
+.page.pg-font-indie .notes-area { font-family: "Indie Flower", cursive; }
+.page.pg-font-homemade .pg-title,
+.page.pg-font-homemade .pg-subtitle { font-family: "Homemade Apple", cursive; }
+.page.pg-font-satisfy .pg-title,
+.page.pg-font-satisfy .pg-subtitle { font-family: "Satisfy", cursive; }
+.page.pg-font-kalam .pg-title,
+.page.pg-font-kalam .pg-subtitle,
+.page.pg-font-kalam .task-text,
+.page.pg-font-kalam .notes-area { font-family: "Kalam", cursive; }
+.page.pg-font-sacramento .pg-title,
+.page.pg-font-sacramento .pg-subtitle { font-family: "Sacramento", cursive; }
+
+/* ---------- Floating Text Style Bar (appears when a text box is selected) ---------- */
+.text-style-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  padding: 0.42rem 0.7rem;
+  background: rgba(251, 247, 238, 0.96);
+  border-bottom: 1px solid rgba(90, 60, 30, 0.16);
+  box-shadow: 0 4px 16px rgba(42, 33, 26, 0.08);
+  z-index: 25;
+}
+.tsb-fonts {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+  overflow-x: auto;
+  max-width: 100%;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+.tsb-fonts::-webkit-scrollbar { display: none; }
+.tsb-font-pill {
+  flex: 0 0 auto;
+  border: 1px solid rgba(90, 60, 30, 0.2);
+  background: #fffdf8;
+  color: #2a211a;
+  border-radius: 999px;
+  padding: 0.18rem 0.62rem;
+  font-size: 0.96rem;
+  line-height: 1.25;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.tsb-font-pill:hover { border-color: var(--bj-accent); }
+.tsb-font-pill.is-on {
+  background: var(--bj-accent);
+  color: #fff;
+  border-color: var(--bj-accent);
+}
+.tsb-row {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  flex-wrap: wrap;
+}
+.tsb-sizes {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.18rem;
+  background: rgba(110, 82, 50, 0.08);
+  padding: 2px;
+  border-radius: 999px;
+}
+.tsb-size-btn {
+  border: 0;
+  background: transparent;
+  color: #2a211a;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.44rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.tsb-size-btn.is-on {
+  background: #2a211a;
+  color: #fff;
+}
+.tsb-slider {
+  width: 68px;
+  accent-color: var(--bj-accent);
+}
+.tsb-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.tsb-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(42, 33, 26, 0.25);
+  cursor: pointer;
+  padding: 0;
+}
+.tsb-swatch.is-on {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 2px var(--bj-accent);
+}
+
+/* ---------- Page Media Layer (Photos & Videos) ---------- */
+.media-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: hidden;
+}
+.media-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  min-width: 96px;
+}
+.media-node:active { cursor: grabbing; }
+.media-node.is-selected {
+  z-index: 20;
+}
+.media-card {
+  position: relative;
+  border-radius: 10px;
+  overflow: visible;
+  transition: box-shadow 0.15s ease;
+}
+.media-node.is-selected .media-card {
+  outline: 2px dashed var(--bj-accent);
+  outline-offset: 3px;
+}
+
+/* Photo frame styles */
+.media-card.frame-clean {
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 8px 22px rgba(42, 33, 26, 0.16);
+  background: #1a1613;
+}
+.media-card.frame-tape {
+  background: #fffdf8;
+  padding: 5px;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(42, 33, 26, 0.16), 0 1px 2px rgba(42, 33, 26, 0.12);
+}
+.media-card.frame-tape::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) rotate(-2deg);
+  width: 44%;
+  height: 18px;
+  background: rgba(244, 180, 146, 0.72);
+  border-left: 2px dotted rgba(255, 255, 255, 0.55);
+  border-right: 2px dotted rgba(255, 255, 255, 0.55);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  pointer-events: none;
+  z-index: 3;
+}
+.media-card.frame-polaroid {
+  background: #fffef9;
+  padding: 7px 7px 26px;
+  border-radius: 4px;
+  box-shadow: 0 10px 24px rgba(42, 33, 26, 0.2), 0 1px 3px rgba(42, 33, 26, 0.14);
+}
+.media-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 4px;
+  pointer-events: none;
+}
+.media-card.frame-clean .media-img { border-radius: 12px; }
+.media-polaroid-cap {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: center;
+  font-family: "Caveat", cursive;
+  font-size: 1.05rem;
+  color: #3d3126;
+  margin-top: 4px;
+  padding: 0 2px;
+  pointer-events: auto;
+}
+.media-polaroid-cap:focus { outline: none; background: rgba(212, 98, 72, 0.08); border-radius: 4px; }
+
+/* Video frame */
+.media-video-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px;
+  background: rgba(30, 24, 20, 0.88);
+  color: #fff8ee;
+  font-size: 0.68rem;
+  font-weight: 600;
+  border-radius: 10px 10px 0 0;
+  cursor: grab;
+}
+.media-video {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  background: #000;
+  border-radius: 0 0 10px 10px;
+  pointer-events: auto;
+}
+
+/* Shared floating controls & resize handle for Media, Stickers, TextBoxes */
+.item-controls {
+  position: absolute;
+  top: -32px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: rgba(42, 33, 26, 0.92);
+  padding: 3px 5px;
+  border-radius: 999px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  white-space: nowrap;
+  z-index: 30;
+}
+.item-controls button {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 5px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.item-controls button:hover { background: var(--bj-accent); }
+.item-controls button.del-btn:hover { background: #c74133; }
+
+.item-resize-handle {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bj-accent);
+  border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 30;
+}
+
+/* ---------- Page Text Boxes Layer ---------- */
+.textboxes-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  overflow: hidden;
+}
+.textbox-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  min-width: 84px;
+  padding: 6px 10px;
+  border-radius: 10px;
+}
+.textbox-node.is-selected {
+  outline: 2px dashed var(--bj-accent);
+  background: rgba(255, 252, 244, 0.72);
+  box-shadow: 0 4px 14px rgba(42, 33, 26, 0.1);
+  z-index: 25;
+}
+.textbox-node.is-editing {
+  cursor: text;
+  user-select: text;
+  touch-action: auto;
+  background: rgba(255, 253, 248, 0.92);
+  outline: 2px solid var(--bj-accent);
+}
+.textbox-display {
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.25;
+  min-height: 1.25em;
+}
+.textbox-display.is-placeholder {
+  opacity: 0.45;
+  font-style: italic;
+}
+.textbox-input {
+  width: 100%;
+  min-height: 1.6em;
+  border: 0;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  line-height: 1.25;
+  padding: 0;
+  margin: 0;
+  outline: none;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+}
+
+/* ---------- Enhanced Stickers (40+ SVGs + Custom Uploads + Resize) ---------- */
+.sticker-node svg {
+  width: 52px;
+  height: 52px;
+  display: block;
+  pointer-events: none;
+}
+.sticker-node.is-washi svg {
+  width: 96px;
+  height: 32px;
+}
+.sticker-node.is-banner svg {
+  width: 86px;
+  height: 44px;
+}
+.sticker-custom-img {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  display: block;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 4px rgba(42, 33, 26, 0.18));
+}
+
+/* Sticker Tray Modal */
+.stk-modal-card {
+  width: min(620px, 100%);
+}
+.stk-tabs {
+  display: flex;
+  gap: 0.32rem;
+  overflow-x: auto;
+  padding-bottom: 0.45rem;
+  margin-bottom: 0.65rem;
+  border-bottom: 1px solid rgba(90, 60, 30, 0.14);
+  scrollbar-width: none;
+}
+.stk-tabs::-webkit-scrollbar { display: none; }
+.stk-tab {
+  flex: 0 0 auto;
+  border: 1px solid rgba(90, 60, 30, 0.18);
+  background: #fffdf8;
+  color: #4b3c2f;
+  border-radius: 999px;
+  padding: 0.32rem 0.72rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.stk-tab.is-on {
+  background: var(--bj-accent);
+  color: #fff;
+  border-color: var(--bj-accent);
+}
+.stk-upload-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.72rem;
+  margin-bottom: 0.7rem;
+  border-radius: 12px;
+  background: rgba(212, 98, 72, 0.08);
+  border: 1px dashed rgba(212, 98, 72, 0.38);
+}
+.stk-upload-hint {
+  font-size: 0.76rem;
+  color: #5a4838;
+}
+.stk-grid-rich {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(74px, 1fr));
+  gap: 0.5rem;
+}
+.stk-pick-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.22rem;
+  min-height: 76px;
+  padding: 0.42rem 0.3rem;
+  border-radius: 12px;
+  border: 1px solid rgba(90, 60, 30, 0.14);
+  background: #fffdf8;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.stk-pick-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--bj-accent);
+  box-shadow: 0 4px 12px rgba(42, 33, 26, 0.08);
+}
+.stk-pick-card svg {
+  width: 48px;
+  height: 44px;
+  display: block;
+}
+.stk-pick-card.is-washi svg {
+  width: 64px;
+  height: 28px;
+}
+.stk-pick-card img {
+  width: 52px;
+  height: 52px;
+  object-fit: contain;
+  display: block;
+}
+.stk-pick-label {
+  font-size: 0.65rem;
+  color: #6e5b49;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.1;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stk-custom-del {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(42, 33, 26, 0.72);
+  color: #fff;
+  font-size: 0.65rem;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.stk-custom-del:hover { background: #c74133; }
+
+/* Toolbar creative buttons highlight */
+.chrome-btn.tool-btn {
+  padding: 0.28rem 0.56rem;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 600px) {
+  .text-style-bar { padding: 0.36rem 0.5rem; gap: 0.35rem; }
+  .tsb-font-pill { font-size: 0.88rem; padding: 0.14rem 0.52rem; }
+  .stk-grid-rich { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); }
+}
