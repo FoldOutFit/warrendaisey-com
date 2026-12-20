@@ -10,6 +10,9 @@ const WHISPER_MODEL = "@cf/openai/whisper";
 const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
 const CHUNK_SIZE = 256 * 1024;
 const MAX_TAGS = 300;
+const MAX_PHOTO_BYTES = 3 * 1024 * 1024;
+const MAX_LABELS = 12;
+const GENERIC_TITLES = new Set(["untitled", "untitled talking tag", "untitled tag", "untitled nfc tag", "talking tag", "nfc tag"]);
 const TAG_TYPES = new Set(["voice", "redirect", "note", "vcard", "wifi"]);
 const ID_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ";
 
@@ -96,6 +99,50 @@ function cleanPayload(type, raw) {
   };
 }
 
+function cleanLabels(raw) {
+  let arr = raw;
+  if (typeof arr === "string") {
+    try { arr = JSON.parse(arr); } catch { arr = arr.split(","); }
+  }
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of arr) {
+    if (typeof item !== "string") continue;
+    const v = item.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 30).trim();
+    if (!v) continue;
+    const key = v.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(v);
+    if (out.length >= MAX_LABELS) break;
+  }
+  return out;
+}
+
+function parseStoredLabels(v) {
+  try { return cleanLabels(JSON.parse(v || "[]")); } catch { return []; }
+}
+
+// A title counts as "no name" when blank or one of the old auto-filled placeholders.
+function hasRealTitle(title) {
+  const t = String(title || "").trim();
+  return Boolean(t) && !GENERIC_TITLES.has(t.toLowerCase());
+}
+
+function sniffImageMime(b) {
+  if (!b || b.length < 12) return "";
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return "image/gif";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
+  if (b[4] === 0x66 && b[5] === 0x74 && b[6] === 0x79 && b[7] === 0x70) {
+    const brand = String.fromCharCode(b[8], b[9], b[10], b[11]).toLowerCase();
+    if (["heic", "heix", "hevc", "hevx", "mif1", "msf1", "heif"].includes(brand)) return "image/heic";
+  }
+  return "";
+}
+
 function rowToTag(row, baseOrigin) {
   let payload = {};
   try { payload = JSON.parse(row.payload || "{}"); } catch {}
@@ -114,6 +161,12 @@ function rowToTag(row, baseOrigin) {
     updatedAt: row.updated_at,
     shortUrl: baseOrigin + "/t/" + row.id,
     audioUrl: row.audio_bytes > 0 ? baseOrigin + "/a/" + row.id + "?v=" + Number(row.audio_version || 0) : "",
+    labels: parseStoredLabels(row.labels),
+    hasTitle: hasRealTitle(row.title),
+    photoMime: row.photo_mime || "",
+    photoBytes: Number(row.photo_bytes || 0),
+    photoVersion: Number(row.photo_version || 0),
+    photoUrl: Number(row.photo_bytes || 0) > 0 ? baseOrigin + "/t/" + row.id + "/photo?v=" + Number(row.photo_version || 0) : "",
   };
 }
 
@@ -173,7 +226,7 @@ function isBlankTag(tag) {
   const has = (v) => typeof v === "string" && v.trim() !== "";
   switch (tag.type) {
     case "voice":
-      return !(tag.audioBytes > 0);
+      return !(tag.audioBytes > 0) && !(tag.photoBytes > 0);
     case "redirect":
       return !has(p.targetUrl);
     case "note": {
@@ -190,7 +243,15 @@ function isBlankTag(tag) {
 }
 
 function renderPublicPage(tag, baseOrigin) {
-  const title = escHtml(tag.title || "NFC Tag");
+  const named = hasRealTitle(tag.title);
+  const rawTitle = named ? String(tag.title).trim() : "";
+  const title = escHtml(rawTitle || "NFC Tag");
+  const labelsHtml = Array.isArray(tag.labels) && tag.labels.length
+    ? '<div class="label-pills" aria-label="Tags">' + tag.labels.map((l) => '<span class="label-pill">' + escHtml(l) + '</span>').join("") + '</div>'
+    : "";
+  const photoHtml = tag.photoBytes > 0
+    ? '<figure class="tag-photo"><img src="' + escHtml(baseOrigin + "/t/" + tag.id + "/photo?v=" + Number(tag.photoVersion || 0)) + '" alt="' + escHtml(rawTitle ? "Photo of " + rawTitle : "Photo") + '" decoding="async"></figure>'
+    : "";
   const updated = tag.updatedAt ? new Date(tag.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
   const parts = [];
   parts.push('<!DOCTYPE html><html lang="en"><head>');
@@ -218,6 +279,9 @@ function renderPublicPage(tag, baseOrigin) {
   parts.push('.kv{display:grid;gap:10px;}.kv-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:var(--card-2);border:1px solid var(--border);border-radius:14px;}.kv-k{font-size:0.85rem;color:var(--muted);font-weight:600;}.kv-v{font-size:1.05rem;font-weight:700;word-break:break-all;text-align:right;}');
   parts.push('footer{margin-top:18px;text-align:center;font-size:0.82rem;color:var(--muted);}.status{min-height:1.4em;margin-top:10px;font-size:0.95rem;color:var(--muted);text-align:center;}');
   parts.push('.setup-emoji{font-size:3.2rem;line-height:1;text-align:center;margin:4px 0 12px;}.setup-card{text-align:center;}.setup-card h1{margin-bottom:10px;}.setup-card .sub{margin-bottom:22px;font-size:1.02rem;line-height:1.5;}.setup-btn{min-height:92px;font-size:clamp(1.25rem,5.2vw,1.55rem);background:linear-gradient(135deg,#0ea5e9,#4f46e5);box-shadow:0 14px 30px rgba(79,70,229,0.35);border-radius:22px;}.setup-hint{margin:16px 0 0;color:var(--muted);font-size:0.9rem;line-height:1.5;}.setup-id{display:inline-block;margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.82rem;color:var(--muted);background:var(--card-2);border:1px dashed var(--border);border-radius:10px;padding:5px 10px;}.owner-link{display:inline-block;margin-top:8px;font-size:0.78rem;color:var(--muted);opacity:0.8;text-decoration:underline;text-underline-offset:3px;}.owner-link:hover{opacity:1;}');
+  parts.push('.tag-photo{margin:4px 0 18px;border-radius:18px;overflow:hidden;background:var(--card-2);border:1px solid var(--border);}.tag-photo img{display:block;width:100%;height:auto;max-height:72vh;object-fit:contain;margin:0 auto;}');
+  parts.push('.label-pills{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;}.label-pill{display:inline-flex;align-items:center;font-size:0.82rem;font-weight:700;padding:5px 11px;border-radius:999px;background:var(--card-2);border:1px solid var(--border);color:var(--text);}');
+  parts.push('.sub-first{margin-top:2px;}');
   parts.push('</style></head><body><main role="main">');
 
   const blank = isBlankTag(tag);
@@ -228,7 +292,7 @@ function renderPublicPage(tag, baseOrigin) {
     parts.push('<div class="setup-emoji" aria-hidden="true">✨</div>');
     parts.push('<div class="badge" aria-hidden="true">' + typeLabel + ' · Ready to set up</div>');
     parts.push('<h1>This tag is ready to be set up</h1>');
-    parts.push('<p class="sub">' + title + ' doesn’t have anything on it yet. Record a voice message, or assign a link, note, contact, or Wi-Fi — the sticker never needs rewriting.</p>');
+    parts.push('<p class="sub">' + (named ? title : "This tag") + ' doesn’t have anything on it yet. Record a voice message, or assign a link, note, contact, or Wi-Fi — the sticker never needs rewriting.</p>');
     parts.push('<a class="big-btn setup-btn" id="record-assign-btn" href="' + escHtml(recordUrl) + '">🎙️ Record / Assign This Tag</a>');
     parts.push('<p class="setup-hint">Owner only: opens NFC Studio, which unlocks with your saved key.</p>');
     parts.push('<span class="setup-id">Tag ID: ' + escHtml(tag.id) + '</span>');
@@ -237,7 +301,10 @@ function renderPublicPage(tag, baseOrigin) {
     const audioSrc = tag.audioBytes > 0 ? baseOrigin + "/a/" + tag.id + "?v=" + tag.audioVersion : "";
     const noteText = tag.payload && tag.payload.speakerNote ? escHtml(tag.payload.speakerNote) : (updated ? "Talking Tag · Updated " + escHtml(updated) : "Talking Tag");
     parts.push('<div class="badge" aria-hidden="true">🔊 Talking Tag</div>');
-    parts.push('<h1>' + title + '</h1><p class="sub">' + noteText + '</p>');
+    if (named) parts.push('<h1>' + title + '</h1>');
+    if (labelsHtml) parts.push(labelsHtml);
+    if (photoHtml) parts.push(photoHtml);
+    parts.push('<p class="sub' + (named ? '' : ' sub-first') + '">' + noteText + '</p>');
     if (audioSrc) {
       parts.push('<audio id="player" preload="metadata" playsinline src="' + escHtml(audioSrc) + '"></audio>');
       parts.push('<button id="play-btn" class="big-btn" type="button" aria-label="Play voice message">▶ Play Voice Message</button>');
@@ -256,7 +323,10 @@ function renderPublicPage(tag, baseOrigin) {
   } else if (tag.type === "note") {
     const p = tag.payload || {};
     parts.push('<div class="badge" aria-hidden="true">📝 Info Card</div>');
-    parts.push('<h1>' + title + '</h1><p class="sub">Updated ' + escHtml(updated || "recently") + '</p>');
+    if (labelsHtml) parts.push(labelsHtml);
+    if (photoHtml) parts.push(photoHtml);
+    if (named) parts.push('<h1>' + title + '</h1>');
+    parts.push('<p class="sub">Updated ' + escHtml(updated || "recently") + '</p>');
     parts.push('<section class="panel"><p class="transcript" id="note-body">' + escHtml(p.body || "") + '</p></section>');
     parts.push('<div class="row"><button id="speak-btn" class="big-btn secondary" type="button">🔊 Read Aloud</button>');
     if (p.linkUrl) parts.push('<a class="big-btn" style="min-height:56px;font-size:1.05rem;" href="' + escHtml(p.linkUrl) + '" rel="noopener noreferrer">' + escHtml(p.linkLabel || "Open Link") + ' ↗</a>');
@@ -266,6 +336,8 @@ function renderPublicPage(tag, baseOrigin) {
     const name = escHtml(p.fullName || tag.title || "Contact");
     const sub = [p.role, p.org].filter(Boolean).map(escHtml).join(" · ");
     parts.push('<div class="badge" aria-hidden="true">👤 Contact Card</div><h1>' + name + '</h1>');
+    if (labelsHtml) parts.push(labelsHtml);
+    if (photoHtml) parts.push(photoHtml);
     parts.push('<p class="sub">' + (sub || "Tap below to save this contact.") + '</p>');
     parts.push('<a class="big-btn green" href="' + escHtml(baseOrigin) + '/t/' + tag.id + '/vcard">＋ Save Contact (.vcf)</a>');
     parts.push('<div class="row">');
@@ -280,6 +352,8 @@ function renderPublicPage(tag, baseOrigin) {
   } else if (tag.type === "wifi") {
     const p = tag.payload || {};
     parts.push('<div class="badge" aria-hidden="true">📶 Wi-Fi Share</div>');
+    if (labelsHtml) parts.push(labelsHtml);
+    if (photoHtml) parts.push(photoHtml);
     parts.push('<h1>' + escHtml(p.ssid || tag.title || "Wi-Fi Network") + '</h1>');
     parts.push('<p class="sub">' + (p.security === "nopass" ? "Open Network" : escHtml(p.security || "WPA/WPA2")) + (p.note ? " · " + escHtml(p.note) : "") + '</p>');
     parts.push('<div class="kv"><div class="kv-item"><span class="kv-k">Network (SSID)</span><span class="kv-v">' + escHtml(p.ssid || "") + '</span></div>');
@@ -292,7 +366,10 @@ function renderPublicPage(tag, baseOrigin) {
     }
   } else if (tag.type === "redirect") {
     const p = tag.payload || {};
-    parts.push('<div class="badge" aria-hidden="true">🔗 Dynamic Link</div><h1>' + title + '</h1>');
+    parts.push('<div class="badge" aria-hidden="true">🔗 Dynamic Link</div>');
+    if (named) parts.push('<h1>' + title + '</h1>');
+    if (labelsHtml) parts.push(labelsHtml);
+    if (photoHtml) parts.push(photoHtml);
     parts.push('<p class="sub">' + (p.description ? escHtml(p.description) : "This NFC tag redirects to:") + '</p>');
     parts.push('<div class="panel"><p class="transcript" style="font-size:1rem;">' + escHtml(p.targetUrl || "No destination URL set yet.") + '</p></div>');
     if (p.targetUrl) parts.push('<div class="row" style="margin-top:16px;"><a class="big-btn" href="' + escHtml(p.targetUrl) + '" rel="noopener noreferrer">Open Destination ↗</a></div>');
@@ -314,6 +391,13 @@ export class NfcStore {
     if (this.ready) return;
     this.sql.exec("CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, type TEXT NOT NULL, title TEXT NOT NULL, payload TEXT NOT NULL, transcript TEXT NOT NULL DEFAULT '', audio_mime TEXT NOT NULL DEFAULT '', audio_bytes INTEGER NOT NULL DEFAULT 0, audio_version INTEGER NOT NULL DEFAULT 0, scan_count INTEGER NOT NULL DEFAULT 0, last_scanned_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);");
     this.sql.exec("CREATE TABLE IF NOT EXISTS audio_chunks (tag_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (tag_id, chunk_index));");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS photo_chunks (tag_id TEXT NOT NULL, chunk_index INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (tag_id, chunk_index));");
+    // Backwards-compatible migration: add optional name/labels/photo columns without touching existing rows.
+    const cols = new Set([...this.sql.exec("PRAGMA table_info(tags)")].map((c) => c.name));
+    if (!cols.has("labels")) this.sql.exec("ALTER TABLE tags ADD COLUMN labels TEXT NOT NULL DEFAULT '[]'");
+    if (!cols.has("photo_mime")) this.sql.exec("ALTER TABLE tags ADD COLUMN photo_mime TEXT NOT NULL DEFAULT ''");
+    if (!cols.has("photo_bytes")) this.sql.exec("ALTER TABLE tags ADD COLUMN photo_bytes INTEGER NOT NULL DEFAULT 0");
+    if (!cols.has("photo_version")) this.sql.exec("ALTER TABLE tags ADD COLUMN photo_version INTEGER NOT NULL DEFAULT 0");
     this.ready = true;
   }
 
@@ -341,12 +425,9 @@ export class NfcStore {
         return Response.json({ error: "Tag limit reached (" + MAX_TAGS + "). Delete an old tag first." }, { status: 400 });
       }
       const type = TAG_TYPES.has(body.type) ? body.type : "voice";
-      const title = str(body.title, 120).trim() || (
-        type === "voice" ? "Untitled Talking Tag" :
-        type === "redirect" ? "Dynamic Link" :
-        type === "note" ? "Quick Note" :
-        type === "vcard" ? "Contact Card" : "Wi-Fi Network"
-      );
+      // Names are optional: store an empty title rather than an "Untitled …" placeholder.
+      const title = str(body.title, 120).trim();
+      const labels = cleanLabels(body.labels !== undefined ? body.labels : body.tags);
       const payload = cleanPayload(type, body.payload);
       if (type === "redirect" && !payload.targetUrl) {
         return Response.json({ error: "Please enter a valid http:// or https:// destination URL." }, { status: 400 });
@@ -356,8 +437,8 @@ export class NfcStore {
       const now = new Date().toISOString();
       const transcript = str(body.transcript, 4000).trim();
       this.sql.exec(
-        "INSERT INTO tags (id, type, title, payload, transcript, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        id, type, title, JSON.stringify(payload), transcript, now, now
+        "INSERT INTO tags (id, type, title, payload, transcript, labels, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        id, type, title, JSON.stringify(payload), transcript, JSON.stringify(labels), now, now
       );
       return Response.json({ ok: true, tag: rowToTag(this.getRow(id), baseOrigin) }, { status: 201 });
     }
@@ -374,7 +455,9 @@ export class NfcStore {
         const body = await request.json().catch(() => null);
         if (!body || typeof body !== "object") return Response.json({ error: "Invalid JSON." }, { status: 400 });
         const nextType = body.type && TAG_TYPES.has(body.type) ? body.type : existing.type;
-        const nextTitle = body.title !== undefined ? (str(body.title, 120).trim() || existing.title) : existing.title;
+        const nextTitle = body.title !== undefined ? str(body.title, 120).trim() : existing.title;
+        const labelsIn = body.labels !== undefined ? body.labels : body.tags;
+        const nextLabels = labelsIn !== undefined ? cleanLabels(labelsIn) : parseStoredLabels(existing.labels);
         let curPayload = {};
         try { curPayload = JSON.parse(existing.payload || "{}"); } catch {}
         const nextPayload = body.payload !== undefined
@@ -386,14 +469,15 @@ export class NfcStore {
         const nextTranscript = body.transcript !== undefined ? str(body.transcript, 4000).trim() : existing.transcript;
         const now = new Date().toISOString();
         this.sql.exec(
-          "UPDATE tags SET type = ?, title = ?, payload = ?, transcript = ?, updated_at = ? WHERE id = ?",
-          nextType, nextTitle, JSON.stringify(nextPayload), nextTranscript, now, id
+          "UPDATE tags SET type = ?, title = ?, payload = ?, transcript = ?, labels = ?, updated_at = ? WHERE id = ?",
+          nextType, nextTitle, JSON.stringify(nextPayload), nextTranscript, JSON.stringify(nextLabels), now, id
         );
         return Response.json({ ok: true, tag: rowToTag(this.getRow(id), baseOrigin) });
       }
 
       if (request.method === "DELETE") {
         this.sql.exec("DELETE FROM audio_chunks WHERE tag_id = ?", id);
+        this.sql.exec("DELETE FROM photo_chunks WHERE tag_id = ?", id);
         this.sql.exec("DELETE FROM tags WHERE id = ?", id);
         return Response.json({ ok: true, deleted: id });
       }
@@ -428,6 +512,57 @@ export class NfcStore {
         JSON.stringify(curPayload), finalTranscript, mime, buf.length, nextVer, now, id
       );
       return Response.json({ ok: true, tag: rowToTag(this.getRow(id), baseOrigin) });
+    }
+
+    const photoMatch = /^\/photos\/([0-9A-Za-z_-]{6,24})$/.exec(p);
+    if (photoMatch) {
+      const id = photoMatch[1];
+      const existing = this.getRow(id);
+      if (request.method === "PUT") {
+        if (!existing) return Response.json({ error: "Tag not found." }, { status: 404 });
+        const buf = new Uint8Array(await request.arrayBuffer());
+        if (buf.length > MAX_PHOTO_BYTES) return Response.json({ error: "Photo exceeds 3 MB limit." }, { status: 413 });
+        const mime = sniffImageMime(buf);
+        if (!mime) return Response.json({ error: "That file doesn't look like a photo (JPEG, PNG, WebP, GIF, or HEIC)." }, { status: 400 });
+        this.sql.exec("DELETE FROM photo_chunks WHERE tag_id = ?", id);
+        let idx = 0;
+        for (let off = 0; off < buf.length; off += CHUNK_SIZE) {
+          this.sql.exec("INSERT INTO photo_chunks (tag_id, chunk_index, data) VALUES (?, ?, ?)", id, idx++, buf.subarray(off, Math.min(off + CHUNK_SIZE, buf.length)));
+        }
+        const now = new Date().toISOString();
+        this.sql.exec("UPDATE tags SET photo_mime = ?, photo_bytes = ?, photo_version = ?, updated_at = ? WHERE id = ?", mime, buf.length, Number(existing.photo_version || 0) + 1, now, id);
+        return Response.json({ ok: true, tag: rowToTag(this.getRow(id), baseOrigin) });
+      }
+      if (request.method === "DELETE") {
+        if (!existing) return Response.json({ error: "Tag not found." }, { status: 404 });
+        this.sql.exec("DELETE FROM photo_chunks WHERE tag_id = ?", id);
+        this.sql.exec("UPDATE tags SET photo_mime = '', photo_bytes = 0, photo_version = ?, updated_at = ? WHERE id = ?", Number(existing.photo_version || 0) + 1, new Date().toISOString(), id);
+        return Response.json({ ok: true, tag: rowToTag(this.getRow(id), baseOrigin) });
+      }
+      if (request.method === "GET" || request.method === "HEAD") {
+        if (!existing || !Number(existing.photo_bytes || 0)) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+        const total = Number(existing.photo_bytes);
+        const versioned = url.searchParams.has("v");
+        const headers = {
+          "Content-Type": existing.photo_mime || "image/jpeg",
+          "Content-Length": String(total),
+          "Cache-Control": versioned ? "public, max-age=31536000, immutable" : "public, max-age=300",
+          "Access-Control-Allow-Origin": "*",
+          "X-Content-Type-Options": "nosniff",
+          "X-Robots-Tag": "noindex, nofollow",
+          "ETag": '"p-' + id + "-" + Number(existing.photo_version || 0) + '"',
+        };
+        if (request.method === "HEAD") return new Response(null, { status: 200, headers });
+        const rows = [...this.sql.exec("SELECT data FROM photo_chunks WHERE tag_id = ? ORDER BY chunk_index ASC", id)];
+        const full = new Uint8Array(total);
+        let pos = 0;
+        for (const r of rows) {
+          const chunk = r.data instanceof Uint8Array ? r.data : new Uint8Array(r.data);
+          full.set(chunk, pos);
+          pos += chunk.length;
+        }
+        return new Response(full, { status: 200, headers });
+      }
     }
 
     const publicScanMatch = /^\/scan\/([0-9A-Za-z_-]{6,24})$/.exec(p);
@@ -549,6 +684,12 @@ export default {
       return stub.fetch("https://nfc/audio/" + pubAudio[1], { method: request.method, headers });
     }
 
+    const pubPhoto = /^\/(?:t|p)\/([0-9A-Za-z_-]{6,24})\/photo$/.exec(p) || /^\/p\/([0-9A-Za-z_-]{6,24})$/.exec(p);
+    if (pubPhoto && (request.method === "GET" || request.method === "HEAD")) {
+      const q = url.searchParams.has("v") ? "?v=" + encodeURIComponent(url.searchParams.get("v")) : "";
+      return stub.fetch("https://nfc/photos/" + pubPhoto[1] + q, { method: request.method });
+    }
+
     const pubVcard = /^\/t\/([0-9A-Za-z_-]{6,24})\/vcard$/.exec(p);
     if (pubVcard && request.method === "GET") {
       const res = await stub.fetch("https://nfc/scan/" + pubVcard[1] + "?count=0&origin=" + encodeURIComponent(baseOrigin), { method: "POST" });
@@ -623,6 +764,20 @@ export default {
           headers: request.method === "PATCH" ? { "Content-Type": "application/json" } : undefined,
           body: request.method === "PATCH" ? await request.text() : undefined,
         });
+        return json(await res.json(), res.status, origin);
+      }
+
+      const apiPhoto = /^\/api\/tags\/([0-9A-Za-z_-]{6,24})\/photo$/.exec(p);
+      if (apiPhoto && (request.method === "POST" || request.method === "PUT" || request.method === "DELETE")) {
+        const init = { method: request.method === "DELETE" ? "DELETE" : "PUT" };
+        if (request.method !== "DELETE") {
+          const len = Number(request.headers.get("Content-Length") || "0");
+          if (len > MAX_PHOTO_BYTES) return json({ error: "Photo exceeds 3 MB limit." }, 413, origin);
+          init.body = await request.arrayBuffer();
+          if (init.body.byteLength > MAX_PHOTO_BYTES) return json({ error: "Photo exceeds 3 MB limit." }, 413, origin);
+          init.headers = { "Content-Type": "application/octet-stream" };
+        }
+        const res = await stub.fetch("https://nfc/photos/" + apiPhoto[1] + "?origin=" + encodeURIComponent(baseOrigin), init);
         return json(await res.json(), res.status, origin);
       }
 

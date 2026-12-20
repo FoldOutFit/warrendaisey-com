@@ -46,6 +46,8 @@
     writtenMap: loadWrittenMap(),
     quick: null,
     selectedIds: {},
+    filterLabel: "all",
+    photo: newPhotoState(null),
     // Active Quick-Tap auto-write abort flag
     qtAutoRunning: false,
     qtAutoSession: 0,
@@ -282,7 +284,7 @@
     var lines = ["Label,Type,URL,Written,TagID"];
     tags.forEach(function (t) {
       lines.push([
-        csvCell(t.title),
+        csvCell(displayName(t)),
         csvCell(t.type),
         csvCell(t.shortUrl),
         csvCell(isWritten(t.id) ? "Yes" : "No"),
@@ -294,10 +296,10 @@
 
   function buildFormattedLinks(tags, fmt) {
     if (fmt === "labeled") {
-      return tags.map(function (t) { return t.title + " — " + t.shortUrl; }).join("\n");
+      return tags.map(function (t) { return displayName(t) + " — " + t.shortUrl; }).join("\n");
     }
     if (fmt === "markdown") {
-      return tags.map(function (t) { return "- [" + t.title + "](" + t.shortUrl + ")"; }).join("\n");
+      return tags.map(function (t) { return "- [" + displayName(t) + "](" + t.shortUrl + ")"; }).join("\n");
     }
     return tags.map(function (t) { return t.shortUrl; }).join("\n");
   }
@@ -346,12 +348,236 @@
     }
   }
 
+  /* ---------- Optional photo, name & tags (labels) ---------- */
+  var DEFAULT_LABELS = ["Photo", "Ornament", "Object", "Gift", "Keepsake", "Note"];
+  var MAX_LABELS = 12;
+  var GENERIC_TITLE_RE = /^(untitled( talking tag| tag| nfc tag)?|talking tag|nfc tag)$/i;
+
+  function hasRealTitle(tag) {
+    var t = String((tag && tag.title) || "").trim();
+    return Boolean(t) && !GENERIC_TITLE_RE.test(t);
+  }
+
+  // Name shown in NFC Studio lists; falls back to the first tag, then "Voice Tag · <id>".
+  function displayName(tag) {
+    if (!tag) return "";
+    if (hasRealTitle(tag)) return String(tag.title).trim();
+    var labels = Array.isArray(tag.labels) ? tag.labels : [];
+    if (labels.length) return labels[0];
+    var kind = tag.type === "voice" ? "Voice Tag" : ((TYPE_META[tag.type] || {}).label || "NFC Tag");
+    return kind + " · " + tag.id;
+  }
+
+  function editableTitle(tag) {
+    return hasRealTitle(tag) ? String(tag.title).trim() : "";
+  }
+
+  function newPhotoState(tag) {
+    return { blob: null, previewUrl: "", remove: false, busy: false, existingUrl: (tag && tag.photoUrl) || "" };
+  }
+
+  function clearPhotoPreview(ph) {
+    if (ph && ph.previewUrl) { try { URL.revokeObjectURL(ph.previewUrl); } catch (e) {} }
+    if (ph) ph.previewUrl = "";
+  }
+
+  function compressPhoto(file) {
+    function loadViaImg() {
+      return new Promise(function (resolve, reject) {
+        var url = URL.createObjectURL(file);
+        var img = new Image();
+        img.onload = function () { resolve({ src: img, w: img.naturalWidth, h: img.naturalHeight, done: function () { URL.revokeObjectURL(url); } }); };
+        img.onerror = function () { URL.revokeObjectURL(url); reject(new Error("Couldn't read that photo. Try a JPEG or PNG.")); };
+        img.src = url;
+      });
+    }
+    var loader;
+    if (window.createImageBitmap) {
+      loader = createImageBitmap(file, { imageOrientation: "from-image" })
+        .catch(function () { return createImageBitmap(file); })
+        .then(function (bmp) { return { src: bmp, w: bmp.width, h: bmp.height, done: function () { if (bmp.close) bmp.close(); } }; })
+        .catch(loadViaImg);
+    } else {
+      loader = loadViaImg();
+    }
+    return loader.then(function (im) {
+      var maxSide = 1400;
+      var scale = Math.min(1, maxSide / Math.max(im.w || 1, im.h || 1));
+      var w = Math.max(1, Math.round((im.w || 1) * scale));
+      var hgt = Math.max(1, Math.round((im.h || 1) * scale));
+      var canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = hgt;
+      var ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, w, hgt);
+      ctx.drawImage(im.src, 0, 0, w, hgt);
+      im.done();
+      return new Promise(function (resolve, reject) {
+        if (!canvas.toBlob) {
+          try {
+            var dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+            var bin = atob(dataUrl.split(",")[1]);
+            var arr = new Uint8Array(bin.length);
+            for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            resolve(new Blob([arr], { type: "image/jpeg" }));
+          } catch (e) { reject(new Error("Couldn't process that photo.")); }
+          return;
+        }
+        canvas.toBlob(function (blob) {
+          if (blob) resolve(blob); else reject(new Error("Couldn't process that photo."));
+        }, "image/jpeg", 0.82);
+      });
+    });
+  }
+
+  function syncPhoto(tagId, ph) {
+    if (!ph) return Promise.resolve(null);
+    if (ph.blob) {
+      return api("/api/tags/" + encodeURIComponent(tagId) + "/photo", {
+        method: "POST",
+        headers: { "Content-Type": "image/jpeg" },
+        body: ph.blob
+      }).then(function (res) { return res.tag || null; });
+    }
+    if (ph.remove && ph.existingUrl) {
+      return api("/api/tags/" + encodeURIComponent(tagId) + "/photo", { method: "DELETE" }).then(function (res) { return res.tag || null; });
+    }
+    return Promise.resolve(null);
+  }
+
+  function pickPhotoFile(ph, file, rerender) {
+    if (!file) return;
+    if (file.type && !/^image\//i.test(file.type) && !/\.(heic|heif|jpe?g|png|gif|webp)$/i.test(file.name || "")) {
+      toast("Please pick a photo (image file).");
+      return;
+    }
+    ph.busy = true;
+    rerender();
+    compressPhoto(file).then(function (blob) {
+      clearPhotoPreview(ph);
+      ph.blob = blob;
+      ph.previewUrl = URL.createObjectURL(blob);
+      ph.remove = false;
+      ph.busy = false;
+      rerender();
+    }).catch(function (err) {
+      ph.busy = false;
+      toast((err && err.message) || "Couldn't use that photo. Try a JPEG or PNG.");
+      rerender();
+    });
+  }
+
+  function renderPhotoField(ph, rerender) {
+    var shown = ph.previewUrl || (!ph.remove && ph.existingUrl) || "";
+    var input = h("input", {
+      type: "file",
+      accept: "image/*",
+      cls: "photo-file-input",
+      "aria-label": shown ? "Replace photo" : "Add photo",
+      on: { change: function (e) {
+        var file = e.target.files && e.target.files[0];
+        pickPhotoFile(ph, file, rerender);
+        e.target.value = "";
+      } }
+    });
+    var pickLabel = h("label", { cls: "btn btn-sm photo-pick-btn" + (shown ? "" : " btn-primary") },
+      ph.busy ? "Preparing photo…" : (shown ? "🔄 Replace Photo" : "📷 Add Photo"),
+      input
+    );
+    return h("div", { cls: "field photo-field" },
+      h("label", { text: "Photo (optional)" }),
+      h("div", { cls: "photo-box" + (shown ? " has-photo" : "") },
+        shown
+          ? h("img", { cls: "photo-preview-img", src: shown, alt: "Photo preview" })
+          : h("div", { cls: "photo-empty" },
+              h("span", { cls: "photo-empty-icon", "aria-hidden": "true", text: "🖼️" }),
+              h("span", { text: "Add a picture of the item — a framed photo, ornament, keepsake, or object." })
+            ),
+        h("div", { cls: "photo-actions" },
+          pickLabel,
+          shown ? h("button", { cls: "btn btn-sm btn-danger", type: "button", text: "🗑 Remove", on: { click: function () {
+            clearPhotoPreview(ph);
+            ph.blob = null;
+            ph.remove = Boolean(ph.existingUrl);
+            rerender();
+          } } }) : null,
+          ph.remove && ph.existingUrl && !ph.blob ? h("span", { cls: "photo-removed-note", text: "Photo will be removed when you save." }) : null
+        ),
+        ph.blob ? h("p", { cls: "photo-size-note", text: "Resized for fast upload · " + Math.max(1, Math.round(ph.blob.size / 1024)) + " KB" }) : null
+      )
+    );
+  }
+
+  function labelKey(v) { return String(v || "").trim().toLowerCase(); }
+
+  function toggleLabel(list, value) {
+    var k = labelKey(value);
+    for (var i = 0; i < list.length; i++) {
+      if (labelKey(list[i]) === k) { list.splice(i, 1); return; }
+    }
+    if (list.length >= MAX_LABELS) { toast("Up to " + MAX_LABELS + " tags per recording."); return; }
+    list.push(String(value).trim());
+  }
+
+  function addCustomLabel(list, value) {
+    var v = String(value || "").replace(/\s+/g, " ").trim().slice(0, 30);
+    if (!v) return false;
+    for (var i = 0; i < list.length; i++) if (labelKey(list[i]) === labelKey(v)) return true;
+    if (list.length >= MAX_LABELS) { toast("Up to " + MAX_LABELS + " tags per recording."); return false; }
+    list.push(v);
+    return true;
+  }
+
+  function renderLabelsField(list, rerender) {
+    var options = DEFAULT_LABELS.slice();
+    list.forEach(function (l) {
+      var found = options.some(function (o) { return labelKey(o) === labelKey(l); });
+      if (!found) options.push(l);
+    });
+    var chips = options.map(function (opt) {
+      var on = list.some(function (l) { return labelKey(l) === labelKey(opt); });
+      return h("button", {
+        cls: "label-chip" + (on ? " active" : ""),
+        type: "button",
+        "aria-pressed": on ? "true" : "false",
+        text: (on ? "✓ " : "") + opt,
+        on: { click: function () { toggleLabel(list, opt); rerender(); } }
+      });
+    });
+    var customInput = h("input", {
+      type: "text",
+      cls: "label-custom-input",
+      placeholder: "Custom tag",
+      maxlength: "30",
+      autocomplete: "off",
+      "aria-label": "Custom tag"
+    });
+    function addIt() {
+      if (addCustomLabel(list, customInput.value)) { customInput.value = ""; rerender(); }
+    }
+    customInput.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" || e.key === ",") { e.preventDefault(); addIt(); }
+    });
+    return h("div", { cls: "field labels-field" },
+      h("label", { text: "Tags (optional — pick any)" }),
+      h("div", { cls: "label-chips", role: "group", "aria-label": "Tags" }, chips),
+      h("div", { cls: "label-custom-row" },
+        customInput,
+        h("button", { cls: "btn btn-sm", type: "button", text: "+ Custom", on: { click: addIt } })
+      )
+    );
+  }
+
   function resetForm(keepType) {
     S.editingTag = null;
     if (!keepType) S.activeType = "voice";
     clearPendingAudio();
     S.lastFailedUpload = null;
+    clearPhotoPreview(S.photo);
+    S.photo = newPhotoState(null);
     S.form = {
+      labels: [],
       title: "", speakerNote: "", transcript: "",
       targetUrl: "", description: "",
       noteBody: "", linkUrl: "", linkLabel: "",
@@ -365,9 +591,12 @@
     S.activeType = tag.type || "voice";
     clearPendingAudio();
     S.lastFailedUpload = null;
+    clearPhotoPreview(S.photo);
+    S.photo = newPhotoState(tag);
     var p = tag.payload || {};
     S.form = {
-      title: tag.title || "",
+      labels: Array.isArray(tag.labels) ? tag.labels.slice() : [],
+      title: editableTitle(tag),
       speakerNote: p.speakerNote || "",
       transcript: tag.transcript || "",
       targetUrl: p.targetUrl || "",
@@ -562,21 +791,19 @@
     S.lastFailedUpload = null;
     render();
 
-    var title = S.form.title.trim() || (
-      type === "vcard" ? (payload.fullName || "Contact Card") :
-      type === "wifi" ? (payload.ssid || "Wi-Fi Network") :
-      type === "voice" ? "Talking Tag" :
-      type === "redirect" ? "Dynamic Link" : "Quick Note"
-    );
+    // Name is optional — never fill in a placeholder.
+    var title = S.form.title.trim();
+    var labels = (S.form.labels || []).slice();
+    var photoState = S.photo;
 
     var req = S.editingTag
       ? api("/api/tags/" + encodeURIComponent(S.editingTag.id), {
           method: "PATCH",
-          body: { type: type, title: title, payload: payload, transcript: S.form.transcript.trim() }
+          body: { type: type, title: title, labels: labels, payload: payload, transcript: S.form.transcript.trim() }
         })
       : api("/api/tags", {
           method: "POST",
-          body: { type: type, title: title, payload: payload, transcript: S.form.transcript.trim() }
+          body: { type: type, title: title, labels: labels, payload: payload, transcript: S.form.transcript.trim() }
         });
 
     req.then(function (res) {
@@ -593,6 +820,13 @@
         });
       }
       return { tag: saved, wasNew: !S.editingTag, transcribed: false };
+    }).then(function (outcome) {
+      return syncPhoto(outcome.tag.id, photoState).then(function (t) {
+        if (t) outcome.tag = t;
+        return outcome;
+      }).catch(function (err) {
+        throw new Error("Tag saved, but the photo couldn't be uploaded (" + err.message + "). Try editing the tag and adding the photo again.");
+      });
     }).then(function (outcome) {
       S.saving = false;
       var savedTag = outcome.tag;
@@ -633,7 +867,7 @@
   }
 
   function deleteTag(tag) {
-    if (!window.confirm('Delete "' + tag.title + '"? Any NFC sticker pointing to it will show "Tag not found".')) return;
+    if (!window.confirm('Delete "' + displayName(tag) + '"? Any NFC sticker pointing to it will show "Tag not found".')) return;
     api("/api/tags/" + encodeURIComponent(tag.id), { method: "DELETE" }).then(function () {
       if (S.editingTag && S.editingTag.id === tag.id) resetForm(true);
       delete S.selectedIds[tag.id];
@@ -670,6 +904,7 @@
         try { S.mediaRecorder.onstop = function () { S.recording = false; stopMicHardware(); }; S.mediaRecorder.stop(); } catch (e) { stopMicHardware(); S.recording = false; }
       }
       clearPendingAudio();
+      if (S.quick) clearPhotoPreview(S.quick.photo);
       S.quick = null;
       clearRecordQuery();
     }
@@ -1190,7 +1425,7 @@
           renderSheet();
           return;
         }
-        state.statusMsg = "📡 Waiting for sticker (" + (state.index + 1) + "/" + state.queue.length + "): " + tag.title + "…";
+        state.statusMsg = "📡 Waiting for sticker (" + (state.index + 1) + "/" + state.queue.length + "): " + displayName(tag) + "…";
         var statusNode = document.getElementById("qt-status-msg");
         if (statusNode) statusNode.textContent = state.statusMsg;
 
@@ -1200,7 +1435,7 @@
             if (!S.qtAutoRunning || S.qtAutoSession !== mySession) return;
             playSuccessTone();
             setWritten(tag.id, true, true);
-            toast("✅ Written: " + tag.title);
+            toast("✅ Written: " + displayName(tag));
             if (state.index + 1 < state.queue.length) {
               state.index++;
               state.statusMsg = "✅ Written! Lift sticker — ready for " + state.queue[state.index].title + " in 1s…";
@@ -1326,7 +1561,7 @@
                 }
               })
             ),
-            h("h3", { cls: "qt-stage-title", text: tag.title }),
+            h("h3", { cls: "qt-stage-title", text: displayName(tag) }),
             h("div", { cls: "tag-url-row", style: "margin:6px 0 0;" },
               h("code", { cls: "tag-url-code", text: tag.shortUrl })
             )
@@ -1351,7 +1586,7 @@
             : "📋 Copy URL & Mark Written ✓ (Finish)",
           on: {
             click: function () {
-              copyText(tag.shortUrl, "Copied " + tag.title + " & marked Written ✓");
+              copyText(tag.shortUrl, "Copied " + displayName(tag) + " & marked Written ✓");
               setWritten(tag.id, true, true);
               render();
               if (state.index + 1 < total) {
@@ -1496,7 +1731,7 @@
 
     var sheet = h("div", { cls: "modal-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Write NFC Tag" },
       h("div", { cls: "modal-head" },
-        h("h2", { text: "Write Tag: " + tag.title }),
+        h("h2", { text: "Write Tag: " + displayName(tag) }),
         h("button", { cls: "btn btn-sm", type: "button", text: "✕ Close", on: { click: closeModal } })
       ),
       h("div", { cls: "superpower-banner", style: "margin-bottom:14px;" },
@@ -1714,8 +1949,10 @@
             )
           )
         ),
-        inputField("Tag Title", "title", { placeholder: "e.g. Coffee Maker Instructions, Front Door Note" }),
-        inputField("Subtitle / Short Label (optional)", "speakerNote", { placeholder: "Shown under the title on the player page" }),
+        renderPhotoField(S.photo, function () { render(); }),
+        inputField("Name (optional)", "title", { placeholder: "Name (optional) — e.g. Grandma’s ornament" }),
+        renderLabelsField(S.form.labels || (S.form.labels = []), function () { render(); }),
+        inputField("Subtitle / Short Label (optional)", "speakerNote", { placeholder: "Shown under the name on the player page" }),
         S.editingTag ? inputField("Transcript (auto-filled by Whisper, editable)", "transcript", { textarea: true, placeholder: "Edit transcript text..." }) : null
       );
     } else if (S.activeType === "redirect") {
@@ -1815,7 +2052,7 @@
     var checkbox = h("input", {
       cls: "tag-select-check",
       type: "checkbox",
-      "aria-label": "Select " + tag.title,
+      "aria-label": "Select " + displayName(tag),
       on: {
         change: function (e) {
           if (e.target.checked) S.selectedIds[tag.id] = true;
@@ -1826,7 +2063,11 @@
     });
     checkbox.checked = selected;
 
+    var labels = Array.isArray(tag.labels) ? tag.labels : [];
     return h("article", { cls: "tag-card" + (selected ? " is-selected" : "") },
+      tag.photoUrl ? h("a", { cls: "tag-thumb-link", href: tag.shortUrl + "?preview=1", target: "_blank", rel: "noopener noreferrer", "aria-label": "Preview " + displayName(tag) },
+        h("img", { cls: "tag-thumb", src: tag.photoUrl, alt: "Photo of " + displayName(tag), loading: "lazy", decoding: "async" })
+      ) : null,
       h("div", { cls: "tag-top" },
         h("div", { cls: "tag-title-head" },
           checkbox,
@@ -1841,7 +2082,7 @@
                 on: { click: function () { toggleWritten(tag.id); } }
               })
             ),
-            h("h3", { cls: "tag-name", text: tag.title })
+            h("h3", { cls: "tag-name" + (hasRealTitle(tag) ? "" : " tag-name-fallback"), text: displayName(tag) })
           )
         ),
         h("div", { cls: "tag-meta" },
@@ -1853,6 +2094,12 @@
         h("code", { cls: "tag-url-code", text: tag.shortUrl }),
         h("button", { cls: "btn btn-sm", type: "button", text: "Copy", on: { click: function () { copyText(tag.shortUrl, "Copied tag URL!"); } } })
       ),
+      labels.length ? h("div", { cls: "tag-label-pills" }, labels.map(function (l) {
+        return h("button", { cls: "tag-label-pill" + (labelKey(S.filterLabel) === labelKey(l) ? " active" : ""), type: "button", text: l, title: "Filter by " + l, on: { click: function () {
+          S.filterLabel = labelKey(S.filterLabel) === labelKey(l) ? "all" : l;
+          render();
+        } } });
+      })) : null,
       excerpt ? h("p", { cls: "tag-excerpt", text: excerpt.length > 200 ? excerpt.slice(0, 197) + "…" : excerpt }) : null,
       tag.type === "voice" && tag.audioUrl
         ? h("audio", { cls: "tag-audio-mini", controls: true, preload: "none", src: tag.audioUrl })
@@ -1869,10 +2116,14 @@
   function renderLibrary() {
     var q = S.search.trim().toLowerCase();
     var filtered = S.tags.filter(function (t) {
+      if (S.filterLabel && S.filterLabel !== "all") {
+        var ls = Array.isArray(t.labels) ? t.labels : [];
+        if (!ls.some(function (l) { return labelKey(l) === labelKey(S.filterLabel); })) return false;
+      }
       if (S.filterType === "unwritten" && isWritten(t.id)) return false;
       if (S.filterType !== "all" && S.filterType !== "unwritten" && t.type !== S.filterType) return false;
       if (!q) return true;
-      var hay = (t.title + " " + t.transcript + " " + t.id + " " + JSON.stringify(t.payload || {})).toLowerCase();
+      var hay = (t.title + " " + (t.labels || []).join(" ") + " " + t.transcript + " " + t.id + " " + JSON.stringify(t.payload || {})).toLowerCase();
       return hay.indexOf(q) >= 0;
     });
 
@@ -1925,6 +2176,35 @@
           on: { click: function () { S.filterType = fp[0]; render(); } }
         });
       })),
+      (function () {
+        var names = DEFAULT_LABELS.slice();
+        S.tags.forEach(function (t) {
+          (Array.isArray(t.labels) ? t.labels : []).forEach(function (l) {
+            if (!names.some(function (n) { return labelKey(n) === labelKey(l); })) names.push(l);
+          });
+        });
+        if (S.filterLabel !== "all" && !names.some(function (n) { return labelKey(n) === labelKey(S.filterLabel); })) names.push(S.filterLabel);
+        var counts = {};
+        S.tags.forEach(function (t) { (Array.isArray(t.labels) ? t.labels : []).forEach(function (l) { counts[labelKey(l)] = (counts[labelKey(l)] || 0) + 1; }); });
+        var btns = [h("button", {
+          cls: "label-filter" + (S.filterLabel === "all" ? " active" : ""),
+          type: "button",
+          text: "All",
+          on: { click: function () { S.filterLabel = "all"; render(); } }
+        })].concat(names.map(function (n) {
+          var active = S.filterLabel !== "all" && labelKey(S.filterLabel) === labelKey(n);
+          var c = counts[labelKey(n)] || 0;
+          return h("button", {
+            cls: "label-filter" + (active ? " active" : "") + (c ? "" : " is-empty"),
+            type: "button",
+            "aria-pressed": active ? "true" : "false",
+            text: n + (c ? " · " + c : ""),
+            on: { click: function () { S.filterLabel = active ? "all" : n; render(); } }
+          });
+        }));
+        return h("div", { cls: "label-filter-bar", role: "group", "aria-label": "Filter by tag" },
+          h("span", { cls: "label-filter-title", text: "Tags:" }), btns);
+      })(),
       filtered.length
         ? h("div", { cls: "tag-list" }, filtered.map(renderTagCard))
         : h("div", { cls: "empty-state" },
@@ -2010,7 +2290,7 @@
   function isTagBlank(tag) {
     var p = tag.payload || {};
     function has(v) { return typeof v === "string" && v.trim() !== ""; }
-    if (tag.type === "voice") return !(Number(tag.audioBytes) > 0);
+    if (tag.type === "voice") return !(Number(tag.audioBytes) > 0) && !(Number(tag.photoBytes) > 0);
     if (tag.type === "redirect") return !has(p.targetUrl);
     if (tag.type === "note") {
       var body = has(p.body) ? p.body.trim() : "";
@@ -2085,6 +2365,9 @@
         wifiNote: tag.type === "wifi" ? (p.note || "") : ""
       }
     };
+    S.quick.photo = newPhotoState(tag);
+    S.quick.form.labels = Array.isArray(tag.labels) ? tag.labels.slice() : [];
+    S.quick.form.title = editableTitle(tag);
     clearPendingAudio();
     renderQuickSheet();
   }
@@ -2112,13 +2395,9 @@
     }
     Q.saving = true;
     renderQuickSheet();
-    var title = Q.form.title.trim() || (
-      type === "vcard" ? (payload.fullName || "Contact Card") :
-      type === "wifi" ? (payload.ssid || "Wi-Fi Network") :
-      type === "voice" ? "Talking Tag" :
-      type === "redirect" ? "Dynamic Link" : "Quick Note"
-    );
-    var body = { type: type, title: title, payload: payload };
+    var title = Q.form.title.trim();
+    var body = { type: type, title: title, labels: (Q.form.labels || []).slice(), payload: payload };
+    var photoState = Q.photo;
     if (type === "voice") body.transcript = Q.form.transcript.trim();
     var id = Q.tag.id;
     api("/api/tags/" + encodeURIComponent(id), { method: "PATCH", body: body }).then(function (res) {
@@ -2128,6 +2407,13 @@
         });
       }
       return { tag: res.tag, transcribed: false };
+    }).then(function (out) {
+      return syncPhoto(id, photoState).then(function (t) {
+        if (t) out.tag = t;
+        return out;
+      }).catch(function (err) {
+        throw new Error("Saved, but the photo couldn't be uploaded (" + err.message + "). Open the tag again to retry the photo.");
+      });
     }).then(function (out) {
       if (!S.quick) return;
       S.quick.saving = false;
@@ -2155,7 +2441,9 @@
       sheet = h("div", { cls: "modal-sheet quick-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Tag saved" },
         h("div", { cls: "quick-done" },
           h("div", { cls: "quick-done-emoji", "aria-hidden": "true", text: "✅" }),
-          h("h2", { text: "Saved to “" + (saved.title || tag.title) + "”" }),
+          saved.photoUrl ? h("img", { cls: "quick-done-photo", src: saved.photoUrl, alt: "Saved photo" }) : null,
+          h("h2", { text: hasRealTitle(saved) ? "Saved to “" + saved.title.trim() + "”" : "Saved to this tag" }),
+          (saved.labels && saved.labels.length) ? h("div", { cls: "tag-label-pills quick-done-labels" }, saved.labels.map(function (l) { return h("span", { cls: "tag-label-pill", text: l }); })) : null,
           h("p", { cls: "quick-sub", text: Q.done.transcribed ? "Voice saved and auto-transcribed. Anyone who taps this sticker hears it right away — no rewrite needed." : "This sticker now shows the new content — no rewrite needed." }),
           saved.type === "voice" && saved.transcript && /[\p{L}\p{N}]/u.test(saved.transcript) ? h("div", { cls: "quick-transcript" }, h("span", { cls: "quick-label", text: "Transcript" }), h("p", { text: saved.transcript })) : null,
           h("div", { cls: "quick-actions" },
@@ -2210,7 +2498,9 @@
         );
       }
 
-      nodes.push(qField("Title", "title", { placeholder: "e.g. Coffee Maker Instructions" }));
+      if (Q.photo) nodes.push(renderPhotoField(Q.photo, rerenderQuickIfOpen));
+      nodes.push(qField("Name (optional)", "title", { placeholder: "Name (optional) — e.g. Grandma’s ornament" }));
+      nodes.push(renderLabelsField(Q.form.labels || (Q.form.labels = []), rerenderQuickIfOpen));
       if (Q.type === "voice") {
         nodes.push(qField("Subtitle / Short Label (optional)", "speakerNote", { placeholder: "Shown under the title on the player page" }));
         if (tag.type === "voice" && Number(tag.audioBytes) > 0) nodes.push(qField("Transcript (editable)", "transcript", { textarea: true, rows: 3 }));
