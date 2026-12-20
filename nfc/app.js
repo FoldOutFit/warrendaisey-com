@@ -44,6 +44,7 @@
     filterType: "all",
     search: "",
     writtenMap: loadWrittenMap(),
+    quick: null,
     selectedIds: {},
     // Active Quick-Tap auto-write abort flag
     qtAutoRunning: false,
@@ -467,6 +468,7 @@
           S.pendingPreviewUrl = URL.createObjectURL(blob);
         }
         render();
+        rerenderQuickIfOpen();
       };
 
       try {
@@ -485,14 +487,15 @@
       S.recElapsed = 0;
       mr.start(250);
       render();
+      rerenderQuickIfOpen();
       animateMeter();
       S.recTimerId = setInterval(function () {
         S.recElapsed = (Date.now() - S.recStartedAt) / 1000;
-        var el = document.getElementById("nfc-rec-timer");
-        if (el) el.textContent = "Recording " + fmtTimer(S.recElapsed) + " (tap Stop when done)";
+        document.querySelectorAll(".rec-timer-live").forEach(function (el) { el.textContent = "Recording " + fmtTimer(S.recElapsed) + " (tap Stop when done)"; });
         if (S.recElapsed >= 90 && S.recording && S.mediaRecorder) S.mediaRecorder.stop();
       }, 200);
     }).catch(function () {
+      rerenderQuickIfOpen();
       toast("Mic permission denied. Allow microphone access or upload an audio file.");
     });
   }
@@ -662,6 +665,14 @@
 
   /* ---------- Modal Lifecycle ---------- */
   function closeModal() {
+    if (S.quick) {
+      if (S.recording && S.mediaRecorder && S.mediaRecorder.state !== "inactive") {
+        try { S.mediaRecorder.onstop = function () { S.recording = false; stopMicHardware(); }; S.mediaRecorder.stop(); } catch (e) { stopMicHardware(); S.recording = false; }
+      }
+      clearPendingAudio();
+      S.quick = null;
+      clearRecordQuery();
+    }
     S.qtAutoRunning = false;
     S.qtAutoSession++;
     var root = document.getElementById("nfc-modal-root");
@@ -1667,7 +1678,7 @@
           S.recording ? h("div", { cls: "rec-meter", "aria-hidden": "true" }, bars) : null,
           h("p", {
             id: "nfc-rec-timer",
-            cls: "rec-timer",
+            cls: "rec-timer rec-timer-live",
             text: S.recording
               ? "Recording " + fmtTimer(S.recElapsed) + " (tap Stop when done)"
               : (S.pendingBlob
@@ -1967,13 +1978,334 @@
     root.appendChild(grid);
   }
 
+  /* ---------- Tap-to-Record / Assign (opened from a tapped tag: /nfc/?record=<id>) ---------- */
+  var BLANK_NOTE_PLACEHOLDER = "Dynamic NFC tag — edit anytime in NFC Studio.";
+
+  function rerenderQuickIfOpen() {
+    if (!S.quick) return;
+    var root = document.getElementById("nfc-modal-root");
+    if (!root || !root.querySelector(".quick-sheet")) { S.quick = null; return; }
+    renderQuickSheet();
+  }
+
+  function readRecordQuery() {
+    try {
+      var q = new URLSearchParams(window.location.search);
+      var raw = q.get("record") || q.get("tag") || "";
+      return raw.trim();
+    } catch (e) { return ""; }
+  }
+
+  function clearRecordQuery() {
+    try {
+      var u = new URL(window.location.href);
+      if (!u.searchParams.has("record") && !u.searchParams.has("tag")) return;
+      u.searchParams.delete("record");
+      u.searchParams.delete("tag");
+      var qs = u.searchParams.toString();
+      history.replaceState(history.state, "", u.pathname + (qs ? "?" + qs : "") + u.hash);
+    } catch (e) {}
+  }
+
+  function isTagBlank(tag) {
+    var p = tag.payload || {};
+    function has(v) { return typeof v === "string" && v.trim() !== ""; }
+    if (tag.type === "voice") return !(Number(tag.audioBytes) > 0);
+    if (tag.type === "redirect") return !has(p.targetUrl);
+    if (tag.type === "note") {
+      var body = has(p.body) ? p.body.trim() : "";
+      return (!body || body === BLANK_NOTE_PLACEHOLDER) && !has(p.linkUrl);
+    }
+    if (tag.type === "vcard") return !(has(p.fullName) || has(p.phone) || has(p.email) || has(p.website));
+    if (tag.type === "wifi") return !has(p.ssid);
+    return false;
+  }
+
+  function openRecordFromQuery() {
+    var id = readRecordQuery();
+    if (!id) return;
+    if (!/^[0-9A-Za-z_-]{6,24}$/.test(id)) {
+      clearRecordQuery();
+      toast("That tag link doesn’t look right. Pick the tag from your list below instead.");
+      return;
+    }
+    var tag = null;
+    S.tags.forEach(function (t) { if (t.id === id) tag = t; });
+    if (!tag) {
+      clearRecordQuery();
+      toast("Couldn’t find tag “" + id + "” — it may have been deleted. Pick a tag from your list below.");
+      return;
+    }
+    openQuickRecordModal(tag);
+  }
+
+  function qField(label, key, opts) {
+    opts = opts || {};
+    var Q = S.quick;
+    var input = opts.textarea
+      ? h("textarea", { rows: opts.rows || 4, placeholder: opts.placeholder || "", on: { input: function (e) { Q.form[key] = e.target.value; } } })
+      : h("input", { type: opts.type || "text", placeholder: opts.placeholder || "", autocomplete: "off", autocapitalize: opts.type === "url" ? "none" : null, on: { input: function (e) { Q.form[key] = e.target.value; } } });
+    input.value = Q.form[key] || "";
+    return h("div", { cls: "field" }, h("label", { text: label }), input);
+  }
+
+  function openQuickRecordModal(tag) {
+    var p = tag.payload || {};
+    var blank = isTagBlank(tag);
+    var noteBody = p.body || "";
+    if (tag.type === "note" && noteBody.trim() === BLANK_NOTE_PLACEHOLDER) noteBody = "";
+    var speakerNote = p.speakerNote || "";
+    if (speakerNote.trim() === "Ready to record — edit in NFC Studio") speakerNote = "";
+    S.quick = {
+      tag: tag,
+      blank: blank,
+      // Blank tags open on the giant Record Voice button; the type chips let the owner assign something else.
+      type: blank ? "voice" : (tag.type || "voice"),
+      saving: false,
+      done: null,
+      form: {
+        title: tag.title || "",
+        speakerNote: speakerNote,
+        transcript: tag.transcript || "",
+        targetUrl: p.targetUrl || "",
+        description: p.description || "",
+        noteBody: noteBody,
+        linkUrl: p.linkUrl || "",
+        linkLabel: p.linkLabel || "",
+        fullName: p.fullName || "",
+        phone: p.phone || "",
+        email: p.email || "",
+        org: p.org || "",
+        role: p.role || "",
+        website: p.website || "",
+        vcardNote: tag.type === "vcard" ? (p.note || "") : "",
+        ssid: p.ssid || "",
+        password: p.password || "",
+        security: p.security || "WPA",
+        wifiNote: tag.type === "wifi" ? (p.note || "") : ""
+      }
+    };
+    clearPendingAudio();
+    renderQuickSheet();
+  }
+
+  function quickPayload() {
+    var f = S.quick.form, t = S.quick.type;
+    if (t === "redirect") return { targetUrl: f.targetUrl.trim(), description: f.description.trim() };
+    if (t === "note") return { body: f.noteBody.trim(), linkUrl: f.linkUrl.trim(), linkLabel: f.linkLabel.trim() };
+    if (t === "vcard") return { fullName: f.fullName.trim(), phone: f.phone.trim(), email: f.email.trim(), org: f.org.trim(), role: f.role.trim(), website: f.website.trim(), note: f.vcardNote.trim() };
+    if (t === "wifi") return { ssid: f.ssid.trim(), password: f.password, security: f.security || "WPA", note: f.wifiNote.trim() };
+    return { speakerNote: f.speakerNote.trim(), durationSec: S.pendingDuration || (S.quick.tag.payload && S.quick.tag.payload.durationSec) || 0 };
+  }
+
+  function saveQuick() {
+    var Q = S.quick;
+    if (!Q || Q.saving || S.recording) return;
+    var type = Q.type;
+    var payload = quickPayload();
+    if (type === "redirect" && !/^https?:\/\//i.test(payload.targetUrl || "")) { toast("Enter a valid https:// or http:// destination URL."); return; }
+    if (type === "wifi" && !payload.ssid) { toast("Enter the Wi-Fi network name (SSID)."); return; }
+    if (type === "note" && !payload.body && !payload.linkUrl) { toast("Write a message (or add a link) for this info card."); return; }
+    if (type === "voice" && !S.pendingBlob && !(Q.tag.type === "voice" && Number(Q.tag.audioBytes) > 0)) {
+      toast("Tap the big Record button first, or switch the tag type below.");
+      return;
+    }
+    Q.saving = true;
+    renderQuickSheet();
+    var title = Q.form.title.trim() || (
+      type === "vcard" ? (payload.fullName || "Contact Card") :
+      type === "wifi" ? (payload.ssid || "Wi-Fi Network") :
+      type === "voice" ? "Talking Tag" :
+      type === "redirect" ? "Dynamic Link" : "Quick Note"
+    );
+    var body = { type: type, title: title, payload: payload };
+    if (type === "voice") body.transcript = Q.form.transcript.trim();
+    var id = Q.tag.id;
+    api("/api/tags/" + encodeURIComponent(id), { method: "PATCH", body: body }).then(function (res) {
+      if (type === "voice" && S.pendingBlob) {
+        return uploadAudioToTag(id, S.pendingBlob, S.pendingMime || S.pendingBlob.type || "audio/webm", S.pendingDuration).then(function (up) {
+          return { tag: up.tag || res.tag, transcribed: up.transcriptStatus === "ok" };
+        });
+      }
+      return { tag: res.tag, transcribed: false };
+    }).then(function (out) {
+      if (!S.quick) return;
+      S.quick.saving = false;
+      S.quick.done = out;
+      clearPendingAudio();
+      renderQuickSheet();
+      return refreshTags();
+    }).catch(function (err) {
+      if (S.quick) { S.quick.saving = false; renderQuickSheet(); }
+      toast(err.message || "Could not save tag.");
+    });
+  }
+
+  function renderQuickSheet() {
+    var Q = S.quick;
+    if (!Q) return;
+    var root = document.getElementById("nfc-modal-root");
+    if (!root) return;
+    var tag = Q.tag;
+    var meta = TYPE_META[tag.type] || TYPE_META.voice;
+    var sheet;
+
+    if (Q.done) {
+      var saved = Q.done.tag || tag;
+      sheet = h("div", { cls: "modal-sheet quick-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Tag saved" },
+        h("div", { cls: "quick-done" },
+          h("div", { cls: "quick-done-emoji", "aria-hidden": "true", text: "✅" }),
+          h("h2", { text: "Saved to “" + (saved.title || tag.title) + "”" }),
+          h("p", { cls: "quick-sub", text: Q.done.transcribed ? "Voice saved and auto-transcribed. Anyone who taps this sticker hears it right away — no rewrite needed." : "This sticker now shows the new content — no rewrite needed." }),
+          saved.type === "voice" && saved.transcript && /[\p{L}\p{N}]/u.test(saved.transcript) ? h("div", { cls: "quick-transcript" }, h("span", { cls: "quick-label", text: "Transcript" }), h("p", { text: saved.transcript })) : null,
+          h("div", { cls: "quick-actions" },
+            h("a", { cls: "btn btn-lg", href: tag.shortUrl + "?preview=1", target: "_blank", rel: "noopener noreferrer", text: "👁 Preview Public Page" }),
+            h("button", { cls: "btn btn-lg btn-primary", type: "button", text: "Done", on: { click: closeModal } })
+          )
+        )
+      );
+    } else {
+      var nodes = [];
+      if (Q.type === "voice") {
+        var bars = [];
+        for (var i = 0; i < 14; i++) bars.push(h("span", { cls: "rec-bar" }));
+        var hasAudio = tag.type === "voice" && Number(tag.audioBytes) > 0;
+        nodes.push(
+          h("div", { cls: "rec-box quick-rec" },
+            h("button", {
+              cls: "rec-btn quick-rec-btn" + (S.recording ? " recording" : ""),
+              id: "quick-record-btn",
+              type: "button",
+              "aria-pressed": S.recording ? "true" : "false",
+              text: S.recording ? "⏹ Stop Recording" : (S.pendingBlob ? "🎙 Record Again" : (hasAudio ? "🎙️ Re-record Voice" : "🎙️ Record Voice")),
+              on: { click: function () { toggleRecording(); setTimeout(rerenderQuickIfOpen, 0); } }
+            }),
+            S.recording ? h("div", { cls: "rec-meter", "aria-hidden": "true" }, bars) : null,
+            h("p", {
+              cls: "rec-timer" + (S.recording ? " rec-timer-live" : ""),
+              text: S.recording
+                ? "Recording " + fmtTimer(S.recElapsed) + " (tap Stop when done)"
+                : (S.pendingBlob
+                    ? "Ready to save (" + fmtTimer(S.pendingDuration) + " · " + Math.round(S.pendingBlob.size / 1024) + " KB) — tap Save & Done to auto-transcribe"
+                    : (hasAudio ? "This tag already has a recording. Record a new one to replace it, or just edit the details below." : "Tap once, speak your message, then tap Stop."))
+            }),
+            S.pendingPreviewUrl ? h("div", { cls: "rec-preview" }, h("audio", { controls: true, playsinline: true, src: S.pendingPreviewUrl })) : null,
+            (!S.pendingPreviewUrl && hasAudio && tag.audioUrl) ? h("div", { cls: "rec-preview" }, h("span", { cls: "quick-label", text: "Current recording" }), h("audio", { controls: true, playsinline: true, preload: "none", src: tag.audioUrl })) : null,
+            h("div", { cls: "file-fallback" },
+              "Or ",
+              h("label", {}, "upload an audio file",
+                h("input", { type: "file", accept: "audio/*", on: { change: function (e) {
+                  var file = e.target.files && e.target.files[0];
+                  if (!file) return;
+                  clearPendingAudio();
+                  S.pendingBlob = file;
+                  S.pendingMime = file.type || "audio/mpeg";
+                  S.pendingDuration = 0;
+                  S.pendingPreviewUrl = URL.createObjectURL(file);
+                  rerenderQuickIfOpen();
+                } } })
+              )
+            )
+          )
+        );
+      }
+
+      nodes.push(qField("Title", "title", { placeholder: "e.g. Coffee Maker Instructions" }));
+      if (Q.type === "voice") {
+        nodes.push(qField("Subtitle / Short Label (optional)", "speakerNote", { placeholder: "Shown under the title on the player page" }));
+        if (tag.type === "voice" && Number(tag.audioBytes) > 0) nodes.push(qField("Transcript (editable)", "transcript", { textarea: true, rows: 3 }));
+      } else if (Q.type === "redirect") {
+        nodes.push(qField("Destination URL", "targetUrl", { type: "url", placeholder: "https://…" }));
+        nodes.push(qField("Note (optional)", "description", { placeholder: "Where this sticker is placed" }));
+      } else if (Q.type === "note") {
+        nodes.push(qField("Message", "noteBody", { textarea: true, placeholder: "Write the text shown when someone taps this tag…" }));
+        nodes.push(h("div", { cls: "field-row" },
+          qField("Optional Button Label", "linkLabel", { placeholder: "Open Guide" }),
+          qField("Optional Button URL", "linkUrl", { type: "url", placeholder: "https://…" })
+        ));
+      } else if (Q.type === "vcard") {
+        nodes.push(qField("Full Name", "fullName", { placeholder: "Warren Daisey" }));
+        nodes.push(h("div", { cls: "field-row" },
+          qField("Phone", "phone", { type: "tel" }),
+          qField("Email", "email", { type: "email" })
+        ));
+        nodes.push(h("div", { cls: "field-row" }, qField("Company / Org", "org"), qField("Role / Title", "role")));
+        nodes.push(qField("Website", "website", { type: "url", placeholder: "https://…" }));
+        nodes.push(qField("Note", "vcardNote"));
+      } else if (Q.type === "wifi") {
+        nodes.push(qField("Network Name (SSID)", "ssid", { placeholder: "GuestWiFi" }));
+        nodes.push(h("div", { cls: "field-row" },
+          qField("Password", "password"),
+          h("div", { cls: "field" }, h("label", { text: "Security" }),
+            h("select", { on: { change: function (e) { Q.form.security = e.target.value; } } },
+              h("option", { value: "WPA", selected: Q.form.security === "WPA", text: "WPA / WPA2 / WPA3" }),
+              h("option", { value: "WEP", selected: Q.form.security === "WEP", text: "WEP" }),
+              h("option", { value: "nopass", selected: Q.form.security === "nopass", text: "Open (No Password)" })
+            )
+          )
+        ));
+        nodes.push(qField("Note (optional)", "wifiNote"));
+      }
+
+      var typeChips = h("div", { cls: "quick-types", role: "group", "aria-label": "Tag type" },
+        Object.keys(TYPE_META).map(function (t) {
+          return h("button", {
+            cls: "quick-type" + (Q.type === t ? " active" : ""),
+            type: "button",
+            "aria-pressed": Q.type === t ? "true" : "false",
+            disabled: S.recording || Q.saving,
+            text: TYPE_META[t].icon + " " + TYPE_META[t].label,
+            on: { click: function () { Q.type = t; renderQuickSheet(); } }
+          });
+        })
+      );
+
+      sheet = h("div", { cls: "modal-sheet quick-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Record or assign tag" },
+        h("div", { cls: "modal-head" },
+          h("h2", { text: Q.blank ? "🎙️ Record / Assign This Tag" : "✏️ Edit / Re-record This Tag" }),
+          h("button", { cls: "btn btn-sm", type: "button", "aria-label": "Close", text: "✕", on: { click: closeModal } })
+        ),
+        h("div", { cls: "quick-tagline" },
+          h("span", { cls: "tag-badge", text: meta.icon + " " + meta.label }),
+          h("span", { cls: "quick-id", text: "ID " + tag.id }),
+          Q.blank ? h("span", { cls: "quick-blank", text: "Blank — ready to set up" }) : null
+        ),
+        nodes,
+        h("details", { cls: "quick-type-details", open: Q.type !== "voice" || !Q.blank },
+          h("summary", { text: "Change tag type (link, note, contact, Wi-Fi…)" }),
+          typeChips
+        ),
+        Q.type === "voice" ? null : h("p", { cls: "quick-sub", style: "margin-top:8px;", text: "Want a voice message instead? Pick 🔊 Talking Tag above." }),
+        h("div", { cls: "quick-actions" },
+          h("button", {
+            cls: "btn btn-lg btn-primary quick-save",
+            id: "quick-save-btn",
+            type: "button",
+            disabled: Q.saving || S.recording,
+            text: Q.saving ? (Q.type === "voice" && S.pendingBlob ? "Saving & Transcribing…" : "Saving…") : "✅ Save & Done",
+            on: { click: saveQuick }
+          }),
+          h("button", { cls: "btn btn-lg", type: "button", text: "Cancel", disabled: Q.saving, on: { click: closeModal } })
+        )
+      );
+    }
+
+    S.qtAutoRunning = false;
+    S.qtAutoSession++;
+    clear(root);
+    root.appendChild(h("div", { cls: "modal-backdrop quick-backdrop", on: { click: function (e) { if (e.target === e.currentTarget && S.quick && !S.quick.saving) closeModal(); } } }, sheet));
+    if (S.recording) animateMeter();
+  }
+
   function start(secret) {
     S.secret = secret || "";
     var p = S.secret ? sha256Hex(S.secret) : Promise.resolve("");
     p.then(function (hex) {
       S.bearer = hex;
       render();
-      refreshTags();
+      refreshTags().then(function () {
+        if (!S.loading) openRecordFromQuery();
+      });
     });
   }
 

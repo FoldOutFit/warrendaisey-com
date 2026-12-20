@@ -159,6 +159,36 @@ function buildVcardText(tag) {
   return lines.join("\r\n") + "\r\n";
 }
 
+const STUDIO_ORIGIN = "https://warrendaisey.com";
+const BLANK_NOTE_PLACEHOLDER = "Dynamic NFC tag — edit anytime in NFC Studio.";
+
+function studioRecordUrl(id) {
+  return STUDIO_ORIGIN + "/nfc/?record=" + encodeURIComponent(id);
+}
+
+// A tag is "blank" when whoever taps it would see nothing useful yet, so the
+// owner can be offered a big Record / Assign button instead.
+function isBlankTag(tag) {
+  const p = tag.payload || {};
+  const has = (v) => typeof v === "string" && v.trim() !== "";
+  switch (tag.type) {
+    case "voice":
+      return !(tag.audioBytes > 0);
+    case "redirect":
+      return !has(p.targetUrl);
+    case "note": {
+      const body = has(p.body) ? p.body.trim() : "";
+      return (!body || body === BLANK_NOTE_PLACEHOLDER) && !has(p.linkUrl);
+    }
+    case "vcard":
+      return !(has(p.fullName) || has(p.phone) || has(p.email) || has(p.website));
+    case "wifi":
+      return !has(p.ssid);
+    default:
+      return false;
+  }
+}
+
 function renderPublicPage(tag, baseOrigin) {
   const title = escHtml(tag.title || "NFC Tag");
   const updated = tag.updatedAt ? new Date(tag.updatedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "";
@@ -187,9 +217,23 @@ function renderPublicPage(tag, baseOrigin) {
   parts.push('.speed-row{display:flex;gap:8px;margin-top:12px;}.chip{border:1px solid var(--border);background:var(--card-2);color:var(--text);border-radius:999px;padding:8px 14px;font-weight:700;font-size:0.9rem;cursor:pointer;}.chip.active{background:var(--accent);color:#fff;border-color:transparent;}');
   parts.push('.kv{display:grid;gap:10px;}.kv-item{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 14px;background:var(--card-2);border:1px solid var(--border);border-radius:14px;}.kv-k{font-size:0.85rem;color:var(--muted);font-weight:600;}.kv-v{font-size:1.05rem;font-weight:700;word-break:break-all;text-align:right;}');
   parts.push('footer{margin-top:18px;text-align:center;font-size:0.82rem;color:var(--muted);}.status{min-height:1.4em;margin-top:10px;font-size:0.95rem;color:var(--muted);text-align:center;}');
+  parts.push('.setup-emoji{font-size:3.2rem;line-height:1;text-align:center;margin:4px 0 12px;}.setup-card{text-align:center;}.setup-card h1{margin-bottom:10px;}.setup-card .sub{margin-bottom:22px;font-size:1.02rem;line-height:1.5;}.setup-btn{min-height:92px;font-size:clamp(1.25rem,5.2vw,1.55rem);background:linear-gradient(135deg,#0ea5e9,#4f46e5);box-shadow:0 14px 30px rgba(79,70,229,0.35);border-radius:22px;}.setup-hint{margin:16px 0 0;color:var(--muted);font-size:0.9rem;line-height:1.5;}.setup-id{display:inline-block;margin-top:14px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.82rem;color:var(--muted);background:var(--card-2);border:1px dashed var(--border);border-radius:10px;padding:5px 10px;}.owner-link{display:inline-block;margin-top:8px;font-size:0.78rem;color:var(--muted);opacity:0.8;text-decoration:underline;text-underline-offset:3px;}.owner-link:hover{opacity:1;}');
   parts.push('</style></head><body><main role="main">');
 
-  if (tag.type === "voice") {
+  const blank = isBlankTag(tag);
+  const recordUrl = studioRecordUrl(tag.id);
+  if (blank) {
+    const typeLabel = tag.type === "voice" ? "🔊 Talking Tag" : tag.type === "note" ? "📝 Info Card" : tag.type === "redirect" ? "🔗 Dynamic Link" : tag.type === "vcard" ? "👤 Contact Card" : tag.type === "wifi" ? "📶 Wi-Fi Share" : "NFC Tag";
+    parts.push('<div class="setup-card">');
+    parts.push('<div class="setup-emoji" aria-hidden="true">✨</div>');
+    parts.push('<div class="badge" aria-hidden="true">' + typeLabel + ' · Ready to set up</div>');
+    parts.push('<h1>This tag is ready to be set up</h1>');
+    parts.push('<p class="sub">' + title + ' doesn’t have anything on it yet. Record a voice message, or assign a link, note, contact, or Wi-Fi — the sticker never needs rewriting.</p>');
+    parts.push('<a class="big-btn setup-btn" id="record-assign-btn" href="' + escHtml(recordUrl) + '">🎙️ Record / Assign This Tag</a>');
+    parts.push('<p class="setup-hint">Owner only: opens NFC Studio, which unlocks with your saved key.</p>');
+    parts.push('<span class="setup-id">Tag ID: ' + escHtml(tag.id) + '</span>');
+    parts.push('</div>');
+  } else if (tag.type === "voice") {
     const audioSrc = tag.audioBytes > 0 ? baseOrigin + "/a/" + tag.id + "?v=" + tag.audioVersion : "";
     const noteText = tag.payload && tag.payload.speakerNote ? escHtml(tag.payload.speakerNote) : (updated ? "Talking Tag · Updated " + escHtml(updated) : "Talking Tag");
     parts.push('<div class="badge" aria-hidden="true">🔊 Talking Tag</div>');
@@ -254,7 +298,7 @@ function renderPublicPage(tag, baseOrigin) {
     if (p.targetUrl) parts.push('<div class="row" style="margin-top:16px;"><a class="big-btn" href="' + escHtml(p.targetUrl) + '" rel="noopener noreferrer">Open Destination ↗</a></div>');
   }
 
-  parts.push('</main><footer>Powered by NFC Studio · No app required</footer></body></html>');
+  parts.push('</main><footer>Powered by NFC Studio · No app required' + (blank ? '' : '<br><a class="owner-link" id="owner-edit-link" href="' + escHtml(recordUrl) + '">Owner: Edit / Re-record</a>') + '</footer></body></html>');
   return parts.join("");
 }
 
