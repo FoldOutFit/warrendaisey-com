@@ -4,8 +4,10 @@
   "use strict";
 
   var ENDPOINT = "https://wd-nfc.wtdaisey.workers.dev";
-  var ACTIONS_APP_URL = "https://apps.apple.com/us/app/actions/id1586435171";
+  var NFC_FORGE_URL = "https://apps.apple.com/us/app/nfc-forge-tag-reader-writer/id6801674087";
   var NFC_TOOLS_URL = "https://apps.apple.com/us/app/nfc-tools/id1252962749";
+  var NXP_TAGWRITER_URL = "https://apps.apple.com/us/app/nfc-tagwriter-by-nxp/id1246143221";
+  var WRITTEN_STORAGE_KEY = "wd-nfc-written-v1";
 
   var TYPE_META = {
     voice: { icon: "🔊", label: "Talking Tag" },
@@ -14,6 +16,22 @@
     vcard: { icon: "👤", label: "Contact Card" },
     wifi: { icon: "📶", label: "Wi-Fi Share" }
   };
+
+  function loadWrittenMap() {
+    try {
+      var raw = window.localStorage && localStorage.getItem(WRITTEN_STORAGE_KEY);
+      var parsed = raw ? JSON.parse(raw) : {};
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveWrittenMap(map) {
+    try {
+      if (window.localStorage) localStorage.setItem(WRITTEN_STORAGE_KEY, JSON.stringify(map));
+    } catch (e) {}
+  }
 
   var S = {
     secret: "",
@@ -25,6 +43,11 @@
     editingTag: null,
     filterType: "all",
     search: "",
+    writtenMap: loadWrittenMap(),
+    selectedIds: {},
+    // Active Quick-Tap auto-write abort flag
+    qtAutoRunning: false,
+    qtAutoSession: 0,
     // Recorder state
     recording: false,
     recStartedAt: 0,
@@ -103,7 +126,60 @@
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, 3200);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 3400);
+  }
+
+  function isWritten(tagId) {
+    return Boolean(S.writtenMap && S.writtenMap[tagId]);
+  }
+
+  function setWritten(tagId, val, silent) {
+    if (!tagId) return;
+    if (val) S.writtenMap[tagId] = new Date().toISOString();
+    else delete S.writtenMap[tagId];
+    saveWrittenMap(S.writtenMap);
+    if (!silent) render();
+  }
+
+  function toggleWritten(tagId) {
+    var next = !isWritten(tagId);
+    setWritten(tagId, next);
+    toast(next ? "Marked Written ✓" : "Marked Not written");
+  }
+
+  function getSelectedCount() {
+    var count = 0;
+    S.tags.forEach(function (t) { if (S.selectedIds[t.id]) count++; });
+    return count;
+  }
+
+  function getUnwrittenTags() {
+    return S.tags.filter(function (t) { return !isWritten(t.id); });
+  }
+
+  function getSelectedTags() {
+    return S.tags.filter(function (t) { return Boolean(S.selectedIds[t.id]); });
+  }
+
+  function playSuccessTone() {
+    try {
+      if (navigator.vibrate) navigator.vibrate(70);
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      var ctx = new AC();
+      var osc = ctx.createOscillator();
+      var gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.14, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.15);
+      setTimeout(function () { ctx.close().catch(function () {}); }, 250);
+    } catch (e) {}
   }
 
   function sha256Hex(text) {
@@ -175,6 +251,98 @@
     try { document.execCommand("copy"); toast(okMsg || "Copied!"); }
     catch (e) { toast("Copy failed — select and copy manually."); }
     document.body.removeChild(ta);
+  }
+
+  function downloadBlob(content, mime, filename) {
+    var blob = new Blob([content], { type: mime });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function csvCell(val) {
+    var s = String(val == null ? "" : val);
+    if (/[",\r\n]/.test(s)) return '"' + s.replace(/"/g, '""') + '"';
+    return s;
+  }
+
+  function buildBatchUrlsCsv(tags) {
+    var lines = ["url"];
+    tags.forEach(function (t) { lines.push(csvCell(t.shortUrl)); });
+    return lines.join("\n") + "\n";
+  }
+
+  function buildFullCsv(tags) {
+    var lines = ["Label,Type,URL,Written,TagID"];
+    tags.forEach(function (t) {
+      lines.push([
+        csvCell(t.title),
+        csvCell(t.type),
+        csvCell(t.shortUrl),
+        csvCell(isWritten(t.id) ? "Yes" : "No"),
+        csvCell(t.id)
+      ].join(","));
+    });
+    return lines.join("\n") + "\n";
+  }
+
+  function buildFormattedLinks(tags, fmt) {
+    if (fmt === "labeled") {
+      return tags.map(function (t) { return t.title + " — " + t.shortUrl; }).join("\n");
+    }
+    if (fmt === "markdown") {
+      return tags.map(function (t) { return "- [" + t.title + "](" + t.shortUrl + ")"; }).join("\n");
+    }
+    return tags.map(function (t) { return t.shortUrl; }).join("\n");
+  }
+
+  function shareBatchCsvOrLinks(tags, mode) {
+    if (!tags.length) {
+      toast("No tags to share.");
+      return;
+    }
+    var csvText = buildBatchUrlsCsv(tags);
+    var plainText = buildFormattedLinks(tags, "urls");
+
+    if (mode === "csv" && typeof navigator.share === "function") {
+      try {
+        var file = new File([csvText], "nfc-batch-urls.csv", { type: "text/csv" });
+        if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+          navigator.share({
+            title: "NFC Studio Batch Links (" + tags.length + " tags)",
+            files: [file]
+          }).catch(function (err) {
+            if (err && err.name !== "AbortError") {
+              downloadBlob(csvText, "text/csv;charset=utf-8", "nfc-batch-urls.csv");
+              toast("Downloaded nfc-batch-urls.csv");
+            }
+          });
+          return;
+        }
+      } catch (e) {}
+    }
+
+    if (typeof navigator.share === "function") {
+      navigator.share({
+        title: "NFC Studio Links (" + tags.length + " tags)",
+        text: plainText
+      }).catch(function (err) {
+        if (err && err.name !== "AbortError") copyText(plainText, "Copied " + tags.length + " links!");
+      });
+      return;
+    }
+
+    if (mode === "csv") {
+      downloadBlob(csvText, "text/csv;charset=utf-8", "nfc-batch-urls.csv");
+      toast("Downloaded nfc-batch-urls.csv (" + tags.length + " tags)");
+    } else {
+      copyText(plainText, "Copied " + tags.length + " links!");
+    }
   }
 
   function resetForm(keepType) {
@@ -379,7 +547,7 @@
       return;
     }
     if (type === "voice" && !S.editingTag && !S.pendingBlob) {
-      toast("Tap Record (or pick an audio file) first to create a Talking Tag.");
+      toast("Tap Record (or pick an audio file) first — or use + Batch Blank Tags to make tags ready to record later.");
       return;
     }
     if (type === "wifi" && !payload.ssid) {
@@ -465,6 +633,9 @@
     if (!window.confirm('Delete "' + tag.title + '"? Any NFC sticker pointing to it will show "Tag not found".')) return;
     api("/api/tags/" + encodeURIComponent(tag.id), { method: "DELETE" }).then(function () {
       if (S.editingTag && S.editingTag.id === tag.id) resetForm(true);
+      delete S.selectedIds[tag.id];
+      delete S.writtenMap[tag.id];
+      saveWrittenMap(S.writtenMap);
       toast("Tag deleted.");
       return refreshTags();
     }).catch(function (err) {
@@ -477,6 +648,9 @@
     render();
     return api("/api/tags").then(function (data) {
       S.tags = Array.isArray(data.tags) ? data.tags : [];
+      var existing = {};
+      S.tags.forEach(function (t) { existing[t.id] = true; });
+      Object.keys(S.selectedIds).forEach(function (id) { if (!existing[id]) delete S.selectedIds[id]; });
       S.loading = false;
       render();
     }).catch(function (err) {
@@ -486,44 +660,817 @@
     });
   }
 
-  /* ---------- Write to NFC Modal & Setup Guide ---------- */
+  /* ---------- Modal Lifecycle ---------- */
   function closeModal() {
+    S.qtAutoRunning = false;
+    S.qtAutoSession++;
     var root = document.getElementById("nfc-modal-root");
     if (root) clear(root);
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape") {
+      var root = document.getElementById("nfc-modal-root");
+      if (root && root.firstChild) closeModal();
+    }
+  });
+
+  function mountModal(sheet) {
+    var root = document.getElementById("nfc-modal-root");
+    if (!root) return;
+    S.qtAutoRunning = false;
+    S.qtAutoSession++;
+    clear(root);
+    var backdrop = h("div", {
+      cls: "modal-backdrop",
+      on: { click: function (e) { if (e.target === backdrop) closeModal(); } }
+    }, sheet);
+    root.appendChild(backdrop);
   }
 
   function downloadQrSvg(tag) {
     if (!window.WdQR) return;
     var svg = WdQR.toSvg(tag.shortUrl, { quiet: 3 });
-    var blob = new Blob([svg], { type: "image/svg+xml;charset=utf-8" });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement("a");
-    a.href = url;
-    a.download = "nfc-" + tag.id + ".svg";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    downloadBlob(svg, "image/svg+xml;charset=utf-8", "nfc-" + tag.id + ".svg");
   }
 
-  function openWriteModal(tag) {
-    var root = document.getElementById("nfc-modal-root");
-    if (!root) return;
-    clear(root);
+  /* ---------- Batch Create Blank Dynamic Tags Modal ---------- */
+  function openBatchCreateModal() {
+    var state = {
+      count: 10,
+      prefix: "Tag",
+      startNum: 1,
+      type: "voice",
+      creating: false,
+      doneCount: 0,
+      createdTags: []
+    };
 
+    // Suggest next number if "Tag NN" already exists
+    var maxNum = 0;
+    S.tags.forEach(function (t) {
+      var m = /^Tag\s+(\d+)$/i.exec(t.title || "");
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10) || 0);
+    });
+    if (maxNum > 0) state.startNum = maxNum + 1;
+
+    function renderSheet() {
+      var sheet = h("div", { cls: "modal-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Batch Create Blank Tags" },
+        h("div", { cls: "modal-head" },
+          h("h2", { text: "➕ Batch Create Blank Tags" }),
+          h("button", { cls: "btn btn-sm", type: "button", disabled: state.creating, text: "✕ Close", on: { click: closeModal } })
+        )
+      );
+
+      if (state.createdTags.length && !state.creating) {
+        sheet.appendChild(
+          h("div", { cls: "qt-done-box" },
+            h("div", { cls: "es-icon", text: "🎉" }),
+            h("h3", { text: state.createdTags.length + " Blank Dynamic Tags Created!" }),
+            h("p", { text: "Burn these permanent short URLs onto a stack of blank stickers now, then record audio or edit their links anytime later without rewriting." }),
+            h("div", { cls: "export-grid" },
+              h("button", {
+                cls: "btn btn-primary",
+                type: "button",
+                text: "⚡ Start Quick-Tap Queue",
+                on: { click: function () { openQuickTapModal({ customTags: state.createdTags }); } }
+              }),
+              h("button", {
+                cls: "btn btn-indigo",
+                type: "button",
+                text: "⬇ Export Links / CSV",
+                on: { click: function () { openExportModal({ customTags: state.createdTags, customLabel: "Just Created (" + state.createdTags.length + ")" }); } }
+              })
+            ),
+            h("button", { cls: "btn btn-sm", type: "button", text: "Done", on: { click: closeModal } })
+          )
+        );
+        mountModal(sheet);
+        return;
+      }
+
+      var presets = [5, 10, 20];
+      var padLen = String(state.startNum + state.count - 1).length < 2 ? 2 : String(state.startNum + state.count - 1).length;
+      function padNum(n) {
+        var s = String(n);
+        while (s.length < padLen) s = "0" + s;
+        return s;
+      }
+      var previewFirst = (state.prefix.trim() || "Tag") + " " + padNum(state.startNum);
+      var previewLast = (state.prefix.trim() || "Tag") + " " + padNum(state.startNum + Math.max(1, state.count) - 1);
+
+      sheet.appendChild(
+        h("div", { cls: "superpower-banner", style: "margin-bottom:14px;" },
+          h("span", { cls: "sp-icon", text: "⚡" }),
+          h("div", {},
+            h("strong", { text: "Burn stickers first, fill them in later: " }),
+            h("span", { text: "Generate a stack of permanent short URLs in one click. Tap them onto blank NFC stickers now, then record audio or set a link anytime in NFC Studio." })
+          )
+        )
+      );
+
+      sheet.appendChild(
+        h("div", { cls: "field" },
+          h("label", { text: "How many blank tags?" }),
+          h("div", { cls: "pill-group" },
+            presets.map(function (n) {
+              return h("button", {
+                cls: "pill-btn" + (state.count === n ? " active" : ""),
+                type: "button",
+                disabled: state.creating,
+                text: n + " Tags",
+                on: { click: function () { state.count = n; renderSheet(); } }
+              });
+            })
+          ),
+          h("input", {
+            type: "number",
+            min: "1",
+            max: "50",
+            value: String(state.count),
+            disabled: state.creating,
+            on: { input: function (e) { state.count = Math.max(1, Math.min(50, parseInt(e.target.value, 10) || 1)); } }
+          })
+        )
+      );
+
+      sheet.appendChild(
+        h("div", { cls: "field-row" },
+          h("div", { cls: "field" },
+            h("label", { text: "Label Prefix" }),
+            h("input", {
+              type: "text",
+              value: state.prefix,
+              placeholder: "Tag",
+              disabled: state.creating,
+              on: { input: function (e) { state.prefix = e.target.value; } }
+            })
+          ),
+          h("div", { cls: "field" },
+            h("label", { text: "Starting Number" }),
+            h("input", {
+              type: "number",
+              min: "1",
+              max: "9999",
+              value: String(state.startNum),
+              disabled: state.creating,
+              on: { input: function (e) { state.startNum = Math.max(1, parseInt(e.target.value, 10) || 1); } }
+            })
+          )
+        )
+      );
+
+      sheet.appendChild(
+        h("div", { cls: "field" },
+          h("label", { text: "Default Tag Type (you can change any tag's type later)" }),
+          h("div", { cls: "pill-group" },
+            h("button", {
+              cls: "pill-btn" + (state.type === "voice" ? " active" : ""),
+              type: "button",
+              disabled: state.creating,
+              text: "🔊 Talking Tag (record later)",
+              on: { click: function () { state.type = "voice"; renderSheet(); } }
+            }),
+            h("button", {
+              cls: "pill-btn" + (state.type === "note" ? " active" : ""),
+              type: "button",
+              disabled: state.creating,
+              text: "📝 Info Card",
+              on: { click: function () { state.type = "note"; renderSheet(); } }
+            })
+          )
+        )
+      );
+
+      sheet.appendChild(
+        h("p", {
+          style: "margin:0 0 12px;font-size:0.84rem;color:var(--nfc-muted);",
+          text: "Preview: " + previewFirst + (state.count > 1 ? " … " + previewLast : "")
+        })
+      );
+
+      if (state.creating) {
+        var pct = Math.round((state.doneCount / state.count) * 100);
+        sheet.appendChild(
+          h("div", { cls: "qt-progress-wrap" },
+            h("p", { cls: "batch-progress-note", text: "Creating " + state.doneCount + " of " + state.count + "…" }),
+            h("div", { cls: "qt-progress-track" },
+              h("div", { cls: "qt-progress-fill", style: "width:" + pct + "%;" })
+            )
+          )
+        );
+      }
+
+      sheet.appendChild(
+        h("button", {
+          cls: "btn btn-primary btn-lg",
+          style: "width:100%;",
+          type: "button",
+          disabled: state.creating,
+          text: state.creating ? "Creating Tags…" : ("✨ Generate " + state.count + " Blank Dynamic Tags"),
+          on: { click: runBatchCreate }
+        })
+      );
+
+      mountModal(sheet);
+    }
+
+    function runBatchCreate() {
+      if (state.creating) return;
+      state.creating = true;
+      state.doneCount = 0;
+      state.createdTags = [];
+      renderSheet();
+
+      var prefix = (state.prefix || "Tag").trim() || "Tag";
+      var padLen = String(state.startNum + state.count - 1).length < 2 ? 2 : String(state.startNum + state.count - 1).length;
+      function padNum(n) {
+        var s = String(n);
+        while (s.length < padLen) s = "0" + s;
+        return s;
+      }
+
+      var idx = 0;
+      function nextOne() {
+        if (idx >= state.count) {
+          state.creating = false;
+          refreshTags().then(function () {
+            toast("Created " + state.createdTags.length + " blank dynamic tags!");
+            renderSheet();
+          });
+          return;
+        }
+        var title = prefix + " " + padNum(state.startNum + idx);
+        var payload = state.type === "voice"
+          ? { speakerNote: "Ready to record — edit in NFC Studio", durationSec: 0 }
+          : { body: "Dynamic NFC tag — edit anytime in NFC Studio.", linkUrl: "", linkLabel: "" };
+        idx++;
+        api("/api/tags", {
+          method: "POST",
+          body: { type: state.type, title: title, payload: payload, transcript: "" }
+        }).then(function (res) {
+          if (res && res.tag) state.createdTags.push(res.tag);
+          state.doneCount++;
+          renderSheet();
+          nextOne();
+        }).catch(function (err) {
+          state.creating = false;
+          toast("Stopped after " + state.createdTags.length + " tags: " + (err && err.message || err));
+          refreshTags().then(renderSheet);
+        });
+      }
+      nextOne();
+    }
+
+    renderSheet();
+  }
+
+  /* ---------- Export All Links Modal ---------- */
+  function openExportModal(opts) {
+    opts = opts || {};
+    var customTags = Array.isArray(opts.customTags) ? opts.customTags : null;
+    var unwritten = getUnwrittenTags();
+    var selected = getSelectedTags();
+
+    var state = {
+      scope: customTags ? "custom" : (selected.length ? "selected" : (unwritten.length ? "unwritten" : "all")),
+      format: "urls"
+    };
+
+    function getScopedTags() {
+      if (state.scope === "custom" && customTags) return customTags;
+      if (state.scope === "selected") return getSelectedTags();
+      if (state.scope === "unwritten") return getUnwrittenTags();
+      return S.tags.slice();
+    }
+
+    function renderSheet() {
+      var list = getScopedTags();
+      var previewText = buildFormattedLinks(list, state.format);
+      var unwrittenCount = getUnwrittenTags().length;
+      var selectedCount = getSelectedTags().length;
+      var canShare = typeof navigator.share === "function";
+
+      var scopePills = [];
+      if (customTags) {
+        scopePills.push(h("button", {
+          cls: "pill-btn" + (state.scope === "custom" ? " active" : ""),
+          type: "button",
+          text: opts.customLabel || ("Batch (" + customTags.length + ")"),
+          on: { click: function () { state.scope = "custom"; renderSheet(); } }
+        }));
+      }
+      scopePills.push(
+        h("button", {
+          cls: "pill-btn" + (state.scope === "unwritten" ? " active" : ""),
+          type: "button",
+          text: "Unwritten (" + unwrittenCount + ")",
+          on: { click: function () { state.scope = "unwritten"; renderSheet(); } }
+        }),
+        h("button", {
+          cls: "pill-btn" + (state.scope === "all" ? " active" : ""),
+          type: "button",
+          text: "All Tags (" + S.tags.length + ")",
+          on: { click: function () { state.scope = "all"; renderSheet(); } }
+        }),
+        h("button", {
+          cls: "pill-btn" + (state.scope === "selected" ? " active" : ""),
+          type: "button",
+          disabled: selectedCount === 0,
+          text: "Selected (" + selectedCount + ")",
+          on: { click: function () { state.scope = "selected"; renderSheet(); } }
+        })
+      );
+
+      var fmtPills = [
+        ["urls", "URLs only (1 per line)"],
+        ["labeled", "Label — URL"],
+        ["markdown", "Markdown"]
+      ].map(function (fp) {
+        return h("button", {
+          cls: "pill-btn" + (state.format === fp[0] ? " active" : ""),
+          type: "button",
+          text: fp[1],
+          on: { click: function () { state.format = fp[0]; renderSheet(); } }
+        });
+      });
+
+      var previewArea = h("textarea", { cls: "export-preview", readonly: true, "aria-label": "Export link preview" });
+      previewArea.value = list.length ? previewText : "(No tags match this filter)";
+
+      var sheet = h("div", { cls: "modal-sheet modal-wide", role: "dialog", "aria-modal": "true", "aria-label": "Export Tag Links" },
+        h("div", { cls: "modal-head" },
+          h("h2", { text: "⬇ Export Tag Links (" + list.length + ")" }),
+          h("button", { cls: "btn btn-sm", type: "button", text: "✕ Close", on: { click: closeModal } })
+        ),
+        h("div", { cls: "field" },
+          h("label", { text: "Which tags to export?" }),
+          h("div", { cls: "pill-group" }, scopePills)
+        ),
+        h("div", { cls: "field" },
+          h("label", { text: "Copy / Preview Format" }),
+          h("div", { cls: "pill-group" }, fmtPills),
+          previewArea
+        ),
+        h("div", { cls: "export-grid" },
+          h("button", {
+            cls: "btn btn-primary",
+            type: "button",
+            disabled: !list.length,
+            text: "📋 Copy All Links (" + list.length + ")",
+            on: { click: function () { copyText(previewText, "Copied " + list.length + " tag links!"); } }
+          }),
+          h("button", {
+            cls: "btn btn-indigo",
+            type: "button",
+            disabled: !list.length,
+            text: canShare ? "📤 Share Batch CSV (iPhone)" : "⬇ Batch NFC .csv (1 URL/row)",
+            on: {
+              click: function () {
+                if (canShare) shareBatchCsvOrLinks(list, "csv");
+                else {
+                  downloadBlob(buildBatchUrlsCsv(list), "text/csv;charset=utf-8", "nfc-batch-urls.csv");
+                  toast("Downloaded nfc-batch-urls.csv for NFC Forge / NFC Tools!");
+                }
+              }
+            }
+          }),
+          canShare
+            ? h("button", {
+                cls: "btn",
+                type: "button",
+                disabled: !list.length,
+                text: "⬇ Batch NFC .csv (1 URL/row)",
+                on: {
+                  click: function () {
+                    downloadBlob(buildBatchUrlsCsv(list), "text/csv;charset=utf-8", "nfc-batch-urls.csv");
+                    toast("Downloaded nfc-batch-urls.csv for NFC Forge / NFC Tools!");
+                  }
+                }
+              })
+            : null,
+          h("button", {
+            cls: "btn",
+            type: "button",
+            disabled: !list.length,
+            text: "⬇ Full Spreadsheet .csv",
+            on: {
+              click: function () {
+                downloadBlob(buildFullCsv(list), "text/csv;charset=utf-8", "nfc-tags-full.csv");
+                toast("Downloaded nfc-tags-full.csv");
+              }
+            }
+          }),
+          h("button", {
+            cls: "btn",
+            type: "button",
+            disabled: !list.length,
+            text: "⬇ Download .txt",
+            on: {
+              click: function () {
+                downloadBlob(buildFormattedLinks(list, "urls") + "\n", "text/plain;charset=utf-8", "nfc-links.txt");
+                toast("Downloaded nfc-links.txt");
+              }
+            }
+          }),
+          h("button", {
+            cls: "btn",
+            type: "button",
+            disabled: !list.length,
+            text: "⬇ Download .json",
+            on: {
+              click: function () {
+                var manifest = list.map(function (t) {
+                  return { id: t.id, title: t.title, type: t.type, shortUrl: t.shortUrl, written: isWritten(t.id), updatedAt: t.updatedAt };
+                });
+                downloadBlob(JSON.stringify(manifest, null, 2), "application/json;charset=utf-8", "nfc-tags.json");
+                toast("Downloaded nfc-tags.json");
+              }
+            }
+          })
+        ),
+        canShare
+          ? h("div", { style: "margin-bottom:12px;" },
+              h("button", {
+                cls: "btn btn-sm",
+                style: "width:100%;",
+                type: "button",
+                disabled: !list.length,
+                text: "📤 Share Plain Link List to Notes / Messages",
+                on: { click: function () { shareBatchCsvOrLinks(list, "text"); } }
+              })
+            )
+          : null,
+        h("div", { cls: "write-section" },
+          h("h3", { text: "🍎 Fastest Way to Batch-Tap This CSV on iPhone ($0)" }),
+          h("ol", {},
+            h("li", { text: 'Tap "Batch NFC .csv (1 URL/row)" or "Share Batch CSV" above and save to Files on your iPhone.' }),
+            h("li", { text: 'Open the free, ad-free "NFC Forge" app → tap Batch Write from CSV → pick nfc-batch-urls.csv.' }),
+            h("li", { text: "Hold one blank NFC sticker after another to the top of your iPhone — NFC Forge automatically reopens the scanner for the next row and verifies every tag!" })
+          ),
+          h("div", { cls: "tag-actions" },
+            h("a", { cls: "btn btn-sm btn-primary", href: NFC_FORGE_URL, target: "_blank", rel: "noopener noreferrer", text: "Get Free NFC Forge ↗" }),
+            h("a", { cls: "btn btn-sm", href: NFC_TOOLS_URL, target: "_blank", rel: "noopener noreferrer", text: "Get Free NFC Tools ↗" }),
+            h("button", {
+              cls: "btn btn-sm",
+              type: "button",
+              disabled: !list.length,
+              text: "⚡ Open Quick-Tap Queue",
+              on: { click: function () { openQuickTapModal({ customTags: list }); } }
+            })
+          )
+        )
+      );
+
+      mountModal(sheet);
+    }
+
+    renderSheet();
+  }
+
+  /* ---------- Quick-Tap Write Queue Modal ---------- */
+  function openQuickTapModal(opts) {
+    opts = opts || {};
     var hasWebNfc = typeof window.NDEFReader === "function";
-    var shortcutUrl = "shortcuts://run-shortcut?name=" + encodeURIComponent("Write NFC Tag") + "&input=text&text=" + encodeURIComponent(tag.shortUrl);
+    var customTags = Array.isArray(opts.customTags) ? opts.customTags : null;
+    var selected = getSelectedTags();
+    var unwritten = getUnwrittenTags();
+
+    var state = {
+      scope: customTags ? "custom" : (selected.length ? "selected" : (unwritten.length ? "unwritten" : "all")),
+      queue: [],
+      index: 0,
+      statusMsg: ""
+    };
+
+    function rebuildQueue(resetIndex) {
+      if (state.scope === "custom" && customTags) state.queue = customTags.slice();
+      else if (state.scope === "selected") state.queue = getSelectedTags();
+      else if (state.scope === "unwritten") state.queue = getUnwrittenTags();
+      else state.queue = S.tags.slice();
+      if (resetIndex || state.index >= state.queue.length) state.index = 0;
+    }
+    rebuildQueue(true);
+
+    function writtenInQueueCount() {
+      return state.queue.filter(function (t) { return isWritten(t.id); }).length;
+    }
+
+    function stopAutoWrite() {
+      S.qtAutoRunning = false;
+      S.qtAutoSession++;
+      state.statusMsg = "Auto-write paused.";
+      renderSheet();
+    }
+
+    function startAndroidAutoWrite() {
+      if (!hasWebNfc || !state.queue.length) return;
+      S.qtAutoRunning = true;
+      var mySession = ++S.qtAutoSession;
+      state.statusMsg = "Hold sticker to the back of your phone for " + state.queue[state.index].title + "…";
+      renderSheet();
+
+      function writeCurrentLoop() {
+        if (!S.qtAutoRunning || S.qtAutoSession !== mySession) return;
+        var tag = state.queue[state.index];
+        if (!tag) {
+          S.qtAutoRunning = false;
+          state.statusMsg = "✅ Queue complete!";
+          renderSheet();
+          return;
+        }
+        state.statusMsg = "📡 Waiting for sticker (" + (state.index + 1) + "/" + state.queue.length + "): " + tag.title + "…";
+        var statusNode = document.getElementById("qt-status-msg");
+        if (statusNode) statusNode.textContent = state.statusMsg;
+
+        try {
+          var ndef = new window.NDEFReader();
+          ndef.write({ records: [{ recordType: "url", data: tag.shortUrl }] }).then(function () {
+            if (!S.qtAutoRunning || S.qtAutoSession !== mySession) return;
+            playSuccessTone();
+            setWritten(tag.id, true, true);
+            toast("✅ Written: " + tag.title);
+            if (state.index + 1 < state.queue.length) {
+              state.index++;
+              state.statusMsg = "✅ Written! Lift sticker — ready for " + state.queue[state.index].title + " in 1s…";
+              renderSheet();
+              setTimeout(writeCurrentLoop, 1100);
+            } else {
+              S.qtAutoRunning = false;
+              state.statusMsg = "🎉 All " + state.queue.length + " tags written!";
+              render();
+              renderSheet();
+            }
+          }).catch(function (err) {
+            if (!S.qtAutoRunning || S.qtAutoSession !== mySession) return;
+            S.qtAutoRunning = false;
+            state.statusMsg = "Write stopped: " + (err && err.message || err);
+            renderSheet();
+          });
+        } catch (e) {
+          S.qtAutoRunning = false;
+          state.statusMsg = "Web NFC error: " + (e && e.message || e);
+          renderSheet();
+        }
+      }
+
+      writeCurrentLoop();
+    }
+
+    function renderSheet() {
+      var total = state.queue.length;
+      var doneCount = writtenInQueueCount();
+      var allDone = total > 0 && doneCount === total;
+      var tag = state.queue[state.index] || null;
+      var pct = total ? Math.round((doneCount / total) * 100) : 0;
+
+      var scopePills = [];
+      if (customTags) {
+        scopePills.push(h("button", {
+          cls: "pill-btn" + (state.scope === "custom" ? " active" : ""),
+          type: "button",
+          text: "Batch (" + customTags.length + ")",
+          on: { click: function () { state.scope = "custom"; rebuildQueue(true); renderSheet(); } }
+        }));
+      }
+      scopePills.push(
+        h("button", {
+          cls: "pill-btn" + (state.scope === "unwritten" ? " active" : ""),
+          type: "button",
+          text: "Unwritten (" + getUnwrittenTags().length + ")",
+          on: { click: function () { state.scope = "unwritten"; rebuildQueue(true); renderSheet(); } }
+        }),
+        h("button", {
+          cls: "pill-btn" + (state.scope === "all" ? " active" : ""),
+          type: "button",
+          text: "All (" + S.tags.length + ")",
+          on: { click: function () { state.scope = "all"; rebuildQueue(true); renderSheet(); } }
+        }),
+        h("button", {
+          cls: "pill-btn" + (state.scope === "selected" ? " active" : ""),
+          type: "button",
+          disabled: getSelectedTags().length === 0,
+          text: "Selected (" + getSelectedTags().length + ")",
+          on: { click: function () { state.scope = "selected"; rebuildQueue(true); renderSheet(); } }
+        })
+      );
+
+      var sheet = h("div", { cls: "modal-sheet modal-wide", role: "dialog", "aria-modal": "true", "aria-label": "Quick-Tap Write Queue" },
+        h("div", { cls: "modal-head" },
+          h("h2", { text: "⚡ Quick-Tap Write Queue" }),
+          h("button", { cls: "btn btn-sm", type: "button", text: "✕ Close", on: { click: closeModal } })
+        ),
+        h("div", { cls: "pill-group" }, scopePills)
+      );
+
+      if (!total) {
+        sheet.appendChild(
+          h("div", { cls: "qt-done-box" },
+            h("div", { cls: "es-icon", text: "✅" }),
+            h("h3", { text: state.scope === "unwritten" ? "All tags are marked Written!" : "No tags in this queue" }),
+            h("p", { text: state.scope === "unwritten" ? "Create more tags with + Batch Blank Tags, or switch to All Tags above to rewrite existing ones." : "Create a tag or generate a batch of blank tags first." }),
+            h("div", { cls: "tag-actions", style: "justify-content:center;" },
+              h("button", { cls: "btn btn-primary", type: "button", text: "➕ Batch Blank Tags", on: { click: openBatchCreateModal } }),
+              S.tags.length
+                ? h("button", { cls: "btn", type: "button", text: "Show All Tags", on: { click: function () { state.scope = "all"; rebuildQueue(true); renderSheet(); } } })
+                : null
+            )
+          )
+        );
+        mountModal(sheet);
+        return;
+      }
+
+      sheet.appendChild(
+        h("div", { cls: "qt-progress-wrap" },
+          h("div", { cls: "qt-progress-meta" },
+            h("span", { text: "Tag " + (state.index + 1) + " of " + total }),
+            h("span", { text: "Written: " + doneCount + " / " + total + " (" + pct + "%)" })
+          ),
+          h("div", { cls: "qt-progress-track" },
+            h("div", { cls: "qt-progress-fill", style: "width:" + pct + "%;" })
+          )
+        )
+      );
+
+      var meta = TYPE_META[tag.type] || { icon: "📡", label: tag.type };
+      var tagWritten = isWritten(tag.id);
+      var qrSvg = window.WdQR ? WdQR.toSvg(tag.shortUrl, { quiet: 3 }) : "";
+
+      var stage = h("div", { cls: "qt-stage" },
+        h("div", { cls: "qt-stage-top" },
+          h("div", { cls: "qt-stage-info" },
+            h("div", { cls: "tag-badges-row" },
+              h("span", { cls: "tag-badge", text: meta.icon + " " + meta.label }),
+              h("button", {
+                cls: "written-toggle" + (tagWritten ? " is-written" : ""),
+                type: "button",
+                text: tagWritten ? "Written ✓" : "Not written",
+                on: {
+                  click: function () {
+                    setWritten(tag.id, !tagWritten, true);
+                    render();
+                    renderSheet();
+                  }
+                }
+              })
+            ),
+            h("h3", { cls: "qt-stage-title", text: tag.title }),
+            h("div", { cls: "tag-url-row", style: "margin:6px 0 0;" },
+              h("code", { cls: "tag-url-code", text: tag.shortUrl })
+            )
+          ),
+          h("div", { cls: "qt-qr", html: qrSvg })
+        ),
+        // Android Chrome Auto-Advance Web NFC
+        hasWebNfc
+          ? h("button", {
+              cls: S.qtAutoRunning ? "btn btn-danger btn-lg qt-primary-cta" : "btn btn-green btn-lg qt-primary-cta",
+              type: "button",
+              text: S.qtAutoRunning ? "⏹ Stop Auto-Advance Web NFC" : "📡 Start Auto-Advance Web NFC (Android)",
+              on: { click: S.qtAutoRunning ? stopAutoWrite : startAndroidAutoWrite }
+            })
+          : null,
+        // Universal 1-Tap Copy & Mark Written -> Next (fast iPhone App Switcher flow!)
+        h("button", {
+          cls: "btn btn-primary btn-lg qt-primary-cta",
+          type: "button",
+          text: state.index + 1 < total
+            ? "📋 Copy URL & Mark Written → Next (" + (state.index + 2) + "/" + total + ")"
+            : "📋 Copy URL & Mark Written ✓ (Finish)",
+          on: {
+            click: function () {
+              copyText(tag.shortUrl, "Copied " + tag.title + " & marked Written ✓");
+              setWritten(tag.id, true, true);
+              render();
+              if (state.index + 1 < total) {
+                state.index++;
+              } else {
+                state.statusMsg = "🎉 All " + total + " tags in this queue are marked Written!";
+              }
+              renderSheet();
+            }
+          }
+        }),
+        state.statusMsg ? h("p", { id: "qt-status-msg", cls: "write-status", text: state.statusMsg }) : null,
+        h("div", { cls: "qt-nav-row" },
+          h("button", {
+            cls: "btn btn-sm",
+            type: "button",
+            disabled: state.index === 0,
+            text: "← Prev",
+            on: { click: function () { state.index = Math.max(0, state.index - 1); state.statusMsg = ""; renderSheet(); } }
+          }),
+          h("button", {
+            cls: "btn btn-sm",
+            type: "button",
+            text: "📋 Copy Only",
+            on: { click: function () { copyText(tag.shortUrl, "Copied " + tag.shortUrl); } }
+          }),
+          h("button", {
+            cls: "btn btn-sm",
+            type: "button",
+            disabled: state.index + 1 >= total,
+            text: "Skip →",
+            on: { click: function () { state.index = Math.min(total - 1, state.index + 1); state.statusMsg = ""; renderSheet(); } }
+          })
+        )
+      );
+
+      sheet.appendChild(stage);
+
+      if (allDone) {
+        sheet.appendChild(
+          h("div", { cls: "superpower-banner", style: "margin-bottom:12px;" },
+            h("span", { cls: "sp-icon", text: "🎉" }),
+            h("div", {},
+              h("strong", { text: "Queue Complete! " }),
+              h("span", { text: "Every tag in this queue is marked Written ✓. You can edit any tag's audio or destination live anytime without rewriting the sticker." })
+            )
+          )
+        );
+      }
+
+      // Verified Free iPhone Rapid Instructions right inside the queue
+      sheet.appendChild(
+        h("div", { cls: "write-section" },
+          h("h3", { text: "🍎 Fastest Free iPhone Workflows (No Broken Shortcuts)" }),
+          h("p", {},
+            h("strong", { text: "Stack of 5+ stickers: " }),
+            "Export this queue as a Batch CSV and import it into free, ad-free ",
+            h("strong", { text: "NFC Forge" }),
+            " — tap sticker after sticker while the scanner auto-reopens."
+          ),
+          h("p", {},
+            h("strong", { text: "1–5 stickers: " }),
+            "Tap ",
+            h("strong", { text: "Copy URL & Mark Written → Next" }),
+            " above, swipe to free ",
+            h("strong", { text: "NFC Tools" }),
+            " (Write → URL/URI → Paste → Write) or ",
+            h("strong", { text: "NXP TagWriter" }),
+            ", then swipe back (~3 sec/tag)."
+          ),
+          h("div", { cls: "tag-actions" },
+            h("button", {
+              cls: "btn btn-sm btn-indigo",
+              type: "button",
+              text: "⬇ Export Queue as Batch CSV",
+              on: {
+                click: function () {
+                  if (typeof navigator.share === "function") shareBatchCsvOrLinks(state.queue, "csv");
+                  else {
+                    downloadBlob(buildBatchUrlsCsv(state.queue), "text/csv;charset=utf-8", "nfc-batch-urls.csv");
+                    toast("Downloaded nfc-batch-urls.csv (" + state.queue.length + " tags)");
+                  }
+                }
+              }
+            }),
+            h("a", { cls: "btn btn-sm", href: NFC_FORGE_URL, target: "_blank", rel: "noopener noreferrer", text: "NFC Forge (Free) ↗" }),
+            h("a", { cls: "btn btn-sm", href: NFC_TOOLS_URL, target: "_blank", rel: "noopener noreferrer", text: "NFC Tools (Free) ↗" }),
+            h("a", { cls: "btn btn-sm", href: NXP_TAGWRITER_URL, target: "_blank", rel: "noopener noreferrer", text: "NXP TagWriter (Free) ↗" })
+          )
+        )
+      );
+
+      mountModal(sheet);
+    }
+
+    renderSheet();
+  }
+
+  /* ---------- Write Single Tag Modal & Setup Guide ---------- */
+  function openWriteModal(tag) {
+    var hasWebNfc = typeof window.NDEFReader === "function";
     var statusEl = h("p", { cls: "write-status", text: "" });
+    var writtenBtn = h("button", {
+      cls: "btn btn-sm " + (isWritten(tag.id) ? "btn-green" : ""),
+      type: "button",
+      text: isWritten(tag.id) ? "✓ Marked Written" : "Mark as Written ✓",
+      on: {
+        click: function () {
+          var next = !isWritten(tag.id);
+          setWritten(tag.id, next);
+          writtenBtn.textContent = next ? "✓ Marked Written" : "Mark as Written ✓";
+          writtenBtn.className = "btn btn-sm " + (next ? "btn-green" : "");
+          toast(next ? "Marked Written ✓" : "Marked Not written");
+        }
+      }
+    });
 
     function writeWithWebNfc() {
       if (!hasWebNfc) {
-        statusEl.textContent = "Direct Web NFC requires Android Chrome. Use the iPhone Shortcut or NFC Tools below.";
+        statusEl.textContent = "Direct Web NFC requires Android Chrome. On iPhone, use free NFC Tools, NXP TagWriter, or NFC Forge below.";
         return;
       }
       statusEl.textContent = "Hold a blank NFC sticker to the back of your Android phone…";
       try {
         var ndef = new window.NDEFReader();
         ndef.write({ records: [{ recordType: "url", data: tag.shortUrl }] }).then(function () {
+          playSuccessTone();
+          setWritten(tag.id, true);
+          writtenBtn.textContent = "✓ Marked Written";
+          writtenBtn.className = "btn btn-sm btn-green";
           statusEl.textContent = "✅ Written! Tap the sticker anytime to test it.";
           toast("NFC tag written!");
         }).catch(function (err) {
@@ -548,14 +1495,42 @@
           h("span", { text: "This permanent short URL fits on any NTAG213/215/216 sticker. Later, re-record or edit the tag here and the sticker updates instantly without rewriting." })
         )
       ),
-      h("div", { cls: "tag-url-row", style: "margin-bottom:14px;" },
+      h("div", { cls: "tag-url-row", style: "margin-bottom:10px;" },
         h("code", { cls: "tag-url-code", text: tag.shortUrl }),
         h("button", { cls: "btn btn-sm btn-primary", type: "button", text: "Copy URL", on: { click: function () { copyText(tag.shortUrl, "Tag URL copied!"); } } })
+      ),
+      h("div", { cls: "tag-actions", style: "margin-bottom:14px;" },
+        writtenBtn,
+        h("button", { cls: "btn btn-sm btn-indigo", type: "button", text: "⚡ Open Quick-Tap Queue", on: { click: function () { openQuickTapModal(); } } })
+      ),
+      // iPhone Single-Tag Free Writers (Verified)
+      h("div", { cls: "write-section" },
+        h("h3", { text: "🍎 iPhone (100% Free) — NFC Tools or NXP TagWriter" }),
+        h("p", { text: "Works on every iPhone with NFC (iPhone 7/XS and newer). No paid developer account or Shortcuts needed." }),
+        h("ol", {},
+          h("li", { text: 'Tap "Copy URL" above.' }),
+          h("li", { text: 'In NFC Tools: Write → Add a record → URL / URI → Paste → OK → Write. (Or in NXP TagWriter: Write tags → New dataset → Link → Paste → Save & Write.)' }),
+          h("li", { text: 'Hold the top edge of your iPhone to the NFC sticker, then tap "Mark as Written ✓" above.' })
+        ),
+        h("div", { cls: "tag-actions" },
+          h("button", { cls: "btn btn-sm btn-primary", type: "button", text: "📋 Copy Tag URL", on: { click: function () { copyText(tag.shortUrl, "Tag URL copied!"); } } }),
+          h("a", { cls: "btn btn-sm", href: NFC_TOOLS_URL, target: "_blank", rel: "noopener noreferrer", text: "Get Free NFC Tools ↗" }),
+          h("a", { cls: "btn btn-sm", href: NXP_TAGWRITER_URL, target: "_blank", rel: "noopener noreferrer", text: "Get Free NXP TagWriter ↗" })
+        )
+      ),
+      // iPhone Batch CSV Option
+      h("div", { cls: "write-section" },
+        h("h3", { text: "📚 Writing Multiple Tags on iPhone? Use Batch CSV ($0)" }),
+        h("p", { text: "Export all your unwritten links as a 1-column CSV and batch-tap them back-to-back in free, ad-free NFC Forge (no in-app purchases)." }),
+        h("div", { cls: "tag-actions" },
+          h("button", { cls: "btn btn-sm btn-indigo", type: "button", text: "⬇ Export Links / Batch CSV", on: { click: function () { openExportModal(); } } }),
+          h("a", { cls: "btn btn-sm", href: NFC_FORGE_URL, target: "_blank", rel: "noopener noreferrer", text: "Get Free NFC Forge ↗" })
+        )
       ),
       // Android Web NFC
       h("div", { cls: "write-section" },
         h("h3", { text: "🤖 Android Chrome — 1-Tap Direct Write" }),
-        h("p", { text: hasWebNfc ? "Web NFC is ready on this device. Tap below and hold your sticker to the phone." : "Open this page in Chrome on Android for 1-tap direct NFC writing with zero extra apps." }),
+        h("p", { text: hasWebNfc ? "Web NFC is ready on this device. Tap below and hold your sticker to the phone." : "Open this page in Chrome on Android for 1-tap direct NFC writing (or Auto-Advance Queue for stacks)." }),
         h("button", {
           cls: "btn btn-green",
           type: "button",
@@ -564,37 +1539,6 @@
           on: { click: writeWithWebNfc }
         }),
         statusEl
-      ),
-      // iPhone 1-Tap Shortcut
-      h("div", { cls: "write-section" },
-        h("h3", { text: "🍎 iPhone — 1-Tap Shortcut (100% Free, iOS 26+)" }),
-        h("p", { text: "Uses Apple Shortcuts + the free Actions app by Sindre Sorhus (no $99 Apple Developer account needed)." }),
-        h("div", { cls: "tag-actions", style: "margin-bottom:8px;" },
-          h("a", { cls: "btn btn-primary", href: shortcutUrl, text: "📲 Write via iPhone Shortcut" }),
-          h("a", { cls: "btn btn-sm", href: ACTIONS_APP_URL, target: "_blank", rel: "noopener noreferrer", text: "Get Free Actions App ↗" })
-        ),
-        h("details", {},
-          h("summary", { style: "cursor:pointer;font-size:0.83rem;font-weight:700;color:var(--nfc-accent);", text: "1-minute one-time Shortcut setup" }),
-          h("ol", {},
-            h("li", { text: 'Install the free "Actions" app by Sindre Sorhus from the App Store and open it once.' }),
-            h("li", { text: 'Open Apple Shortcuts → tap + → name the shortcut exactly: Write NFC Tag' }),
-            h("li", { text: 'Add action "Write NFC Tag" (from Actions), set its value to "Shortcut Input", type URL. Done! Now the button above writes any tag in 1 tap.' })
-          )
-        )
-      ),
-      // iPhone Universal Free Fallback (NFC Tools)
-      h("div", { cls: "write-section" },
-        h("h3", { text: "📱 iPhone (Any iOS) — Free NFC Tools App" }),
-        h("p", { text: "Works on every iPhone with NFC (iPhone 7/XS and newer) using the free NFC Tools app by wakdev." }),
-        h("ol", {},
-          h("li", { text: 'Tap "Copy URL" above.' }),
-          h("li", { text: 'Open NFC Tools → Write → Add a record → URL / URI → Paste → OK.' }),
-          h("li", { text: 'Tap Write and hold the top of your iPhone to the NFC sticker.' })
-        ),
-        h("div", { cls: "tag-actions" },
-          h("button", { cls: "btn btn-sm", type: "button", text: "📋 Copy Tag URL", on: { click: function () { copyText(tag.shortUrl, "Tag URL copied for NFC Tools!"); } } }),
-          h("a", { cls: "btn btn-sm", href: NFC_TOOLS_URL, target: "_blank", rel: "noopener noreferrer", text: "Get Free NFC Tools ↗" })
-        )
       ),
       // QR Code Fallback
       h("div", { cls: "write-section" },
@@ -612,18 +1556,10 @@
       )
     );
 
-    var backdrop = h("div", {
-      cls: "modal-backdrop",
-      on: { click: function (e) { if (e.target === backdrop) closeModal(); } }
-    }, sheet);
-    root.appendChild(backdrop);
+    mountModal(sheet);
   }
 
   function openSetupGuideModal() {
-    var root = document.getElementById("nfc-modal-root");
-    if (!root) return;
-    clear(root);
-
     var sheet = h("div", { cls: "modal-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Free NFC Setup Guide" },
       h("div", { cls: "modal-head" },
         h("h2", { text: "How to Write NFC Tags for $0" }),
@@ -631,38 +1567,48 @@
       ),
       h("div", { cls: "write-section" },
         h("h3", { text: "Why this costs $0 (no $99 Apple Developer account)" }),
-        h("p", { text: "Safari on iPhone can't write NFC tags directly, and a free Apple ID can't sign Core NFC apps. NFC Studio solves this two ways:" }),
+        h("p", { text: "Safari on iPhone can't write NFC tags directly, and a free Apple ID can't sign Core NFC apps. NFC Studio solves this cleanly:" }),
         h("ol", {},
           h("li", { text: "Every tag gets a permanent short URL hosted free on Cloudflare Workers. Anyone who taps your tag hears the audio or sees the card with ZERO app install." }),
-          h("li", { text: "You only write that short URL to a blank NTAG sticker ONCE (using the free iPhone Shortcut + Actions app, free NFC Tools, or Android Chrome). After that, you can re-record audio or edit links right here anytime without ever rewriting the sticker!" })
+          h("li", { text: "You only write that short URL to a blank NTAG sticker ONCE (using a 100% free iPhone app below, or Android Chrome). After that, you can re-record audio or edit links right here anytime without ever rewriting the sticker!" })
         )
       ),
       h("div", { cls: "write-section" },
-        h("h3", { text: "🍎 Option A: iPhone 1-Tap Shortcut (iOS 26+, Free)" }),
+        h("h3", { text: "🍎 Option A: Batch-Tap a Stack on iPhone — Free NFC Forge (CSV)" }),
+        h("p", { text: "Best when writing 5+ stickers at once. NFC Forge is 100% free, open-source, with no ads or in-app purchases." }),
         h("ol", {},
-          h("li", { text: 'Install the free "Actions" app by Sindre Sorhus from the App Store and open it once.' }),
-          h("li", { text: 'In Apple Shortcuts, tap + and name the new shortcut exactly: Write NFC Tag' }),
-          h("li", { text: 'Add the "Write NFC Tag" action (from Actions) and pass "Shortcut Input" as a URL.' }),
-          h("li", { text: 'Back in NFC Studio, tap "Write to NFC" → "Write via iPhone Shortcut" on any tag!' })
+          h("li", { text: 'Use "+ Batch Blank Tags" to generate 5, 10, or 20 permanent short URLs in one click.' }),
+          h("li", { text: 'Tap "Export Links" → "Batch NFC .csv (1 URL/row)" (or "Share Batch CSV") and save to Files.' }),
+          h("li", { text: 'Open NFC Forge → Batch Write from CSV → pick the CSV → tap blank stickers one after another (the scanner reopens automatically and verifies every tag).' })
         ),
-        h("a", { cls: "btn btn-sm btn-primary", href: ACTIONS_APP_URL, target: "_blank", rel: "noopener noreferrer", text: "Open Actions on App Store ↗" })
+        h("div", { cls: "tag-actions" },
+          h("a", { cls: "btn btn-sm btn-primary", href: NFC_FORGE_URL, target: "_blank", rel: "noopener noreferrer", text: "Open NFC Forge on App Store ↗" }),
+          h("button", { cls: "btn btn-sm", type: "button", text: "⬇ Export Links Now", on: { click: function () { openExportModal(); } } })
+        )
       ),
       h("div", { cls: "write-section" },
-        h("h3", { text: "📱 Option B: Free NFC Tools App (Any iPhone)" }),
-        h("p", { text: "Works on any iOS version: tap Copy URL on any tag → open NFC Tools → Write → Add a record → URL / URI → Paste → Write." }),
-        h("a", { cls: "btn btn-sm", href: NFC_TOOLS_URL, target: "_blank", rel: "noopener noreferrer", text: "Open NFC Tools on App Store ↗" })
+        h("h3", { text: "📱 Option B: Quick Single Tags on iPhone — Free NFC Tools or NXP TagWriter" }),
+        h("p", { text: "Both are free on any iPhone with NFC. Use Quick-Tap Queue's Copy URL & Next button to swipe between Safari and either app (~3 seconds per tag):" }),
+        h("ol", {},
+          h("li", { text: 'NFC Tools (by wakdev): Write → Add a record → URL / URI → Paste → OK → Write. (v3.4+ also added CSV Import.)' }),
+          h("li", { text: 'NFC TagWriter by NXP (100% free, no IAP): Write tags → New dataset → Link → Paste → Save & Write.' })
+        ),
+        h("div", { cls: "tag-actions" },
+          h("a", { cls: "btn btn-sm", href: NFC_TOOLS_URL, target: "_blank", rel: "noopener noreferrer", text: "NFC Tools (Free) ↗" }),
+          h("a", { cls: "btn btn-sm", href: NXP_TAGWRITER_URL, target: "_blank", rel: "noopener noreferrer", text: "NXP TagWriter (Free) ↗" })
+        )
       ),
       h("div", { cls: "write-section" },
-        h("h3", { text: "🤖 Option C: Android Chrome (Direct 1-Tap)" }),
-        h("p", { text: "Just open warrendaisey.com/nfc/ in Chrome on Android and tap Write to NFC Tag — Web NFC writes directly with no extra app." })
+        h("h3", { text: "🤖 Option C: Android Chrome — Auto-Advance Web NFC" }),
+        h("p", { text: "Open warrendaisey.com/nfc/ in Chrome on Android and open Quick-Tap Queue → Start Auto-Advance Web NFC to tap sticker after sticker with zero extra apps." })
+      ),
+      h("details", { cls: "write-section" },
+        h("summary", { style: "cursor:pointer;font-size:0.86rem;font-weight:700;color:var(--nfc-muted);", text: "Why isn't Apple Shortcuts + Actions recommended here?" }),
+        h("p", { style: "margin-top:8px;", text: 'In Sindre Sorhus\'s Actions app, there is no action named "Write NFC Tag" — it is listed as "Read/Write NFC Tag" (and defaults to Read until toggled), which makes it easy to miss in Shortcuts. Using free NFC Forge (CSV batch) or NFC Tools / NXP TagWriter is faster, works on every iPhone, and requires zero Shortcuts setup.' })
       )
     );
 
-    var backdrop = h("div", {
-      cls: "modal-backdrop",
-      on: { click: function (e) { if (e.target === backdrop) closeModal(); } }
-    }, sheet);
-    root.appendChild(backdrop);
+    mountModal(sheet);
   }
 
   /* ---------- Render ---------- */
@@ -838,9 +1784,11 @@
 
   function renderTagCard(tag) {
     var meta = TYPE_META[tag.type] || { icon: "📡", label: tag.type };
+    var written = isWritten(tag.id);
+    var selected = Boolean(S.selectedIds[tag.id]);
     var excerpt = "";
     if (tag.type === "voice") {
-      excerpt = tag.transcript ? '“' + tag.transcript + '”' : (tag.audioBytes ? "Voice recording (" + Math.round(tag.audioBytes / 1024) + " KB)" : "No audio recorded yet.");
+      excerpt = tag.transcript ? '“' + tag.transcript + '”' : (tag.audioBytes ? "Voice recording (" + Math.round(tag.audioBytes / 1024) + " KB)" : "Blank Talking Tag — tap Re-record / Edit anytime to add voice.");
     } else if (tag.type === "redirect") {
       excerpt = "→ " + ((tag.payload && tag.payload.targetUrl) || "");
     } else if (tag.type === "note") {
@@ -853,11 +1801,37 @@
       excerpt = "SSID: " + (w.ssid || "") + " (" + (w.security === "nopass" ? "Open" : w.security || "WPA") + ")";
     }
 
-    return h("article", { cls: "tag-card" },
+    var checkbox = h("input", {
+      cls: "tag-select-check",
+      type: "checkbox",
+      "aria-label": "Select " + tag.title,
+      on: {
+        change: function (e) {
+          if (e.target.checked) S.selectedIds[tag.id] = true;
+          else delete S.selectedIds[tag.id];
+          render();
+        }
+      }
+    });
+    checkbox.checked = selected;
+
+    return h("article", { cls: "tag-card" + (selected ? " is-selected" : "") },
       h("div", { cls: "tag-top" },
-        h("div", { cls: "tag-title-wrap" },
-          h("div", { cls: "tag-badge", text: meta.icon + " " + meta.label }),
-          h("h3", { cls: "tag-name", text: tag.title })
+        h("div", { cls: "tag-title-head" },
+          checkbox,
+          h("div", { cls: "tag-title-wrap" },
+            h("div", { cls: "tag-badges-row" },
+              h("span", { cls: "tag-badge", text: meta.icon + " " + meta.label }),
+              h("button", {
+                cls: "written-toggle" + (written ? " is-written" : ""),
+                type: "button",
+                title: "Toggle whether you've written this link onto a physical NFC sticker",
+                text: written ? "Written ✓" : "Not written",
+                on: { click: function () { toggleWritten(tag.id); } }
+              })
+            ),
+            h("h3", { cls: "tag-name", text: tag.title })
+          )
         ),
         h("div", { cls: "tag-meta" },
           h("div", { text: tag.scanCount + (tag.scanCount === 1 ? " scan" : " scans") }),
@@ -884,19 +1858,45 @@
   function renderLibrary() {
     var q = S.search.trim().toLowerCase();
     var filtered = S.tags.filter(function (t) {
-      if (S.filterType !== "all" && t.type !== S.filterType) return false;
+      if (S.filterType === "unwritten" && isWritten(t.id)) return false;
+      if (S.filterType !== "all" && S.filterType !== "unwritten" && t.type !== S.filterType) return false;
       if (!q) return true;
       var hay = (t.title + " " + t.transcript + " " + t.id + " " + JSON.stringify(t.payload || {})).toLowerCase();
       return hay.indexOf(q) >= 0;
     });
 
-    var filters = [["all", "All (" + S.tags.length + ")"], ["voice", "🔊 Talking"], ["redirect", "🔗 Links"], ["note", "📝 Notes"], ["vcard", "👤 Contacts"], ["wifi", "📶 Wi-Fi"]];
+    var unwrittenCount = getUnwrittenTags().length;
+    var selectedCount = getSelectedCount();
+    var filters = [
+      ["all", "All (" + S.tags.length + ")"],
+      ["unwritten", "⏳ Not written (" + unwrittenCount + ")"],
+      ["voice", "🔊 Talking"],
+      ["redirect", "🔗 Links"],
+      ["note", "📝 Notes"],
+      ["vcard", "👤 Contacts"],
+      ["wifi", "📶 Wi-Fi"]
+    ];
 
     return h("section", { cls: "card" },
       h("h2", { cls: "card-title" },
         h("span", { text: "Your Dynamic NFC Tags" }),
         h("button", { cls: "btn btn-sm", type: "button", text: S.loading ? "Syncing…" : "↻ Refresh", on: { click: refreshTags } })
       ),
+      h("div", { cls: "batch-bar" },
+        h("button", { cls: "btn btn-sm btn-primary", type: "button", text: "➕ Batch Blank Tags", on: { click: openBatchCreateModal } }),
+        h("button", { cls: "btn btn-sm btn-indigo", type: "button", disabled: !S.tags.length, text: "⚡ Quick-Tap Queue", on: { click: function () { openQuickTapModal(); } } }),
+        h("button", { cls: "btn btn-sm", type: "button", disabled: !S.tags.length, text: "⬇ Export Links / CSV", on: { click: function () { openExportModal(); } } })
+      ),
+      selectedCount > 0
+        ? h("div", { cls: "selection-bar" },
+            h("span", { text: selectedCount + " tag" + (selectedCount === 1 ? "" : "s") + " selected" }),
+            h("div", { cls: "tag-actions" },
+              h("button", { cls: "btn btn-sm btn-indigo", type: "button", text: "⚡ Quick-Tap Selected", on: { click: function () { openQuickTapModal(); } } }),
+              h("button", { cls: "btn btn-sm btn-primary", type: "button", text: "⬇ Export Selected", on: { click: function () { openExportModal(); } } }),
+              h("button", { cls: "btn btn-sm", type: "button", text: "Clear", on: { click: function () { S.selectedIds = {}; render(); } } })
+            )
+          )
+        : null,
       h("div", { cls: "lib-toolbar" },
         h("input", {
           cls: "lib-search",
@@ -919,7 +1919,7 @@
         : h("div", { cls: "empty-state" },
             h("div", { cls: "es-icon", text: "📡" }),
             h("h3", { text: S.tags.length ? "No matching tags" : "No NFC tags yet" }),
-            h("p", { text: S.tags.length ? "Try clearing your search or filter." : "Record a Talking Tag or create a Dynamic Link on the left — then write its permanent URL to any sticker for free." })
+            h("p", { text: S.tags.length ? "Try clearing your search or filter." : "Record a Talking Tag, create a Dynamic Link, or use + Batch Blank Tags to generate a stack of links ready to burn onto stickers." })
           )
     );
   }
@@ -931,26 +1931,33 @@
     clear(root);
 
     var totalScans = S.tags.reduce(function (sum, t) { return sum + (Number(t.scanCount) || 0); }, 0);
+    var writtenCount = S.tags.filter(function (t) { return isWritten(t.id); }).length;
 
     var header = h("header", { cls: "nfc-header" },
       h("div", { cls: "nfc-brand" },
         h("img", { cls: "nfc-logo", src: "favicon.svg", alt: "" }),
         h("div", {},
           h("h1", { text: "NFC Studio" }),
-          h("p", { text: "100% Free Talking Tags & Dynamic NFC Manager" })
+          h("p", { text: "100% Free Talking Tags, Batch CSV Export & Quick-Tap Queue" })
         )
       ),
       h("div", { cls: "nfc-header-actions" },
-        h("span", { cls: "stat-pill" }, h("strong", { text: String(S.tags.length) }), " tags · ", h("strong", { text: String(totalScans) }), " scans"),
-        h("button", { cls: "btn", type: "button", text: "📱 Free iPhone & Android Setup", on: { click: openSetupGuideModal } })
+        h("span", { cls: "stat-pill" },
+          h("strong", { text: String(S.tags.length) }), " tags · ",
+          h("strong", { text: String(writtenCount) }), " written · ",
+          h("strong", { text: String(totalScans) }), " scans"
+        ),
+        h("button", { cls: "btn btn-sm btn-indigo", type: "button", disabled: !S.tags.length, text: "⚡ Quick-Tap Queue", on: { click: function () { openQuickTapModal(); } } }),
+        h("button", { cls: "btn btn-sm", type: "button", disabled: !S.tags.length, text: "⬇ Export Links", on: { click: function () { openExportModal(); } } }),
+        h("button", { cls: "btn btn-sm", type: "button", text: "📱 Free Setup Guide", on: { click: openSetupGuideModal } })
       )
     );
 
     var banner = h("div", { cls: "superpower-banner" },
       h("span", { cls: "sp-icon", text: "✨" }),
       h("div", {},
-        h("strong", { text: "Zero-Rewrite Dynamic Tags: " }),
-        h("span", { text: "Write a tag's short URL to an NFC sticker ONCE (free via iPhone Shortcut, free NFC Tools, or Android Chrome). Re-record audio or edit links anytime here — anyone who taps the sticker gets the update with no app install." })
+        h("strong", { text: "Batch Burn Once, Update Forever: " }),
+        h("span", { text: "Generate blank tags in bulk, export a 1-column CSV for free NFC Forge (iPhone) or run Quick-Tap Queue (iPhone Copy & Next / Android auto-write). Re-record audio or change links here anytime with zero rewrites." })
       )
     );
 
