@@ -46,7 +46,7 @@
   }
 
   /* ---------- dates ---------- */
-  function today(off) { var d = new Date(Date.now() + (off || 0) * 864e5); return d.toLocaleDateString("en-CA"); }
+  function today(off) { var d = new Date(Date.now() + (off || 0) * 864e5); return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" }); }
   function fmtDate(iso, long) {
     if (!iso) return "";
     if (iso.length === 4) return iso;
@@ -105,10 +105,13 @@
     persist();
   }
   function refresh() {
-    return api("/api/state").then(function (st) { applyState(st); render(); }).catch(function (e) { if (!S.loaded) toast(e.message); });
+    return api("/api/state").then(function (st) { applyState(st); render(); }).catch(function (e) {
+      toast(e.message || "Couldn’t refresh Watchlist.", "Retry", refresh);
+    });
   }
   var pending = {}, saveTimer = 0;
   function save(it, quiet) {
+    it.syncedAt = Date.now();
     S.items[it.id] = it; pending[it.id] = true; persist();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, quiet ? 900 : 250);
@@ -125,7 +128,11 @@
   var checkTimer = 0;
   function checkSoon() {
     clearTimeout(checkTimer);
-    checkTimer = setTimeout(function () { api("/api/check", { method: "POST" }).then(refresh).catch(function () {}); }, 2500);
+    checkTimer = setTimeout(function () {
+      api("/api/check", { method: "POST" }).then(refresh).catch(function (e) {
+        toast((e && e.message) || "Couldn’t check for new episodes.", "Retry", checkSoon);
+      });
+    }, 2500);
   }
   function list(kind) { return Object.keys(S.items).map(function (k) { return S.items[k]; }).filter(function (i) { return !kind || i.kind === kind; }).sort(function (a, b) { return (b.added || 0) - (a.added || 0); }); }
   function has(id) { return !!S.items[id]; }
@@ -294,7 +301,11 @@
       if (sheetId === it.id || (preview && wlKey(preview) === k)) rerenderSheet();
       render();
       return links;
-    }).catch(function () { delete S.wlBusy[k]; return []; });
+    }).catch(function (e) {
+      delete S.wlBusy[k];
+      toast((e && e.message) || "Couldn’t load where to watch.", "Retry", function () { fetchWatchLinks(it, true); });
+      return [];
+    });
     S.wlBusy[k] = p;
     return p;
   }
@@ -329,7 +340,9 @@
           }
         });
         if (changed) { render(); if (sheetId) rerenderSheet(); }
-      }).catch(function () {}).then(function () { setTimeout(nextBatch, 250); });
+      }).catch(function (e) {
+        toast((e && e.message) || "Couldn’t load where-to-watch links.", "Retry", warmWatchLinks);
+      }).then(function () { setTimeout(nextBatch, 250); });
     })();
   }
   function watchLinksSection(it) {
@@ -393,7 +406,8 @@
     S.tab = tab;
     if (!keep) window.scrollTo(0, 0);
     var hash = tab === "home" ? "" : "#" + tab;
-    if (location.hash !== hash && !/^#item=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + hash);
+    if (sheetId) closeSheet(true);
+    if (location.hash !== hash) history.replaceState(null, "", location.pathname + location.search + hash);
     render();
     if (tab === "alerts" && unread()) setTimeout(function () { S.alerts.forEach(function (a) { a.read = true; }); persist(); api("/api/alerts/read", { method: "POST" }).catch(function () {}); }, 2500);
   }
@@ -515,7 +529,7 @@
     });
     groups.forEach(function (g) {
       add(v, h("div", { cls: "day-h", text: g.label }), h("div", { cls: "list" }, g.items.map(function (u) {
-        var onList = u.kind !== "work" || (u.qid && (has("movie:" + u.qid)));
+        var onList = u.kind !== "work" || workOnList(u);
         return h("div", { cls: "li" },
           h("button", { style: "padding:0;border:0;background:none", on: { click: function () { openUp(u); } } }, art({ image: u.image, title: u.title })),
           h("button", { style: "min-width:0;padding:0;border:0;background:none;text-align:left;color:inherit", on: { click: function () { openUp(u); } } },
@@ -524,6 +538,12 @@
             u.kind === "work" && !onList ? h("button", { cls: "btn sm ghost", style: "margin-top:6px", text: "+ List", on: { click: function () { addWork({ qid: u.qid, title: u.title, date: u.date, image: u.image, article: u.article, tv: /series/.test(u.sub) }); } } }) : null));
       })));
     });
+  }
+  function workOnList(u) {
+    if (!u) return false;
+    if (u.qid && (has("movie:" + u.qid) || has("show:" + u.qid))) return true;
+    var t = norm(u.title);
+    return list().some(function (i) { return (i.kind === "movie" || i.kind === "show") && norm(i.title) === t; });
   }
   function openUp(u) {
     if (u.kind === "work" && u.qid) openCard(workCard({ qid: u.qid, title: u.title, date: u.date, image: u.image, article: u.article, tv: / series/.test(u.sub) }));
@@ -1036,7 +1056,7 @@
   }
   function openCard(card, nested) {
     if (!card) return;
-    if (card.kind === "youtube" && !has(card.id)) { if (card.url) window.open(card.url, "_blank", "noopener"); return; }
+    if (card.kind === "youtube" && !has(card.id) && card.url && !card.title) { window.open(card.url, "_blank", "noopener"); return; }
     var saved = savedFor(card);
     if (saved) { openItem(saved.id, nested); return; }
     if (nested) pushCurrent(); else sheetStack = [];
@@ -1313,14 +1333,23 @@
     if (TABS.some(function (x) { return x[0] === t; })) { S.tab = t; render(); }
   }
   window.addEventListener("popstate", function () { if (sheetId && !/^#(item|view)=/.test(location.hash)) closeSheet(true); else if (!sheetId) fromHash(); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && sheetId) closeSheet(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    var dialog = document.querySelector(".dialog");
+    if (dialog) { dialog.remove(); return; }
+    if (sheetId) closeSheet();
+  });
   document.addEventListener("paste", function (e) {
     if (S.tab !== "add") return;
     var items = (e.clipboardData && e.clipboardData.items) || [];
     for (var i = 0; i < items.length; i++) {
       if (/^image\//.test(items[i].type)) {
         var f = items[i].getAsFile();
-        if (f) { e.preventDefault(); startYtPhotoImport(f); return; }
+        if (!f) continue;
+        e.preventDefault();
+        if (S.add.ytImport) startYtPhotoImport(f);
+        else handlePhotos([f], "auto");
+        return;
       }
     }
   });

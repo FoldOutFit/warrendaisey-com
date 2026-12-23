@@ -1,17 +1,19 @@
-var CACHE = "wd-calendar-v8";
+var CACHE = "wd-calendar-v13";
 var SHELL = [
   "./",
   "./index.html",
-  "./app.css",
-  "./app.js",
-  "./layout.js",
-  "./parity.js",
-  "./quick.js",
+  "./app.css?v=10",
+  "./app.js?v=10",
+  "./layout.js?v=3",
+  "./parity.js?v=3",
+  "./quick.js?v=2",
   "./manifest.webmanifest",
   "./favicon.svg",
+  "./favicon.ico",
   "./apple-touch-icon.png",
   "./icon-192.png",
   "./icon-512.png",
+  "./icon-maskable-512.png",
   "/private/theme.css",
   "/private/gate.css",
   "/private/app.css",
@@ -20,7 +22,7 @@ var SHELL = [
   "/private/pwa.js",
   "/private/push.js"
 ];
-var STATIC = /\.(?:css|js|png|svg|webmanifest)$/;
+var STATIC = /\.(?:css|js|png|svg|ico|webmanifest)$/;
 
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) {

@@ -217,13 +217,22 @@
   }
 
   var toastTimer = null;
-  function toast(msg) {
+  function toast(msg, action, fn) {
     var el = document.getElementById("bujo-toast") || document.getElementById("app-toast");
     if (!el) return;
-    el.textContent = msg;
+    el.textContent = "";
+    el.appendChild(document.createTextNode(msg));
+    if (action && fn) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "bujo-toast-retry";
+      btn.textContent = action;
+      btn.addEventListener("click", function () { el.hidden = true; fn(); });
+      el.appendChild(btn);
+    }
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.hidden = true; }, 2800);
+    toastTimer = setTimeout(function () { el.hidden = true; }, action ? 7000 : 2800);
   }
 
   function autoResize(ta) {
@@ -758,6 +767,7 @@
     recording: false,
     generating: false,
     syncState: "synced",
+    syncError: "",
     animClass: ""
   };
 
@@ -833,7 +843,7 @@
         if (vis[i].id === S.lastDrawnPageId) return vis[i];
       }
     }
-    return vis[vis.length - 1] || S.pages[0] || null;
+    return vis[vis.length - 1] || null;
   }
 
   function jumpToPageId(id) {
@@ -893,7 +903,12 @@
       if (!raw) return false;
       var parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.pages) && parsed.pages.length) {
-        S.pages = parsed.pages;
+        S.pages = parsed.pages.slice().sort(function (a, b) {
+          var ac = (a && a.createdAt) || 0;
+          var bc = (b && b.createdAt) || 0;
+          if (ac !== bc) return ac - bc;
+          return String((a && a.id) || "").localeCompare(String((b && b.id) || ""));
+        });
         S.deleted = parsed.deleted || {};
         S.activeId = parsed.activeId || S.pages[0].id;
         return true;
@@ -1015,7 +1030,9 @@
         S.customStickers = res.stickers;
         if (S.modal === "stickers") render();
       }
-    }).catch(function () {});
+    }).catch(function (err) {
+      toast((err && err.message) || "Couldn’t load custom stickers.");
+    });
   }
 
   function resizeImageToBlob(file, maxDim, outMime, quality) {
@@ -1190,8 +1207,16 @@
 
   function deleteCustomStickerFromLibrary(id) {
     S.customStickers = S.customStickers.filter(function (s) { return s.id !== id; });
+    S.pages.forEach(function (p) {
+      if (!p || !Array.isArray(p.stickers)) return;
+      var before = p.stickers.length;
+      p.stickers = p.stickers.filter(function (stk) { return stk.customId !== id; });
+      if (p.stickers.length !== before) touchPage(p);
+    });
     render();
-    api("/api/stickers/" + encodeURIComponent(id), { method: "DELETE" }).catch(function () {});
+    api("/api/stickers/" + encodeURIComponent(id), { method: "DELETE" }).catch(function (err) {
+      toast((err && err.message) || "Couldn’t delete that sticker on the server.");
+    });
     toast("Removed custom sticker");
   }
 
@@ -1250,7 +1275,10 @@
     });
     S.deleted = del;
     S.pages = Object.keys(byId).map(function (k) { return byId[k]; }).sort(function (a, b) {
-      return (b.updatedAt || 0) - (a.updatedAt || 0);
+      var ac = a.createdAt || 0;
+      var bc = b.createdAt || 0;
+      if (ac !== bc) return ac - bc;
+      return String(a.id || "").localeCompare(String(b.id || ""));
     });
     if (!S.pages.length) {
       var w = makeWelcomePage();
@@ -1308,10 +1336,13 @@
     }).then(function (res) {
       mergeServerState(res);
       S.syncState = "synced";
+      S.syncError = "";
       updateSyncBadge();
-    }).catch(function () {
+    }).catch(function (err) {
       S.syncState = "offline";
+      S.syncError = (err && err.message) || "Sync failed.";
       updateSyncBadge();
+      toast(S.syncError, "Retry", syncNow);
     });
   }
 
@@ -1534,14 +1565,23 @@
         : (res && res.page ? [res.page] : []);
       if (!list.length) throw new Error("No page returned.");
       if (S.genMode === "append" && cur) {
-        var first = list[0];
-        cur.sections = (cur.sections || []).concat(first.sections || []);
-        cur.stickers = (cur.stickers || []).concat(first.stickers || []);
-        touchPage(cur);
+        list.forEach(function (page, idx) {
+          if (idx === 0) {
+            cur.sections = (cur.sections || []).concat(page.sections || []);
+            cur.stickers = (cur.stickers || []).concat(page.stickers || []);
+            if (page.media) cur.media = (cur.media || []).concat(page.media);
+            if (page.textBoxes) cur.textBoxes = (cur.textBoxes || []).concat(page.textBoxes);
+            touchPage(cur);
+          } else {
+            S.pages.push(page);
+          }
+        });
         S.modal = "";
         S.promptText = "";
+        saveLocal();
+        scheduleSync();
         render();
-        toast("Added blocks to “" + cur.title + "” ✨");
+        toast(list.length > 1 ? "Added blocks and " + (list.length - 1) + " extra page(s)." : "Added blocks to “" + cur.title + "” ✨");
       } else {
         S.pages = list.concat(S.pages);
         S.modal = "";
@@ -1831,9 +1871,14 @@
     var rightGroup = h("div", { cls: "chrome-group" },
       modePill,
       layoutPill,
-      h("span", { cls: "sync-pill", title: "Sync status" },
+      h("button", {
+        type: "button",
+        cls: "sync-pill",
+        title: S.syncError || "Sync status",
+        on: { click: function () { syncNow(); } }
+      },
         h("span", { cls: "sync-dot " + (S.syncState === "synced" ? "" : S.syncState) }),
-        h("span", { cls: "sync-txt", text: S.syncState === "syncing" ? "Syncing…" : S.syncState === "offline" ? "Local" : "Synced" })
+        h("span", { cls: "sync-txt", text: S.syncState === "syncing" ? "Syncing…" : S.syncState === "offline" ? "Retry" : "Synced" })
       ),
       !preview() && window.WdGate && typeof WdGate.lock === "function"
         ? h("button", { type: "button", cls: "chrome-btn", title: "Lock journal", on: { click: function () { WdGate.lock(); } } }, "🔒")
@@ -3898,7 +3943,12 @@
 
   window.addEventListener("keydown", function (ev) {
     if (S.modal) {
-      if (ev.key === "Escape") { S.modal = ""; render(); }
+      if (ev.key === "Escape") {
+        if (S.listening) stopSpeech();
+        if (S.recording) stopAudioRecord();
+        S.modal = "";
+        render();
+      }
       return;
     }
     var tag = (document.activeElement && document.activeElement.tagName) || "";
@@ -3906,6 +3956,19 @@
     if (ev.key === "ArrowRight") { ev.preventDefault(); turnPage(1); }
     else if (ev.key === "ArrowLeft") { ev.preventDefault(); turnPage(-1); }
   });
+
+  function bindKeyboardInset() {
+    if (!window.visualViewport) return;
+    var apply = function () {
+      var vv = window.visualViewport;
+      var inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      document.documentElement.style.setProperty("--kb", inset + "px");
+      document.documentElement.style.setProperty("--app-height", vv.height + "px");
+    };
+    window.visualViewport.addEventListener("resize", apply);
+    window.visualViewport.addEventListener("scroll", apply);
+    apply();
+  }
 
   /* ---------- Boot ---------- */
   function start() {
@@ -3922,13 +3985,18 @@
 
     S.view = "book";
     S.slotIndex = spreadMode() ? 0 : (S.pages.length ? 1 : 0);
+    bindKeyboardInset();
     render();
 
     ensureKeyHash().then(function () {
+      render();
       return Promise.all([syncNow(), loadCustomStickers()]);
     }).then(function () {
       S.slotIndex = clampSlot(S.slotIndex);
       render();
+    }).catch(function (err) {
+      render();
+      toast((err && err.message) || "Couldn’t unlock journal media.");
     });
 
     window.addEventListener("online", function () { syncNow(); });

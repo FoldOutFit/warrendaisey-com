@@ -49,6 +49,17 @@ function str(v, max = 400) {
   return typeof v === "string" ? v.replace(/\r/g, "").slice(0, max) : "";
 }
 
+function todayET() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+}
+
+function pageOrder(a, b) {
+  const ac = Number(a && a.createdAt) || 0;
+  const bc = Number(b && b.createdAt) || 0;
+  if (ac !== bc) return ac - bc;
+  return String((a && a.id) || "").localeCompare(String((b && b.id) || ""));
+}
+
 function uid(prefix = "id") {
   return prefix + "_" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 }
@@ -250,7 +261,7 @@ function cleanPage(raw) {
     id,
     title: str(raw.title, 120) || "Untitled Spread",
     subtitle: str(raw.subtitle, 200),
-    date: str(raw.date, 20) || new Date().toISOString().slice(0, 10),
+    date: str(raw.date, 20) || todayET(),
     theme: THEMES.has(raw.theme) ? raw.theme : "cream",
     washiColor: WASHIS.has(raw.washiColor) ? raw.washiColor : "coral",
     mood: MOODS.has(raw.mood) ? raw.mood : "",
@@ -365,7 +376,7 @@ export class BujoStore {
       this.st.list({ prefix: "page:" }),
       this.st.list({ prefix: "del:" }),
     ]);
-    const pages = [...pageMap.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const pages = [...pageMap.values()].sort(pageOrder);
     const deleted = {};
     for (const [k, v] of delMap.entries()) {
       deleted[k.slice(4)] = Number(v) || 0;
@@ -424,9 +435,9 @@ export class BujoStore {
 
     await Promise.all([...writes, ...deletes]);
 
-    const sorted = [...pagesById.values()].sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+    const sorted = [...pagesById.values()].sort(pageOrder);
     if (sorted.length > MAX_PAGES) {
-      const extra = sorted.splice(MAX_PAGES);
+      const extra = sorted.splice(0, sorted.length - MAX_PAGES);
       await Promise.all(extra.map((p) => this.st.delete("page:" + p.id)));
     }
 
@@ -685,7 +696,7 @@ async function generateSpread(env, body) {
     err.status = 400;
     throw err;
   }
-  const date = str(body.date, 20) || new Date().toISOString().slice(0, 10);
+  const date = str(body.date, 20) || todayET();
   const preferredTheme = THEMES.has(body.theme) ? body.theme : "";
   const mode = body.mode === "append" ? "append" : "new";
 

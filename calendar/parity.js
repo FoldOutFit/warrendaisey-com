@@ -97,6 +97,7 @@
         var day = canvas.closest(".grid").dataset.day;
         var found = ctx.findEvent(node.dataset.id, node.dataset.cal);
         if (!found || !canvas) return;
+        if (ctx.canDrag && !ctx.canDrag(found)) return;
         var rect = node.getBoundingClientRect();
         var mode = event.clientY > rect.bottom - 16 ? "resize" : "move";
         var originY = event.clientY;

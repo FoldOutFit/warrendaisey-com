@@ -191,6 +191,7 @@ function collectVideos(node, out, depth) {
 export async function ytSearch(q) {
   const url = "https://www.youtube.com/results?hl=en&gl=US&search_query=" + encodeURIComponent(q);
   const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9", Cookie: "CONSENT=YES+cb; SOCS=CAI" } });
+  if (!res.ok) throw new Error("YouTube search failed (" + res.status + ").");
   const html = await res.text();
   const at = html.indexOf("ytInitialData");
   if (at < 0) return [];

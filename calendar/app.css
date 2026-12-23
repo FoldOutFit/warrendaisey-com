@@ -7,7 +7,11 @@ html.standalone body { overscroll-behavior: none; }
 .quick-add { display: flex; gap: 0.4rem; align-items: center; margin: 0.35rem 0 0.15rem; }
 .quick-add input { flex: 1; min-width: 0; }
 .quick-add .btn { min-width: 4.5rem; }
-.nav-days { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.8rem 0; }
+.nav-days {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin: 0.8rem 0;
+  position: sticky; top: var(--safe-t, 0px); z-index: 5;
+  background: var(--bg, #f4f0e8); padding: 0.2rem 0;
+}
 .nav-days strong { font-size: 1.05rem; letter-spacing: -0.02em; text-align: center; }
 .month { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.25rem; }
 .month .dow, .month button.day { text-align: center; font-size: 0.78rem; }
@@ -20,7 +24,7 @@ html.standalone body { overscroll-behavior: none; }
 .month button.day.on { background: var(--accent); color: var(--accent-ink); }
 .month button.day.today:not(.on) { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .dots { display: flex; gap: 0.15rem; min-height: 0.4rem; }
-.dots i { width: 0.32rem; height: 0.32rem; border-radius: 50%; background: #c4553a; display: block; }
+.dots i { width: 0.32rem; height: 0.32rem; border-radius: 50%; background: var(--accent, #c4553a); display: block; }
 .all-day { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-bottom: 0.5rem; }
 .grid { position: relative; display: grid; grid-template-columns: 3.2rem 1fr; border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; background: var(--card); }
 .grid.no-axis { grid-template-columns: 1fr; }
@@ -113,7 +117,7 @@ html.standalone body { overscroll-behavior: none; }
 .cal-list { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.35rem 0; }
 .cal-toggle {
   display: inline-flex; align-items: center; gap: 0.35rem; border: 1px solid var(--line);
-  background: var(--card); border-radius: 999px; min-height: 2.4rem; padding: 0.2rem 0.7rem; color: inherit;
+  background: var(--card); border-radius: 999px; min-height: 2.75rem; padding: 0.2rem 0.7rem; color: inherit;
 }
 .cal-toggle i { width: 0.55rem; height: 0.55rem; border-radius: 50%; display: block; }
 .cal-toggle:not(.on) { opacity: 0.45; }
@@ -126,7 +130,7 @@ html.standalone body { overscroll-behavior: none; }
 .help-list, .request-list, .guest-list { margin: 0.4rem 0 0.8rem; padding-left: 1.1rem; }
 .help-list kbd, .request-list code { font-size: 0.82rem; }
 .slot-picks { display: grid; gap: 0.35rem; margin-top: 0.6rem; }
-.zone-note select { margin-left: 0.35rem; min-height: 2.4rem; border-radius: 0.6rem; border: 1px solid var(--line); background: var(--card); color: inherit; }
+.zone-note select { margin-left: 0.35rem; min-height: 2.75rem; border-radius: 0.6rem; border: 1px solid var(--line); background: var(--card); color: inherit; }
 @media (min-width: 52rem) {
   .cal-list { max-width: 36rem; }
 }

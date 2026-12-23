@@ -59,7 +59,8 @@
       return L.label(start, { month: "short", day: "numeric" }) + " – " + L.label(end, { month: "short", day: "numeric" });
     }
     if (view === "month") return L.label(cursor.slice(0, 8) + "01", { month: "long", year: "numeric" });
-    return "Next three weeks";
+    var agendaEnd = L.addDays(cursor, 20);
+    return L.label(cursor, { month: "short", day: "numeric" }) + " – " + L.label(agendaEnd, { month: "short", day: "numeric" });
   }
   function range() {
     var start;
@@ -75,7 +76,7 @@
       start = L.weekStart(first);
       end = L.addDays(start, 42);
     } else {
-      start = L.ymd(new Date());
+      start = cursor;
       end = L.addDays(start, 21);
     }
     return { start: start, end: end, startMs: L.instant(start, 0, 0).getTime(), endMs: L.instant(end, 0, 0).getTime() };
@@ -154,9 +155,6 @@
     if (!start) return null;
     return L.spanOnDay(start.getTime(), end ? end.getTime() : NaN, ymd);
   }
-  function coversWholeDay(span) {
-    return !!(span && span.startMin < 15 && span.endMin > 24 * 60 - 15);
-  }
   function eventButton(event, cls) {
     var color = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(event.color || "") ? event.color : "#c4553a";
     return '<button type="button" class="event ' + cls + '" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" style="border-left-color:' + esc(color) + '">' +
@@ -178,7 +176,7 @@
       eventsOn(ymd).forEach(function (event) {
         if (event.allDay) return;
         var span = spanOf(event, ymd);
-        if (!span || coversWholeDay(span)) return;
+        if (!span) return;
         spans.push(span);
       });
     });
@@ -191,8 +189,7 @@
       if (event.allDay) return;
       var span = spanOf(event, ymd);
       if (!span) return;
-      if (coversWholeDay(span)) banner.push(event);
-      else partial.push({ event: event, start: span.startMin, end: span.endMin });
+      partial.push({ event: event, start: span.startMin, end: span.endMin });
     });
     var rows = bounds.endHour - bounds.startHour;
     var spanMin = rows * 60;
@@ -250,9 +247,9 @@
   }
   function agendaHtml() {
     var html = "";
-    var today = L.ymd(new Date());
+    var start = cursor;
     for (var n = 0; n < 21; n++) {
-      var ymd = L.addDays(today, n);
+      var ymd = L.addDays(start, n);
       var items = eventsOn(ymd);
       if (!items.length) {
         html += '<p class="quiet-day">' + esc(dayLabel(ymd)) + " · Nothing scheduled</p>";
@@ -339,7 +336,8 @@
       '<p class="zone-note">Times are Eastern. <label>Second zone <select id="zone2">' + zoneOptions() + "</select></label></p>" +
       '<div class="reconnect-banner"' + (reconnecting ? "" : " hidden") + ' id="reconnect-banner"><p>Google Calendar is disconnected</p>' +
       '<button type="button" class="btn" id="reconnect-google">Reconnect Google</button></div>' +
-      '<p class="status' + (statusBad ? " bad" : "") + '" id="cal-status" role="status">' + esc(statusText) + "</p>" +
+      '<p class="status' + (statusBad ? " bad" : "") + '" id="cal-status" role="status">' + esc(statusText) +
+      (statusBad ? ' <button type="button" class="text-btn" id="cal-retry">Retry</button>' : "") + "</p>" +
       '<div class="push-row"><button type="button" class="text-btn" id="push">Event reminders</button>' +
       '<button type="button" class="text-btn" id="push-off">Turn reminders off</button></div>' +
       '<div id="cal-body">' + paintBody() + "</div>" +
@@ -378,6 +376,8 @@
     });
     document.getElementById("prev").addEventListener("click", function () { shift(-1); });
     document.getElementById("next").addEventListener("click", function () { shift(1); });
+    var retryBtn = document.getElementById("cal-retry");
+    if (retryBtn) retryBtn.addEventListener("click", function () { refresh(); });
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
     var quick = document.getElementById("quick-add");
     if (quick) quick.addEventListener("submit", onQuickAdd);
@@ -603,10 +603,10 @@
     form.innerHTML =
       "<h2>" + (item.id ? "Edit event" : "New event") + "</h2>" +
       '<label class="stack"><span>Title</span><input name="title" type="text" required value="' + esc(item.title) + '"></label>' +
-      '<label class="stack"><span>Calendar</span><select name="calendarId">' + calendars.filter(canWrite).map(function (cal) {
+      '<label class="stack"><span>Calendar</span><select name="calendarId">' + (calendars.filter(canWrite).length ? calendars.filter(canWrite).map(function (cal) {
         var selected = cal.id === (canWrite(calendarById(item.calendarId)) ? item.calendarId : defaultCalendarId());
         return '<option value="' + esc(cal.id) + '"' + (selected ? " selected" : "") + ">" + esc(cal.name) + "</option>";
-      }).join("") + "</select></label>" +
+      }).join("") : '<option value="">No writable calendar</option>') + "</select></label>" +
       '<label class="checks"><input name="allDay" type="checkbox"' + (item.allDay ? " checked" : "") + "> All day</label>" +
       '<div class="when-grid">' +
       '<label class="stack"><span>Start date</span><input name="startDate" type="date" required value="' + startDate + '"></label>' +
@@ -906,11 +906,11 @@
     paint();
     return true;
   }
+  var refreshSeq = 0;
   function refresh() {
     if (preview()) return Promise.resolve();
-    var editor = document.getElementById("editor");
-    var confirmBox = document.getElementById("confirm");
-    if ((editor && editor.open) || (confirmBox && confirmBox.open)) return Promise.resolve();
+    if (document.querySelector("dialog[open]")) return Promise.resolve();
+    var seq = ++refreshSeq;
     var windowRange = range();
     var hadCache = events.length > 0;
     if (!hadCache) recall(windowRange);
@@ -922,6 +922,7 @@
       if (!showStatus()) render();
     }
     return calendarRequest("/api/events" + params).then(function (res) {
+      if (seq !== refreshSeq) return;
       if (!res.ok) {
         statusText = (res.json && res.json.error) || "The calendar worker isn’t ready yet.";
         statusBad = true;
@@ -945,9 +946,10 @@
       remember(windowRange);
       paint();
     }, function () {
+      if (seq !== refreshSeq) return;
       statusText = events.length
         ? "Can’t reach the calendar worker. Showing the last copy on this phone."
-        : "The calendar worker isn’t reachable yet. Deploy notes are in workers/README.md.";
+        : "The calendar worker isn’t reachable yet. Check your connection, then retry.";
       statusBad = true;
       paint();
     });
@@ -1032,7 +1034,9 @@
       var bar = visibleBar();
       if (!bar) return;
       var rect = bar.getBoundingClientRect();
-      var delta = rect.top - (window.innerHeight * 0.42);
+      var nav = document.querySelector(".nav-days");
+      var floor = nav ? nav.getBoundingClientRect().bottom + 12 : window.innerHeight * 0.28;
+      var delta = rect.top - Math.max(floor, window.innerHeight * 0.42);
       window.scrollBy({ top: delta, left: 0, behavior: "smooth" });
     });
   }
@@ -1082,7 +1086,16 @@
           if (workerMissing(res)) {
             schedLinks = schedLinks.filter(function (link) { return link.id !== id; });
             saveLocalSched();
+          } else if (!res.ok) {
+            statusText = (res.json && res.json.error) || "Couldn’t remove that scheduling link.";
+            statusBad = true;
+            showStatus();
           }
+          openScheduling();
+        }, function () {
+          statusText = "Couldn’t reach the calendar worker.";
+          statusBad = true;
+          showStatus();
           openScheduling();
         });
       },
@@ -1113,6 +1126,11 @@
           }
           showStatus();
           if (approve && res.ok) refresh();
+          openScheduling();
+        }, function () {
+          statusText = "Couldn’t reach the calendar worker.";
+          statusBad = true;
+          showStatus();
           openScheduling();
         });
       },
@@ -1299,6 +1317,7 @@
   function parityCtx() {
     return {
       findEvent: findEvent,
+      canDrag: function (event) { return !isReadOnly(calendarById(event.calendarId)); },
       createRange: function (day, startMin, endMin) {
         startMin = Math.max(0, Math.min(24 * 60 - 30, startMin));
         endMin = Math.max(startMin + 15, Math.min(24 * 60, endMin));
@@ -1311,12 +1330,19 @@
         openEditor(draft);
       },
       moveEvent: function (event, day, startMin, endMin) {
+        var cal = calendarById(event.calendarId);
+        if (isReadOnly(cal)) {
+          toast("That calendar is read-only.");
+          return;
+        }
         var item = fromEvent(event);
         startMin = Math.max(0, startMin);
         var length = Math.max(15, endMin - startMin);
-        item.start = L.instant(day, Math.floor(startMin / 60) % 24, ((startMin % 60) + 60) % 60);
+        var startDay = day;
+        while (startMin >= 24 * 60) { startDay = L.addDays(startDay, 1); startMin -= 24 * 60; }
+        item.start = L.instant(startDay, Math.floor(startMin / 60), startMin % 60);
         var endClock = startMin + length;
-        var endDay = day;
+        var endDay = startDay;
         while (endClock >= 24 * 60) { endDay = L.addDays(endDay, 1); endClock -= 24 * 60; }
         item.end = L.instant(endDay, Math.floor(endClock / 60), endClock % 60);
         item.addMeet = false;

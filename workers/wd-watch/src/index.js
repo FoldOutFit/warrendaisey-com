@@ -471,7 +471,8 @@ function cleanItem(it) {
     works: Array.isArray(it.works) ? it.works.slice(0, 40) : undefined,
     watchLinks: Array.isArray(it.watchLinks) ? it.watchLinks.filter((l) => l && typeof l.name === "string" && typeof l.url === "string" && /^https?:\/\//i.test(l.url)).slice(0, 8)
       .map((l) => ({ name: clean(l.name, 40), slug: clean(l.slug, 24), url: clean(l.url, 600), type: clean(l.type, 16) || "stream" })) : undefined,
-    watchLinksAt: Number(it.watchLinksAt) || undefined
+    watchLinksAt: Number(it.watchLinksAt) || undefined,
+    syncedAt: Number(it.syncedAt) || undefined
   };
   for (const k of Object.keys(out)) if (out[k] === undefined) delete out[k];
   return out;
@@ -505,7 +506,7 @@ export class WatchStore {
           const old = await this.getItem(it.id);
           if (old) {
             for (const k of ["lastEpId", "lastChecked", "releaseAlerted", "works", "release", "minutes", "next", "prev", "status", "image", "network", "watchLinks", "watchLinksAt"]) if ((it[k] === undefined || it[k] === "") && old[k] !== undefined) it[k] = old[k];
-            if (old.next && it.next && old.lastChecked && (!it.next.id || it.next.id !== old.next.id) && (old.lastChecked > (raw.syncedAt || 0))) it.next = old.next;
+            if (old.next && it.next && old.lastChecked && (!it.next.id || it.next.id !== old.next.id) && (old.lastChecked > (raw.syncedAt || it.syncedAt || 0))) it.next = old.next;
             it.added = old.added || it.added;
           }
           await this.putItem(it); saved.push(it);

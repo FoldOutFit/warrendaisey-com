@@ -58,8 +58,11 @@
     ocrRows: [],
     ocrAccountId: "",
     ocrModel: "",
-    modal: null
+    modal: null,
+    loading: false,
+    bootError: ""
   };
+  var bootSeq = 0;
 
   /* ---------- Utilities ---------- */
   function esc(str) {
@@ -153,12 +156,33 @@
   }
 
   async function loadBootstrap() {
-    var data = await api("/api/bootstrap");
-    S.accounts = data.accounts || [];
-    S.transactions = data.transactions || [];
-    S.subscriptions = data.subscriptions || [];
-    S.recurringCandidates = data.recurringCandidates || [];
-    render();
+    var seq = ++bootSeq;
+    S.loading = true;
+    S.bootError = "";
+    if (!S.accounts.length && !S.transactions.length && !S.subscriptions.length) render();
+    try {
+      var data = await api("/api/bootstrap");
+      if (seq !== bootSeq) return;
+      S.accounts = data.accounts || [];
+      S.transactions = data.transactions || [];
+      S.subscriptions = data.subscriptions || [];
+      S.recurringCandidates = data.recurringCandidates || [];
+      S.loading = false;
+      render();
+    } catch (err) {
+      if (seq !== bootSeq) return;
+      S.loading = false;
+      S.bootError = (err && err.message) || "Couldn’t load Money.";
+      render();
+    }
+  }
+
+  function accountOptions(selectedId) {
+    var opts = ['<option value="">Unassigned (choose later)</option>'];
+    S.accounts.forEach(function (a) {
+      opts.push('<option value="' + esc(a.id) + '"' + (a.id === selectedId ? " selected" : "") + ">" + esc(a.name + (a.last4 ? " •••• " + a.last4 : "")) + "</option>");
+    });
+    return opts.join("");
   }
 
   /* ---------- Date Range & Filtering ---------- */
@@ -235,7 +259,10 @@
     var m3 = s.match(/^(\d{4})(\d{2})(\d{2})/);
     if (m3) return m3[1] + "-" + m3[2] + "-" + m3[3];
     var dt = Date.parse(s);
-    if (!Number.isNaN(dt)) return new Date(dt).toISOString().slice(0, 10);
+    if (!Number.isNaN(dt)) {
+      var parsed = new Date(dt);
+      return parsed.getFullYear() + "-" + String(parsed.getMonth() + 1).padStart(2, "0") + "-" + String(parsed.getDate()).padStart(2, "0");
+    }
     return "";
   }
 
@@ -647,12 +674,13 @@
       ? '<div class="m-sub-grid">' + list.map(function (s) {
           var acct = accountById(s.account_id);
           var mo = normalizeMonthly(s.amount, s.cadence);
-          var statusClass = s.status === "active" ? "m-pill-active" : (s.status === "paused" ? "m-pill-paused" : "m-pill-canceled");
-          return '<div class="m-sub-card' + (s.status === "canceled" ? " is-canceled" : "") + '">' +
+          var status = s.status || "active";
+          var statusClass = status === "active" ? "m-pill-active" : (status === "paused" ? "m-pill-paused" : "m-pill-canceled");
+          return '<div class="m-sub-card' + (status === "canceled" ? " is-canceled" : "") + '">' +
             '<div class="m-sub-top">' +
             '<div><h3 class="m-sub-merchant">' + esc(s.merchant) + '</h3>' +
             '<div class="m-pills" style="margin-top:6px">' +
-            '<span class="m-pill ' + statusClass + '">' + esc(s.status.charAt(0).toUpperCase() + s.status.slice(1)) + '</span>' +
+            '<span class="m-pill ' + statusClass + '">' + esc(status.charAt(0).toUpperCase() + status.slice(1)) + '</span>' +
             '<span class="m-pill">' + esc(cadenceLabel(s.cadence)) + '</span>' +
             (acct ? '<span class="m-pill"><span class="m-acct-dot" style="width:7px;height:7px;background:' + esc(acct.color) + '"></span>' + esc(acct.name) + '</span>' : '') +
             '<span class="m-pill">' + esc(s.source) + '</span>' +
@@ -756,11 +784,8 @@
   }
 
   function renderImport() {
-    var acctOpts = ['<option value="">Unassigned (choose later)</option>'].concat(
-      S.accounts.map(function (a) {
-        return '<option value="' + esc(a.id) + '">' + esc(a.name + (a.last4 ? " •••• " + a.last4 : "")) + '</option>';
-      })
-    ).join("");
+    var acctOpts = accountOptions(S.importAccountId);
+    var ocrAcctOpts = accountOptions(S.ocrAccountId);
 
     var csvPreview = "";
     if (S.importRows.length) {
@@ -771,7 +796,7 @@
         '<div style="font-size:12px;color:var(--m-muted)">Duplicates already in your ledger are skipped automatically.</div></div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
         '<select class="m-select" id="m-import-acct" aria-label="Target bank account">' +
-        acctOpts.replace('value="' + esc(S.importAccountId) + '"', 'value="' + esc(S.importAccountId) + '" selected') +
+        acctOpts +
         '</select>' +
         '<button type="button" class="m-btn m-btn-sm" id="m-import-flip">Flip +/- Signs</button>' +
         '<button type="button" class="m-btn m-btn-sm" data-open-modal="manage-accounts">+ New Account</button>' +
@@ -784,7 +809,7 @@
             '<td style="white-space:nowrap">' + esc(r.date) + '</td>' +
             '<td>' + esc(r.merchant) + '</td>' +
             '<td><span class="m-pill">' + esc(r.type) + '</span></td>' +
-            '<td class="m-tx-amt ' + esc(r.type) + '">' + (r.type === "income" ? "+" : "-") + fmtMoney(r.amount) + '</td>' +
+            '<td class="m-tx-amt ' + esc(r.type) + '">' + (r.type === "income" ? "+" : r.type === "transfer" ? "" : "-") + fmtMoney(r.amount) + '</td>' +
             '</tr>';
         }).join("") +
         '</tbody></table></div>' +
@@ -801,7 +826,7 @@
         '<div style="font-size:12px;color:var(--m-muted)">Model: ' + esc(S.ocrModel) + ' · Review before saving</div></div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
         '<select class="m-select" id="m-ocr-acct">' +
-        acctOpts.replace('value="' + esc(S.ocrAccountId) + '"', 'value="' + esc(S.ocrAccountId) + '" selected') +
+        ocrAcctOpts +
         '</select>' +
         '<button type="button" class="m-btn m-btn-primary" id="m-ocr-commit">Save Selected</button>' +
         '</div></div>' +
@@ -932,10 +957,14 @@
     if (!root) return;
 
     var activeSubsCount = S.subscriptions.filter(function (s) { return s.status === "active"; }).length;
-    var tabContent = S.tab === "overview" ? renderOverview()
-      : S.tab === "subscriptions" ? renderSubscriptions()
-      : S.tab === "transactions" ? renderTransactions()
-      : renderImport();
+    var tabContent = S.bootError
+      ? '<div class="m-card m-error"><p><strong>Couldn’t load Money.</strong></p><p>' + esc(S.bootError) + '</p><button type="button" class="m-btn m-btn-primary" id="m-retry-boot">Retry</button></div>'
+      : S.loading && !S.accounts.length && !S.transactions.length
+        ? '<div class="m-empty">Loading spending and subscriptions…</div>'
+        : S.tab === "overview" ? renderOverview()
+        : S.tab === "subscriptions" ? renderSubscriptions()
+        : S.tab === "transactions" ? renderTransactions()
+        : renderImport();
 
     root.innerHTML = '<div class="m-shell">' +
       '<header class="m-header">' +
@@ -985,6 +1014,9 @@
         render();
       });
     });
+
+    var retryBoot = document.getElementById("m-retry-boot");
+    if (retryBoot) retryBoot.addEventListener("click", function () { loadBootstrap(); });
 
     var fromIn = document.getElementById("m-from-date");
     if (fromIn) fromIn.addEventListener("change", function () { S.customFrom = fromIn.value; render(); });
@@ -1148,6 +1180,7 @@
           else toast("Parsed " + parsed.rows.length + " rows (" + parsed.format + ")");
           render();
         };
+        reader.onerror = function () { toast("Couldn’t read that statement file."); };
         reader.readAsText(file);
       };
       csvDrop.addEventListener("click", function () { csvFile.click(); });
@@ -1169,6 +1202,7 @@
       S.importRows.forEach(function (r) {
         if (r.type === "expense") r.type = "income";
         else if (r.type === "income") r.type = "expense";
+        else if (r.type === "transfer") r.type = "expense";
       });
       render();
     });
@@ -1217,6 +1251,11 @@
         render();
         var img = new Image();
         var reader = new FileReader();
+        function ocrFail(msg) {
+          S.ocrBusy = false;
+          toast(msg);
+          render();
+        }
         reader.onload = function () {
           img.onload = async function () {
             try {
@@ -1238,13 +1277,13 @@
               else toast("Extracted " + S.ocrRows.length + " item(s) — review below.");
               render();
             } catch (err) {
-              S.ocrBusy = false;
-              toast(err.message);
-              render();
+              ocrFail(err.message);
             }
           };
+          img.onerror = function () { ocrFail("That file isn’t an image this browser can open."); };
           img.src = reader.result;
         };
+        reader.onerror = function () { ocrFail("Couldn’t read that image file."); };
         reader.readAsDataURL(file);
       };
       ocrDrop.addEventListener("click", function () { if (!S.ocrBusy) ocrFile.click(); });
@@ -1289,7 +1328,10 @@
         S.ocrRows = [];
         toast("Saved " + res.imported + " transaction(s) from screenshot!");
         await loadBootstrap();
-      } catch (err) { toast(err.message); }
+      } catch (err) {
+        toast((err && err.message) || "Couldn’t save the screenshot rows.") ;
+        await loadBootstrap();
+      }
     });
   }
 
@@ -1371,8 +1413,24 @@
   }
 
   /* ---------- Boot via WdGate ---------- */
+  function moneyEsc(ev) {
+    if (ev.key === "Escape" && S.modal) {
+      S.modal = null;
+      renderModal();
+    }
+  }
+
   function boot() {
-    if (!window.WdGate) return;
+    document.addEventListener("keydown", moneyEsc);
+    if (!window.WdGate) {
+      var root = document.getElementById("money-app");
+      if (root) {
+        root.hidden = false;
+        S.bootError = "The unlock screen didn’t load. Refresh and try again.";
+        render();
+      }
+      return;
+    }
     window.WdGate.open({
       title: "Money",
       kicker: "private",

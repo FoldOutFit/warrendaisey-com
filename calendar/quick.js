@@ -24,7 +24,6 @@
   function soonest(index, todayIndex, addDays, today, forceNext) {
     var delta = (index - todayIndex + 7) % 7;
     if (forceNext && delta === 0) delta = 7;
-    else if (forceNext) delta += 7;
     return addDays(today, delta);
   }
 

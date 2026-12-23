@@ -1,10 +1,15 @@
-const CACHE = "wd-money-v2";
+const CACHE = "wd-money-v3";
 const SHELL = [
   "/money/",
   "/money/index.html",
-  "/money/app.css?v=1",
-  "/money/app.js?v=1",
+  "/money/app.css?v=2",
+  "/money/app.js?v=2",
   "/money/favicon.svg",
+  "/money/favicon.ico",
+  "/money/apple-touch-icon.png",
+  "/money/icon-192.png",
+  "/money/icon-512.png",
+  "/money/icon-maskable-512.png",
   "/money/manifest.webmanifest"
 ];
 
@@ -30,6 +35,6 @@ self.addEventListener("fetch", (e) => {
         caches.open(CACHE).then((c) => c.put(e.request, copy));
       }
       return res;
-    }).catch(() => caches.match(e.request))
+    }).catch(() => caches.match(e.request).then((hit) => hit || caches.match("/money/")))
   );
 });
