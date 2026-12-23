@@ -30,6 +30,7 @@
   var recipes = [];
   var updatedAt = 0;
   var open = false;
+  var unlocked = false;
   var page = 0;
   var singlePref = false;
   var armRemove = "";
@@ -795,6 +796,7 @@
 
   function render() {
     if (flipJob) return;
+    if (!unlocked && !preview()) return;
     if (ensureMeta() && !preview()) {
       updatedAt = Date.now();
       saveLocal();
@@ -3571,7 +3573,7 @@
     paintNote();
   }
   function scheduleSync(delay) {
-    if (preview() || savingQuiet) return;
+    if (preview() || savingQuiet || !unlocked) return;
     clearTimeout(syncTimer);
     syncTimer = setTimeout(function () { syncNow(); }, delay == null ? 300 : delay);
   }
@@ -3596,7 +3598,7 @@
      anything this device has, send this device's copy, which the server merges
      the same way. Nothing is replaced wholesale, so no recipe is lost. */
   function syncNow() {
-    if (preview() || !window.WdApi) return Promise.resolve();
+    if (preview() || !unlocked || !window.WdApi) return Promise.resolve();
     if (syncRunning) { syncAgain = true; return Promise.resolve(); }
     if (navigator.onLine === false) { setNote("Offline, will sync"); scheduleRetry(); return Promise.resolve(); }
     syncRunning = true;
@@ -3943,9 +3945,11 @@
   function onResize() {
     fitViewport();
     if (flipJob) return;
+    if (!unlocked && !preview()) return;
     var now = spreadMode();
     var wrap = document.querySelector(".book-wrap");
-    var was = wrap && wrap.getAttribute("data-layout") === "spread";
+    if (!wrap) return;
+    var was = wrap.getAttribute("data-layout") === "spread";
     if (now !== was) { page = clamp(page); render(); }
     else measureChrome();
   }
@@ -4001,6 +4005,7 @@
     }
     loadLocal();
     if (preview()) {
+      unlocked = true;
       seedPreview();
       if (params.get("open") === "1") open = true;
       render();
@@ -4010,6 +4015,7 @@
       title: "Recipes",
       kicker: "private",
       onReady: function (ctx) {
+        unlocked = true;
         WdApi.setSecret(ctx.secret);
         render();
         restoreMirror().then(function () { syncBook(); }, function () { syncBook(); });
