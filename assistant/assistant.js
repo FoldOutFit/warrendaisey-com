@@ -651,7 +651,7 @@
       setInflight(card, false);
       enableProof();
       if (!cleaned) {
-        setCardStatus(card, "failed", "Proofread didn’t come back. The free assistant allows about one reply a minute. Try again shortly.");
+        setCardStatus(card, "failed", "Proofread didn’t come back. The free assistant allows about one reply a minute. Try again shortly.", "proof");
         return;
       }
       var body = card.querySelector(".draft-body");
@@ -666,7 +666,7 @@
       proofBusy = false;
       setInflight(card, false);
       enableProof();
-      setCardStatus(card, "failed", "Proofread didn’t come back. The free assistant allows about one reply a minute. Try again shortly.");
+      setCardStatus(card, "failed", "Proofread didn’t come back. The free assistant allows about one reply a minute. Try again shortly.", "proof");
     });
   }
 

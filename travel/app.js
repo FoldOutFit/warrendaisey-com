@@ -601,7 +601,10 @@
       TravelGeo.search(place).then(function (hit) {
         if (hit) state.geoCache[key] = { lat: hit.lat, lon: hit.lon, country: hit.country };
         apply(hit);
-      }, function () { delete locating[item.id]; });
+      }, function () {
+        delete locating[item.id];
+        status("Couldn’t locate “" + place + "”. Check the address, then try again.");
+      });
     });
   }
   var airports = null;
@@ -708,7 +711,9 @@
         renderPanel();
         persist();
       }
-    }, function () {});
+    }, function () {
+      status("Routing didn’t answer. Estimates are shown when possible.");
+    });
   }
   function routePoints(trip) {
     if (!trip) return [];
@@ -1766,6 +1771,8 @@
           stop.lat = hit.lat;
           stop.lon = hit.lon;
           if (!stop.country && hit.country) stop.country = hit.country;
+        }, function () {
+          stop.locateFailed = true;
         });
       });
     });
@@ -1779,8 +1786,10 @@
       fitNext = true;
       if (!trip.title) trip.title = stops.map(function (stop) { return stop.city; }).filter(Boolean).join(", ");
       refresh();
-      status("Trip saved.");
-    }, function () { status("A stop couldn’t be located. The trip was not saved."); });
+      var missed = stops.some(function (stop) { return stop.locateFailed; });
+      stops.forEach(function (stop) { delete stop.locateFailed; });
+      status(missed ? "Trip saved. A stop couldn’t be located — pin it on the map if you want." : "Trip saved.");
+    }, function () { status("The trip couldn’t be saved. Try again."); });
   }
   function toggleCountry(iso) {
     state.marks.countries[iso] = !state.marks.countries[iso];
@@ -1824,7 +1833,7 @@
       if (!json.trip) throw new Error("The parser returned nothing to review.");
       return json;
     }, function () {
-      throw new Error(missing);
+      throw new Error("Couldn’t reach the parser. Check your connection, then try again.");
     });
   }
   function parseMessage(message) {
@@ -2575,7 +2584,7 @@
         if (feature.layer.id === "clusters") {
           map.getSource("contacts").getClusterExpansionZoom(feature.properties.cluster_id).then(function (zoom) {
             map.easeTo({ center: feature.geometry.coordinates, zoom: zoom });
-          });
+          }).catch(function () { status("Couldn’t open that cluster."); });
           return;
         }
         if (feature.layer.id === "contact-pts" || feature.layer.id === "contact-overlay") { openContact(feature.properties.id); return; }
@@ -2786,7 +2795,9 @@
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
     if (location.hostname.endsWith("warrendaisey.com") && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js").catch(function () {});
+      navigator.serviceWorker.register("sw.js?v=11").catch(function () {
+        status("Offline cache didn’t install. The app still works online.");
+      });
     }
     var standalone = !!(navigator.standalone || (window.matchMedia && matchMedia("(display-mode: standalone)").matches));
     if (/iP(hone|ad|od)/.test(navigator.userAgent)) document.documentElement.classList.add("ios");
@@ -2836,11 +2847,12 @@
         }).then(function (data) {
           state = normalize(data || blank());
           start();
-        }, function () {
+        }, function (err) {
           vaultLocked = true;
           state = blank();
           start();
-          status("Saved travel data on this phone didn’t open with this key. It was left untouched.");
+          if (err && err.code === "format") status("Saved travel data decrypted but wasn’t valid. It was left untouched.");
+          else status("Saved travel data on this phone didn’t open with this key. It was left untouched.");
         });
       }
     });

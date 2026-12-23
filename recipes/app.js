@@ -233,7 +233,12 @@
   }
   function paintNote() {
     var el = document.getElementById("sync-note");
-    if (el) el.textContent = syncNote;
+    if (!el) return;
+    el.textContent = syncNote;
+    var failed = /offline|couldn|unlock|busy|try again|sync is/i.test(syncNote || "");
+    el.style.cursor = failed ? "pointer" : "";
+    el.title = failed ? "Tap to try syncing again" : "";
+    el.onclick = failed ? function () { retryDelay = 0; syncNow(); } : null;
   }
 
   function plateSvg(kind) {
@@ -3445,11 +3450,11 @@
     } catch (e) { /* ignore a broken cache */ }
   }
   function bookPending(res) {
+    var err = res && res.json && res.json.error;
+    if (res && res.status === 401) return "Unlock again to sync";
+    if (err && err !== "Not found.") return err;
     if (!res || res.status === 404 || res.status === 503) return "Offline, will sync";
-    var err = res.json && res.json.error;
-    if (!err || err === "Not found.") return "Offline, will sync";
-    if (res.status === 401) return "Unlock again to sync";
-    return err;
+    return "Offline, will sync";
   }
 
   /* Merge a server copy into this device's book without dropping recipes.

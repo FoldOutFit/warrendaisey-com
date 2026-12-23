@@ -433,7 +433,9 @@
       var p = rec.location || "Trip";
       (byPlace[p] = byPlace[p] || []).push(rec);
     });
-    var body = rows.length ? PLACES.filter(function (p) { return byPlace[p]; }).map(function (p) {
+    var places = PLACES.filter(function (p) { return byPlace[p]; });
+    Object.keys(byPlace).forEach(function (p) { if (places.indexOf(p) === -1) places.push(p); });
+    var body = rows.length ? places.map(function (p) {
       return '<p class="place-label">' + escapeHtml(p) + "</p>" + byPlace[p].map(function (rec) {
         var a = BY_ID[rec.id] || {};
         return '<div class="row">' +
@@ -489,7 +491,7 @@
       if (rec) { newer[id] = rec; any = true; }
     });
     if (!any) return;
-    patchItems(newer).then(function () { setSync("Saved"); }).catch(function () {});
+    patchItems(newer).then(function () { setSync("Saved"); }).catch(function () { setSync("On this phone — will retry", true); });
   }
 
   function start(data) {
@@ -531,6 +533,8 @@
     .then(function (r) { if (!r.ok) throw new Error("deck"); return r.json(); })
     .then(start)
     .catch(function () {
-      stackEl.innerHTML = '<div class="done"><h2>Couldn’t load the trip.</h2><p>Refresh the page to try again.</p></div>';
+      stackEl.innerHTML = '<div class="done"><h2>Couldn’t load the trip.</h2><p>Check your connection, then try again.</p><p><button type="button" id="deck-retry">Try again</button></p></div>';
+      var retry = document.getElementById("deck-retry");
+      if (retry) retry.addEventListener("click", function () { location.reload(); });
     });
 })();

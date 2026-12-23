@@ -144,16 +144,22 @@
     var pinch = 0;
     var look = null;
 
+    var bootJob = null;
     function boot() {
       if (state.built) return Promise.resolve();
-      if (global.THREE) return Promise.resolve(build(global.THREE));
-      return new Promise(function (resolve, reject) {
+      if (bootJob) return bootJob;
+      if (global.THREE) {
+        bootJob = Promise.resolve(build(global.THREE));
+        return bootJob;
+      }
+      bootJob = new Promise(function (resolve, reject) {
         var script = document.createElement("script");
         script.src = "/gallery/vendor/three.min.js";
         script.onload = function () { resolve(build(global.THREE)); };
-        script.onerror = function () { reject(new Error("The space view couldn’t load.")); };
+        script.onerror = function () { bootJob = null; reject(new Error("The space view couldn’t load.")); };
         document.head.appendChild(script);
       });
+      return bootJob;
     }
 
     function build(THREE) {

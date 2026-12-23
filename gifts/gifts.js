@@ -30,8 +30,9 @@ function buildIdea(g, index) {
   const body = el("div", "idea-body");
 
   const figs = el("div", "idea-figs");
-  const samples = (Array.isArray(g.samples) && g.samples.length) ? g.samples : [g.sample];
+  const samples = (Array.isArray(g.samples) && g.samples.length) ? g.samples : (g.sample ? [g.sample] : []);
   for (const sample of samples) {
+    if (!sample || !sample.img) continue;
     const fig = el("figure", "idea-figure");
     const frame = el("div", "idea-img");
     const img = el("img");
@@ -53,11 +54,11 @@ function buildIdea(g, index) {
   const text = el("div", "idea-text");
   text.appendChild(el("h3", "subgroup-title", "How to do it"));
   const ol = el("ol", "steps");
-  for (const s of g.steps) ol.appendChild(el("li", null, s));
+  for (const s of (Array.isArray(g.steps) ? g.steps : [])) ol.appendChild(el("li", null, s));
   text.appendChild(ol);
   text.appendChild(el("h3", "subgroup-title", "Helpful links"));
   const ul = el("ul", "links");
-  for (const l of g.links) {
+  for (const l of (Array.isArray(g.links) ? g.links : [])) {
     const li = el("li");
     const a = el("a", null, l.label);
     a.href = l.url;

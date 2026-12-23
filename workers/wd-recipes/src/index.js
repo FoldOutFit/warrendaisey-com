@@ -322,7 +322,7 @@ export class BookStore {
     try {
       return Response.json(await syncBook(this.env, body));
     } catch (err) {
-      if (/limit|429|too many/i.test(String(err && err.message || ""))) return Response.json({ error: "Not found." }, { status: 503 });
+      if (/limit|429|too many/i.test(String(err && err.message || ""))) return Response.json({ error: "Sync is busy. Try again in a few minutes." }, { status: 503 });
       return Response.json({ error: "Couldn’t save the cookbook." }, { status: 502 });
     }
   }
@@ -924,7 +924,7 @@ export default {
         return json(await syncBook(env, input), 200, origin);
       } catch (err) {
         // Storage busy or over its daily limit: the book stays on the device and syncs later.
-        if (/limit|429|too many/i.test(String(err && err.message || ""))) return json({ error: "Not found." }, 503, origin);
+        if (/limit|429|too many/i.test(String(err && err.message || ""))) return json({ error: "Sync is busy. Try again in a few minutes." }, 503, origin);
         return json({ error: "Couldn’t save the cookbook." }, 502, origin);
       }
     }

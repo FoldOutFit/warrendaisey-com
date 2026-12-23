@@ -113,7 +113,9 @@
   var input = document.getElementById("message");
   var suggestions = document.getElementById("suggestions");
   var resetBtn = document.getElementById("reset");
+  if (!log || !form || !input || !suggestions || !resetBtn) return;
   var sendBtn = form.querySelector(".send");
+  if (!sendBtn) return;
   var history = [];
   var busy = false;
 
@@ -438,4 +440,26 @@
   resetBtn.addEventListener("click", resetChat);
   addMessage("bot", GREETING);
   resizeInput();
+
+  function fitKeyboard() {
+    if (!window.visualViewport) return;
+    var apply = function () {
+      var inset = Math.max(0, window.innerHeight - visualViewport.height - visualViewport.offsetTop);
+      document.documentElement.style.setProperty("--kb", inset + "px");
+    };
+    visualViewport.addEventListener("resize", apply);
+    visualViewport.addEventListener("scroll", apply);
+    apply();
+  }
+  fitKeyboard();
+  var navBtn = document.querySelector(".nav-toggle");
+  var nav = document.getElementById("site-nav");
+  if (navBtn && nav) {
+    navBtn.addEventListener("click", function () {
+      document.body.classList.toggle("nav-open", nav.classList.contains("open"));
+    });
+    nav.addEventListener("click", function (e) {
+      if (e.target.tagName === "A") document.body.classList.remove("nav-open");
+    });
+  }
 })();

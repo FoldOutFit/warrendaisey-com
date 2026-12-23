@@ -1,4 +1,4 @@
-var CACHE = "wd-cad-v2";
+var CACHE = "wd-cad-v3";
 var SHELL = [
   "./",
   "./index.html",
@@ -6,12 +6,13 @@ var SHELL = [
   "./gate.js",
   "./gallery.js",
   "./manifest.webmanifest",
+  "./favicon.svg",
+  "./apple-touch-icon.png",
+  "./icon-192.png",
+  "./icon-512.png",
   "/private/gate.css",
   "/private/gate.js",
-  "/assistant/crypto.js",
-  "/assets/icons/cad-180.png",
-  "/assets/icons/cad-192.png",
-  "/assets/icons/cad-512.png"
+  "/assistant/crypto.js"
 ];
 
 self.addEventListener("install", function (event) {

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Pell Card Viewer</title>
   <style>
     :root {
@@ -50,7 +50,7 @@
       height: 100%;
       max-width: 600px;
       margin: 0 auto;
-      padding: 16px;
+      padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
       gap: 14px;
     }
 
@@ -265,9 +265,9 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Pell Cards">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" href="/assets/icons/cards.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/cards-180.png">
-  <link rel="manifest" href="/cards/manifest.webmanifest">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
   <div class="app">
@@ -939,7 +939,7 @@
         tapHintEl.textContent = "Tap anywhere on card for next →";
       }
 
-      localStorage.setItem(STORAGE_KEY, currentIndex);
+      try { localStorage.setItem(STORAGE_KEY, currentIndex); } catch (e) {}
       cardEl.scrollTop = 0;
     }
 
@@ -965,17 +965,19 @@
     prevBtn.addEventListener("click", (e) => { e.stopPropagation(); prevCard(); });
 
     jumpSelectEl.addEventListener("change", (e) => {
-      currentIndex = parseInt(e.target.value, 10);
+      const next = parseInt(e.target.value, 10);
+      currentIndex = (!isNaN(next) && next >= 0 && next < cards.length) ? next : 0;
       render();
     });
 
     // Keyboard navigation
     document.addEventListener("keydown", (e) => {
-      if (e.target === jumpSelectEl) return;
+      const tag = e.target && e.target.tagName;
+      if (e.target === jumpSelectEl || tag === "BUTTON" || tag === "SELECT" || tag === "INPUT" || tag === "TEXTAREA") return;
       if (e.key === "ArrowRight" || e.key === " " || e.key === "Enter") {
         e.preventDefault();
         nextCard();
-      } else if (e.key === "ArrowLeft" || e.key === "Backspace") {
+      } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         prevCard();
       }
@@ -1003,6 +1005,9 @@
     });
 
     render();
+  </script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=1").catch(function () {});
   </script>
 </body>
 </html>

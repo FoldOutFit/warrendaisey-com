@@ -89,7 +89,10 @@
       if (audio.paused) {
         players.forEach(function (a) { if (a !== audio && !a.paused) a.pause(); });
         var pr = audio.play();
-        if (pr && pr.catch) pr.catch(function () { btn.textContent = "▶"; });
+        if (pr && pr.catch) pr.catch(function () {
+          btn.textContent = "▶";
+          cur.textContent = "Tap play again";
+        });
       } else audio.pause();
     });
     seek.addEventListener("input", function () {
@@ -251,10 +254,13 @@
     } else empty.hidden = true;
   }
 
+  var loadSeq = 0;
   function load() {
+    var seq = ++loadSeq;
     return fetch(API + "/api/tags", { headers: { Accept: "application/json" }, cache: "no-store" })
       .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
       .then(function (d) {
+        if (seq !== loadSeq) return;
         var tags = Array.isArray(d) ? d : (d && Array.isArray(d.tags) ? d.tags : []);
         state.items = tags.filter(function (t) { return t && t.id && !isBlank(t); });
         state.loaded = true;
@@ -262,13 +268,14 @@
         renderGrid();
       })
       .catch(function (err) {
+        if (seq !== loadSeq) return;
         state.loaded = true;
         $("count").textContent = "The collection couldn’t be loaded right now.";
         var empty = $("empty");
         empty.hidden = false;
         empty.textContent = "";
         empty.appendChild(el("h2", { text: "Couldn’t load the collection" }));
-        empty.appendChild(el("p", { text: "Please check your connection and try again." }));
+        empty.appendChild(el("p", { text: (err && err.message) ? ("Please check your connection and try again. " + err.message) : "Please check your connection and try again." }));
         empty.appendChild(el("button", { type: "button", text: "Try again", on: { click: function () { empty.hidden = true; load(); } } }));
       });
   }

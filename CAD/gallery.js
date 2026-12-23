@@ -835,11 +835,17 @@ function createViewer(el, url) {
 
   setStatus("Loading preview…");
 
-  const renderer = new THREE.WebGLRenderer({
-    antialias: true,
-    alpha: false,
-    powerPreference: "low-power",
-  });
+  let renderer;
+  try {
+    renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      powerPreference: "low-power",
+    });
+  } catch (err) {
+    setStatus("3D preview isn’t available in this browser");
+    return;
+  }
   renderer.setClearColor(0x1a2d4d, 1);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
 
@@ -942,7 +948,24 @@ function createViewer(el, url) {
     .catch((err) => {
       if (disposed) return;
       console.error("Failed to load STL", url, err);
+      dispose();
+      el.dataset.previewFailed = "1";
       setStatus("Preview couldn’t load");
+      let retry = el.querySelector(".preview-retry");
+      if (!retry) {
+        retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "download preview-retry";
+        retry.textContent = "Retry preview";
+        el.appendChild(retry);
+      }
+      retry.hidden = false;
+      retry.onclick = () => {
+        retry.remove();
+        delete el.dataset.previewFailed;
+        createViewer(el, url);
+        el._viewer?.start();
+      };
     });
 
   el._viewer = { start, stop, resize, dispose };
@@ -964,7 +987,7 @@ function observePreviews(els) {
         const el = entry.target;
         const visible = entry.isIntersecting;
         el.dataset.visible = visible ? "1" : "0";
-        if (visible && !el._viewer && !holdPreviews) {
+        if (visible && !el._viewer && !holdPreviews && el.dataset.previewFailed !== "1") {
           createViewer(el, el.dataset.src);
         }
         if (el._viewer) {
@@ -985,12 +1008,12 @@ async function loadKitModels() {
   // Extra section data kept outside the encrypted model list.
   try {
     const res = await fetch(`${KIT_SRC}?v=${Date.now()}`, { cache: "no-store" });
-    if (!res.ok) return [];
+    if (!res.ok) throw new Error("The extra kit list didn’t load.");
     const data = await res.json();
     const list = Array.isArray(data) ? data : (data && data.models) || [];
-    return Array.isArray(list) ? list : [];
+    return { models: Array.isArray(list) ? list : [], error: "" };
   } catch (err) {
-    return [];
+    return { models: [], error: (err && err.message) || "The extra kit list didn’t load." };
   }
 }
 
@@ -999,11 +1022,24 @@ async function init(models) {
   const base = Array.isArray(models) ? models : (models && models.models) || [];
   const extra = await loadKitModels();
   try {
-    renderGallery(base.concat(extra));
+    renderGallery(base.concat(extra.models));
+    if (extra.error) {
+      const note = document.createElement("p");
+      note.className = "error";
+      note.textContent = extra.error + " The rest of the gallery is still here.";
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "download";
+      retry.id = "kit-retry";
+      retry.textContent = "Retry kit list";
+      retry.addEventListener("click", () => init(models));
+      root.prepend(retry);
+      root.prepend(note);
+    }
   } catch (err) {
     console.error(err);
-    root.innerHTML = '<p class="error">The model list couldn’t be loaded.</p><button type="button" class="download" id="gallery-retry">Retry</button>';
-    document.getElementById("gallery-retry")?.addEventListener("click", () => location.reload());
+    root.innerHTML = '<p class="error">The gallery couldn’t be drawn.</p><button type="button" class="download" id="gallery-retry">Retry</button>';
+    document.getElementById("gallery-retry")?.addEventListener("click", () => init(models));
   }
 }
 

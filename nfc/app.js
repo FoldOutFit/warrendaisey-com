@@ -67,6 +67,8 @@
     pendingPreviewUrl: "",
     pendingDuration: 0,
     lastFailedUpload: null,
+    loadError: "",
+    loadSeq: 0,
     // Form state
     form: {
       title: "",
@@ -223,6 +225,19 @@
     try {
       return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
     } catch (e) { return ""; }
+  }
+
+  function measureDuration(url, done) {
+    try {
+      var audio = new Audio();
+      audio.preload = "metadata";
+      audio.onloadedmetadata = function () {
+        var sec = audio.duration;
+        done(isFinite(sec) && sec > 0 ? Math.round(sec * 10) / 10 : 0);
+      };
+      audio.onerror = function () { done(0); };
+      audio.src = url;
+    } catch (e) { done(0); }
   }
 
   function fmtTimer(sec) {
@@ -756,7 +771,8 @@
         note: f.wifiNote.trim()
       };
     }
-    return Object.assign({ durationSec: S.pendingDuration || 0 }, (f.speakerNote || "").trim() === "Ready to record — edit in NFC Studio" ? { speakerNote: "" } : {}); // subtitle field removed; keep any existing speakerNote
+    var kept = S.editingTag && S.editingTag.payload && S.editingTag.payload.durationSec;
+    return Object.assign({ durationSec: S.pendingDuration || kept || 0 }, (f.speakerNote || "").trim() === "Ready to record — edit in NFC Studio" ? { speakerNote: "" } : {}); // subtitle field removed; keep any existing speakerNote
   }
 
   function uploadAudioToTag(tagId, blob, mime, durationSec) {
@@ -849,10 +865,19 @@
     if (!S.lastFailedUpload || S.saving) return;
     var u = S.lastFailedUpload;
     S.saving = true;
+    if (S.quick) S.quick.saving = true;
     render();
+    rerenderQuickIfOpen();
     uploadAudioToTag(u.tagId, u.blob, u.mime, u.duration).then(function (upRes) {
       S.saving = false;
       S.lastFailedUpload = null;
+      if (u.quick && S.quick) {
+        S.quick.saving = false;
+        S.quick.done = { tag: upRes.tag, transcribed: upRes.transcriptStatus === "ok" };
+        clearPendingAudio();
+        renderQuickSheet();
+        return refreshTags();
+      }
       resetForm(true);
       return refreshTags().then(function () {
         toast("Audio uploaded & transcribed!");
@@ -860,8 +885,10 @@
       });
     }).catch(function (err) {
       S.saving = false;
+      if (S.quick) S.quick.saving = false;
       toast("Retry failed: " + err.message);
       render();
+      rerenderQuickIfOpen();
     });
   }
 
@@ -880,18 +907,24 @@
   }
 
   function refreshTags() {
+    var seq = ++S.loadSeq;
     S.loading = true;
+    S.loadError = "";
     render();
     return api("/api/tags").then(function (data) {
+      if (seq !== S.loadSeq) return;
       S.tags = Array.isArray(data.tags) ? data.tags : [];
       var existing = {};
       S.tags.forEach(function (t) { existing[t.id] = true; });
       Object.keys(S.selectedIds).forEach(function (id) { if (!existing[id]) delete S.selectedIds[id]; });
       S.loading = false;
+      S.loadError = "";
       render();
     }).catch(function (err) {
+      if (seq !== S.loadSeq) return;
       S.loading = false;
-      toast(err.message || "Couldn't load tags.");
+      S.loadError = err.message || "Couldn't load tags.";
+      toast(S.loadError);
       render();
     });
   }
@@ -1940,6 +1973,7 @@
                     S.pendingMime = file.type || "audio/mpeg";
                     S.pendingDuration = 0;
                     S.pendingPreviewUrl = URL.createObjectURL(file);
+                    measureDuration(S.pendingPreviewUrl, function (sec) { S.pendingDuration = sec; });
                     if (!S.form.title) S.form.title = file.name.replace(/\.[^.]+$/, "");
                     render();
                   }
@@ -2206,9 +2240,10 @@
       filtered.length
         ? h("div", { cls: "tag-list" }, filtered.map(renderTagCard))
         : h("div", { cls: "empty-state" },
-            h("div", { cls: "es-icon", text: "📡" }),
-            h("h3", { text: S.tags.length ? "No matching tags" : "No NFC tags yet" }),
-            h("p", { text: S.tags.length ? "Try clearing your search or filter." : "Record a Talking Tag, create a Dynamic Link, or use + Batch Blank Tags to generate a stack of links ready to burn onto stickers." })
+            h("div", { cls: "es-icon", text: S.loadError ? "⚠️" : "📡" }),
+            h("h3", { text: S.loadError ? "Couldn’t load tags" : (S.tags.length ? "No matching tags" : "No NFC tags yet") }),
+            h("p", { text: S.loadError ? S.loadError : (S.tags.length ? "Try clearing your search or filter." : "Record a Talking Tag, create a Dynamic Link, or use + Batch Blank Tags to generate a stack of links ready to burn onto stickers.") }),
+            S.loadError ? h("button", { cls: "btn btn-primary", type: "button", text: "Try again", on: { click: function () { refreshTags(); } } }) : null
           )
     );
   }
@@ -2253,6 +2288,13 @@
 
     var grid = h("div", { cls: "studio-grid" }, renderBuilder(), renderLibrary());
     root.appendChild(header);
+    if (S.loadError) {
+      root.appendChild(h("div", { cls: "empty-state", role: "alert" },
+        h("h3", { text: "Couldn’t load tags" }),
+        h("p", { text: S.loadError }),
+        h("button", { cls: "btn btn-primary", type: "button", text: "Try again", on: { click: function () { refreshTags(); } } })
+      ));
+    }
     root.appendChild(banner);
     root.appendChild(grid);
   }
@@ -2401,8 +2443,14 @@
     var id = Q.tag.id;
     api("/api/tags/" + encodeURIComponent(id), { method: "PATCH", body: body }).then(function (res) {
       if (type === "voice" && S.pendingBlob) {
-        return uploadAudioToTag(id, S.pendingBlob, S.pendingMime || S.pendingBlob.type || "audio/webm", S.pendingDuration).then(function (up) {
+        var blob = S.pendingBlob;
+        var mime = S.pendingMime || blob.type || "audio/webm";
+        var dur = S.pendingDuration;
+        return uploadAudioToTag(id, blob, mime, dur).then(function (up) {
           return { tag: up.tag || res.tag, transcribed: up.transcriptStatus === "ok" };
+        }).catch(function (err) {
+          S.lastFailedUpload = { tagId: id, blob: blob, mime: mime, duration: dur, quick: true };
+          throw new Error("Saved, but audio upload failed (" + err.message + "). Tap Retry Upload.");
         });
       }
       return { tag: res.tag, transcribed: false };
@@ -2555,7 +2603,10 @@
             text: Q.saving ? (Q.type === "voice" && S.pendingBlob ? "Saving & Transcribing…" : "Saving…") : "✅ Save & Done",
             on: { click: saveQuick }
           }),
-          h("button", { cls: "btn btn-lg", type: "button", text: "Cancel", disabled: Q.saving, on: { click: closeModal } })
+          h("button", { cls: "btn btn-lg", type: "button", text: "Cancel", disabled: Q.saving, on: { click: closeModal } }),
+          S.lastFailedUpload && S.lastFailedUpload.quick
+            ? h("button", { cls: "btn btn-lg btn-green", type: "button", text: "↻ Retry Upload", on: { click: retryFailedUpload } })
+            : null
         )
       );
     }
@@ -2572,7 +2623,7 @@
     S.bearer = "";
     render();
     refreshTags().then(function () {
-      if (!S.loading) openRecordFromQuery();
+      if (!S.loading && !S.loadError) openRecordFromQuery();
     });
   }
 

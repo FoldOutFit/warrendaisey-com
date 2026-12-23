@@ -8,6 +8,7 @@
   var live = false;
   var wired = false;
   var listRetry = false;
+  var saving = false;
 
   var VIEWS = {
     "sent-note": { kind: "sent_note", title: "Sent note to" },
@@ -285,6 +286,7 @@
       return;
     }
     if (action === "reopen") {
+      if (card.dataset.inflight === "1") return;
       window.AssistantBriefing.moveBack(type, id);
       render();
       return;
@@ -455,6 +457,7 @@
       failList("Your list saves after Jarvis is unlocked on the live page.", false);
       return;
     }
+    if (saving) return;
     var dueRaw = String(data.get("due") || "");
     var body = {
       id: editing ? editing.id : "",
@@ -463,11 +466,16 @@
       due: dueRaw ? new Date(dueRaw).toISOString() : ""
     };
     var method = editing ? "PATCH" : "POST";
-    editing = null;
+    var snapshot = editing;
+    saving = true;
     WdApi.request("jarvis", "/api/tasks", { method: method, body: body }).then(function (res) {
       if (!res.ok) throw new Error((res.json && res.json.error) || "The list couldn’t be saved.");
+      editing = null;
+      saving = false;
       return load();
     }).catch(function (err) {
+      saving = false;
+      editing = snapshot;
       failList((err && err.message) || "The list couldn’t be saved. Try again.");
     });
   }
@@ -581,6 +589,12 @@
         input.value = "";
         tryPass(String(reader.result || "").trim());
       };
+      reader.onerror = function () {
+        var node = document.getElementById("gate-err");
+        if (!node) return;
+        node.hidden = false;
+        node.textContent = "That key file couldn’t be read. Try another file.";
+      };
       reader.readAsText(chosen, "UTF-8");
     });
   }
@@ -655,6 +669,8 @@
       status = "Notifications are off on this device.";
       bad = false;
       render();
+    }, function (err) {
+      failList((err && err.message) || "Notifications couldn’t be turned off. Try again.");
     });
   }
 

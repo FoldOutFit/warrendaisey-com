@@ -93,10 +93,19 @@ async function remind(env) {
     await notifyAll(env.JARVIS, env, { title: "Due", body: task.title, url: "/jarvis/", tag: task.id }, (item) => item.prefs && item.prefs.due !== false);
     marks[key] = now;
   }
-  const hour = new Date(now).getUTCHours();
-  const minute = new Date(now).getUTCMinutes();
-  const day = new Date(now).toISOString().slice(0, 10);
-  if (hour === 12 && minute < 15 && marks.morning !== day) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York",
+    hour12: false,
+    hour: "2-digit",
+    minute: "2-digit",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit"
+  }).formatToParts(new Date(now)).map((part) => [part.type, part.value]));
+  const hour = Number(parts.hour);
+  const minute = Number(parts.minute);
+  const day = parts.year + "-" + parts.month + "-" + parts.day;
+  if (hour === 8 && minute < 15 && marks.morning !== day) {
     const summary = await summarize(env, tasks, []);
     await notifyAll(env.JARVIS, env, { title: "This morning", body: summary.slice(0, 180), url: "/jarvis/", tag: "morning" }, (item) => item.prefs && item.prefs.morning);
     marks.morning = day;

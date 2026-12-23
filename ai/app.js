@@ -72,13 +72,13 @@
     }).join("");
   }
   function features() {
-    if (!catalog) return '<p class="status bad">The feature list didn’t load.</p><button type="button" class="text-btn" id="retry-catalog">Retry</button>';
+    if (!catalog || !Array.isArray(catalog.categories) || !Array.isArray(catalog.tools)) return '<p class="status bad">The feature list didn’t load.</p><button type="button" class="text-btn" id="retry-catalog">Retry</button>';
     var chips = catalog.categories.map(function (cat) {
       return '<button type="button" data-feature="' + esc(cat.id) + '" aria-pressed="' + (feature === cat.id ? "true" : "false") + '">' + esc(cat.title) + "</button>";
     }).join("");
     var current = catalog.categories.filter(function (cat) { return cat.id === feature; })[0];
     var tools = catalog.tools.filter(function (tool) {
-      return tool.features.indexOf(feature) !== -1 && hit([tool.name, tool.summary, tool.different, tool.price, tool.price_note].join(" "));
+      return Array.isArray(tool.features) && tool.features.indexOf(feature) !== -1 && hit([tool.name, tool.summary, tool.different, tool.price, tool.price_note].join(" "));
     });
     var cards = tools.map(function (tool) {
       var home = safeUrl(tool.url);
@@ -123,6 +123,7 @@
       '<p class="lede">' + esc(meta[2]) + "</p>" +
       (tab === "chat" ? "" : '<button type="button" class="text-btn" id="refresh"' + (refreshing ? " disabled" : "") + ">" +
         (refreshing ? "Updating…" : (bad ? "Try update again" : "Update now")) + "</button>") +
+      (bad && !feed ? '<button type="button" class="text-btn" id="retry-load">Retry</button>' : "") +
       body + "</div>";
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
     var find = document.getElementById("find");
@@ -161,6 +162,31 @@
         render();
       });
     });
+    var retryLoad = document.getElementById("retry-load");
+    if (retryLoad) retryLoad.addEventListener("click", function () {
+      message = "Loading…";
+      bad = false;
+      render();
+      load();
+    });
+    fitAskbar();
+  }
+  var askbarWired = false;
+  function fitAskbar() {
+    var bar = document.querySelector(".askbar");
+    if (!bar || !window.visualViewport) return;
+    var apply = function () {
+      var node = document.querySelector(".askbar");
+      if (!node) return;
+      var inset = Math.max(0, window.innerHeight - visualViewport.height - visualViewport.offsetTop);
+      node.style.paddingBottom = "calc(0.45rem + var(--safe-b) + " + inset + "px)";
+    };
+    if (!askbarWired) {
+      askbarWired = true;
+      visualViewport.addEventListener("resize", apply);
+      visualViewport.addEventListener("scroll", apply);
+    }
+    apply();
   }
   function ask(text, isRetry) {
     if (!text || asking) return;
@@ -169,7 +195,17 @@
     asking = true;
     chatError = false;
     render();
+    var timed = false;
+    var timer = window.setTimeout(function () {
+      timed = true;
+      asking = false;
+      chatError = true;
+      chat.push({ role: "assistant", content: "The news worker took too long to answer." });
+      render();
+    }, 25000);
     WdApi.request("news", "/api/chat", { method: "POST", body: { question: text } }).then(function (res) {
+      if (timed) return;
+      window.clearTimeout(timer);
       asking = false;
       var answer = res.json && (res.json.answer || res.json.error);
       if (!res.ok || !answer) {
@@ -181,6 +217,8 @@
       }
       render();
     }, function () {
+      if (timed) return;
+      window.clearTimeout(timer);
       asking = false;
       chatError = true;
       chat.push({ role: "assistant", content: "Couldn’t reach the news worker." });
@@ -223,22 +261,16 @@
     return base;
   }
   function load() {
-    return Promise.all([
-      WdApi.request("news", "/api/feed").then(function (res) {
-        if (res.ok && res.json && res.json.categories) return { remote: res.json, error: "" };
-        return loadSeed().then(function () {
-          return { remote: null, error: (res.json && res.json.error) || "The daily update didn’t answer." };
-        });
-      }).catch(function () {
-        return { remote: null, error: "Couldn’t reach the news worker." };
-      }),
-      loadSeed(),
-      loadCatalog()
-    ]).then(function (pair) {
+    var feedJob = WdApi.request("news", "/api/feed").then(function (res) {
+      if (res.ok && res.json && res.json.categories) return { remote: res.json, error: "" };
+      return { remote: null, error: (res.json && res.json.error) || "The daily update didn’t answer." };
+    }).catch(function () {
+      return { remote: null, error: "Couldn’t reach the news worker." };
+    });
+    return Promise.all([feedJob, loadSeed()]).then(function (pair) {
       var remote = pair[0].remote;
       var error = pair[0].error;
       feed = combine(remote, pair[1]);
-      catalog = pair[2];
       if (error) {
         message = error + " Showing the saved list.";
         bad = true;
@@ -250,6 +282,13 @@
         bad = false;
       }
       render();
+      return loadCatalog().then(function (data) {
+        catalog = data;
+        if (tab === "features") render();
+      }, function () {
+        catalog = null;
+        if (tab === "features") render();
+      });
     }, function (err) {
       message = (err && err.message) || "The list didn’t load.";
       bad = true;
@@ -272,6 +311,8 @@
       if (res.json && res.json.skipped) {
         message = "A refresh already ran in the last 6 hours.";
         bad = false;
+        render();
+        return;
       }
       return load();
     }, function () {

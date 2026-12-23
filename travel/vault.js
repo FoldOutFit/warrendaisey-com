@@ -200,7 +200,8 @@
         return keyFor(saltBytes).then(function (key) {
           return crypto.subtle.decrypt({ name: "AES-GCM", iv: b64decode(file.iv) }, key, b64decode(file.ciphertext));
         }).then(function (buf) {
-          return JSON.parse(decoded.decode(buf));
+          try { return JSON.parse(decoded.decode(buf)); }
+          catch (e) { throw fail("format", "Saved travel data decrypted but wasn’t valid."); }
         });
       });
     }

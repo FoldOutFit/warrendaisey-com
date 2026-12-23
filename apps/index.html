@@ -6,7 +6,7 @@
   <title>Apps | Warren Daisey</title>
   <meta name="robots" content="noindex,nofollow">
   <meta name="theme-color" content="#13213C">
-  <link rel="icon" href="/assets/warren-avatar.jpg" type="image/jpeg">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Josefin+Sans:wght@400;600;700&family=Caveat:wght@600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
@@ -69,7 +69,7 @@
     .tabs button{
       font-family:var(--label);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;
       background:transparent;color:rgba(255,247,236,.7);border:0;border-radius:999px;
-      padding:.4rem .7rem;cursor:pointer;
+      padding:.4rem .7rem;cursor:pointer;min-height:44px;
     }
     .tabs button[aria-selected="true"]{background:var(--gold);color:var(--navy)}
 
@@ -81,7 +81,7 @@
     .tool-btns button{
       font-family:var(--label);font-size:.62rem;letter-spacing:.1em;text-transform:uppercase;font-weight:700;
       background:transparent;color:var(--cream);border:1px solid rgba(255,247,236,.3);
-      border-radius:999px;padding:.28rem .65rem;cursor:pointer;
+      border-radius:999px;padding:.28rem .65rem;cursor:pointer;min-height:44px;
     }
     .tool-btns button:hover{border-color:var(--gold);color:var(--gold)}
     .tool-btns button:disabled{opacity:.35;cursor:default;border-color:rgba(255,247,236,.15);color:inherit}
@@ -255,10 +255,12 @@
     .left-list .list-head h2{color:var(--coral)}
     .right-list .list-head h2{color:var(--gold)}
   </style>
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Apps">
-  <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apps-180.png">
-  <link rel="manifest" href="/apps/manifest.webmanifest">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
 </head>
 <body>
   <a class="skip" href="#deck">Skip to cards</a>
@@ -605,19 +607,28 @@
     });
 
     let ORIGINAL = [];
-    fetch("/apps/apps.json", { cache: "no-cache" })
-      .then((r) => r.json())
-      .then((data) => {
-        ORIGINAL = data.apps;
-        APPS = ORIGINAL.slice();
-        APPS.forEach((a) => { BY_ID[a.id] = a; });
-        state = load();
-        showView(remaining().length === 0 && decided().size ? "results" : "swipe");
-      })
-      .catch(() => {
-        stackEl.innerHTML = '<div class="done"><h2>Couldn’t load the apps.</h2><p>Refresh the page to try again.</p></div>';
-      });
+    function loadApps() {
+      fetch("/apps/apps.json", { cache: "no-cache" })
+        .then((r) => { if (!r.ok) throw new Error("apps"); return r.json(); })
+        .then((data) => {
+          if (!data || !Array.isArray(data.apps)) throw new Error("apps");
+          ORIGINAL = data.apps;
+          APPS = ORIGINAL.slice();
+          APPS.forEach((a) => { BY_ID[a.id] = a; });
+          state = load();
+          showView(remaining().length === 0 && decided().size ? "results" : "swipe");
+        })
+        .catch(() => {
+          stackEl.innerHTML = '<div class="done"><h2>Couldn’t load the apps.</h2><p>Check your connection, then try again.</p><p><button type="button" id="apps-retry">Try again</button></p></div>';
+          var retry = document.getElementById("apps-retry");
+          if (retry) retry.addEventListener("click", loadApps);
+        });
+    }
+    loadApps();
   })();
+  </script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=1").catch(function () {});
   </script>
 </body>
 </html>

@@ -373,7 +373,7 @@ function renderPublicPage(tag, baseOrigin) {
     if (p.security !== "nopass") {
       parts.push('<div class="kv-item"><span class="kv-k">Password</span><span class="kv-v" id="wifi-pass" data-pw="' + escHtml(p.password || "") + '">••••••••</span></div></div>');
       parts.push('<div class="row" style="margin-top:16px;"><button id="copy-pw" class="big-btn" style="min-height:60px;font-size:1.1rem;" type="button">📋 Copy Password</button><button id="toggle-pw" class="big-btn secondary" type="button">👁 Show</button></div><p id="wifi-status" class="status" role="status" aria-live="polite"></p>');
-      parts.push('<script>(function(){var e=document.getElementById("wifi-pass"),pw=e?e.getAttribute("data-pw")||"":"",sh=false;document.getElementById("toggle-pw").addEventListener("click",function(ev){sh=!sh;e.textContent=sh?pw:"••••••••";ev.target.textContent=sh?"🙈 Hide":"👁 Show";});document.getElementById("copy-pw").addEventListener("click",function(){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(pw).then(function(){document.getElementById("wifi-status").textContent="Password copied! Open Settings → Wi-Fi and paste.";});}else{sh=true;e.textContent=pw;document.getElementById("wifi-status").textContent="Password shown above — tap and hold to copy.";}});})();</script>');
+      parts.push('<script>(function(){var e=document.getElementById("wifi-pass"),pw=e?e.getAttribute("data-pw")||"":"",sh=false;document.getElementById("toggle-pw").addEventListener("click",function(ev){sh=!sh;e.textContent=sh?pw:"••••••••";ev.target.textContent=sh?"🙈 Hide":"👁 Show";});document.getElementById("copy-pw").addEventListener("click",function(){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(pw).then(function(){document.getElementById("wifi-status").textContent="Password copied! Open Settings → Wi-Fi and paste.";}).catch(function(){sh=true;e.textContent=pw;document.getElementById("wifi-status").textContent="Couldn’t copy. Password is shown above — tap and hold to copy.";});}else{sh=true;e.textContent=pw;document.getElementById("wifi-status").textContent="Password shown above — tap and hold to copy.";}});})();</script>');
     } else {
       parts.push('</div>');
     }
@@ -512,11 +512,18 @@ export class NfcStore {
       if (buf.length < 64) return Response.json({ error: "Audio recording was empty." }, { status: 400 });
       if (buf.length > MAX_AUDIO_BYTES) return Response.json({ error: "Audio exceeds 4 MB limit." }, { status: 413 });
 
-      this.sql.exec("DELETE FROM audio_chunks WHERE tag_id = ?", id);
-      let idx = 0;
-      for (let off = 0; off < buf.length; off += CHUNK_SIZE) {
-        const slice = buf.subarray(off, Math.min(off + CHUNK_SIZE, buf.length));
-        this.sql.exec("INSERT INTO audio_chunks (tag_id, chunk_index, data) VALUES (?, ?, ?)", id, idx++, slice);
+      this.sql.exec("BEGIN");
+      try {
+        this.sql.exec("DELETE FROM audio_chunks WHERE tag_id = ?", id);
+        let idx = 0;
+        for (let off = 0; off < buf.length; off += CHUNK_SIZE) {
+          const slice = buf.subarray(off, Math.min(off + CHUNK_SIZE, buf.length));
+          this.sql.exec("INSERT INTO audio_chunks (tag_id, chunk_index, data) VALUES (?, ?, ?)", id, idx++, slice);
+        }
+        this.sql.exec("COMMIT");
+      } catch (err) {
+        try { this.sql.exec("ROLLBACK"); } catch {}
+        throw err;
       }
       let curPayload = {};
       try { curPayload = JSON.parse(existing.payload || "{}"); } catch {}
@@ -541,10 +548,17 @@ export class NfcStore {
         if (buf.length > MAX_PHOTO_BYTES) return Response.json({ error: "Photo exceeds 3 MB limit." }, { status: 413 });
         const mime = sniffImageMime(buf);
         if (!mime) return Response.json({ error: "That file doesn't look like a photo (JPEG, PNG, WebP, GIF, or HEIC)." }, { status: 400 });
-        this.sql.exec("DELETE FROM photo_chunks WHERE tag_id = ?", id);
-        let idx = 0;
-        for (let off = 0; off < buf.length; off += CHUNK_SIZE) {
-          this.sql.exec("INSERT INTO photo_chunks (tag_id, chunk_index, data) VALUES (?, ?, ?)", id, idx++, buf.subarray(off, Math.min(off + CHUNK_SIZE, buf.length)));
+        this.sql.exec("BEGIN");
+        try {
+          this.sql.exec("DELETE FROM photo_chunks WHERE tag_id = ?", id);
+          let idx = 0;
+          for (let off = 0; off < buf.length; off += CHUNK_SIZE) {
+            this.sql.exec("INSERT INTO photo_chunks (tag_id, chunk_index, data) VALUES (?, ?, ?)", id, idx++, buf.subarray(off, Math.min(off + CHUNK_SIZE, buf.length)));
+          }
+          this.sql.exec("COMMIT");
+        } catch (err) {
+          try { this.sql.exec("ROLLBACK"); } catch {}
+          throw err;
         }
         const now = new Date().toISOString();
         this.sql.exec("UPDATE tags SET photo_mime = ?, photo_bytes = ?, photo_version = ?, updated_at = ? WHERE id = ?", mime, buf.length, Number(existing.photo_version || 0) + 1, now, id);
