@@ -6,7 +6,7 @@
   var CACHE_KEY = "wd-watch-cache-v1";
   var PUSH_KEY = "wd-watch-push";
   var S = { items: {}, folders: [], prefs: { notify: true, episodes: true, releases: true }, alerts: [], upcoming: [], devices: 0, lastCheck: 0,
-    tab: "home", lib: { kind: "all", folder: "", state: "all" }, shows: {}, add: { q: "", kind: "all", results: null, busy: false, photos: [], ytImport: null }, wlCache: {}, wlBusy: {}, loaded: false };
+    tab: "home", lib: { kind: "all", folder: "", state: "all" }, shows: {}, add: { q: "", kind: "all", results: null, busy: false, photos: [], ytImport: null }, wlCache: {}, wlBusy: {}, loaded: false, loadError: "" };
   var $ = function (s, r) { return (r || document).querySelector(s); };
 
   /* ---------- tiny DOM helper ---------- */
@@ -101,12 +101,14 @@
     });
     Object.keys(pending).forEach(function (id) { if (S.items[id] && !map[id]) map[id] = S.items[id]; });
     S.items = map; S.folders = st.folders || []; S.prefs = st.prefs || S.prefs; S.alerts = st.alerts || []; S.upcoming = st.upcoming || [];
-    S.devices = st.devices || 0; S.lastCheck = st.lastCheck || 0; S.loaded = true;
+    S.devices = st.devices || 0; S.lastCheck = st.lastCheck || 0; S.loaded = true; S.loadError = "";
     persist();
   }
   function refresh() {
     return api("/api/state").then(function (st) { applyState(st); render(); }).catch(function (e) {
-      toast(e.message || "Couldn’t refresh Watchlist.", "Retry", refresh);
+      S.loadError = e.message || "Couldn’t refresh Watchlist.";
+      render();
+      toast(S.loadError, "Retry", refresh);
     });
   }
   var pending = {}, saveTimer = 0;
@@ -223,17 +225,26 @@
 
   /* ---------- visuals ---------- */
   function hue(s) { var x = 0; for (var i = 0; i < (s || "").length; i++) x = (x * 31 + s.charCodeAt(i)) % 360; return x; }
+  function safeImage(url) {
+    var value = String(url || "").trim();
+    return /^https?:\/\//i.test(value) ? value : "";
+  }
+  function safeUrl(url) {
+    var value = String(url || "").trim();
+    return /^https?:\/\//i.test(value) ? value : "";
+  }
   function ph(title, cls) {
     var hh = hue(title);
     return h("div", { cls: cls || "ph", style: "--h1:hsl(" + hh + " 55% 32%);--h2:hsl(" + ((hh + 50) % 360) + " 70% 45%)", text: title || "?" });
   }
   function art(it, cls) {
-    if (it.image) {
-      var img = h("img", { src: it.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer", cls: cls || "" });
-      img.addEventListener("error", function () { var p = ph(it.title); if (img.parentNode) img.parentNode.replaceChild(p, img); });
+    var src = safeImage(it && it.image);
+    if (src) {
+      var img = h("img", { src: src, alt: "", loading: "lazy", referrerpolicy: "no-referrer", cls: cls || "" });
+      img.addEventListener("error", function () { var p = ph(it.title, cls ? "ph " + cls : "ph"); if (img.parentNode) img.parentNode.replaceChild(p, img); });
       return img;
     }
-    return ph(it.title);
+    return ph(it.title, cls ? "ph " + cls : "ph");
   }
   function kindLabel(k) { return { show: "Show", movie: "Movie", company: "Following", youtube: "YouTube" }[k] || k; }
   function subLine(it) {
@@ -254,7 +265,7 @@
   function itemWatchLinks(it) {
     if (!it || it.kind === "company") return [];
     if (it.kind === "youtube") {
-      var u = it.url || (it.ytId ? "https://www.youtube.com/watch?v=" + it.ytId : "https://www.youtube.com/results?search_query=" + encodeURIComponent(it.title || ""));
+      var u = safeUrl(it.url) || (it.ytId ? "https://www.youtube.com/watch?v=" + it.ytId : "https://www.youtube.com/results?search_query=" + encodeURIComponent(it.title || ""));
       return [{ name: "YouTube", slug: "youtube", url: u, type: "stream" }];
     }
     if (Array.isArray(it.watchLinks) && it.watchLinks.length) return it.watchLinks;
@@ -267,9 +278,11 @@
     var cap = max || 2;
     var row = h("div", { cls: "wl-row" });
     links.slice(0, cap).forEach(function (l) {
+      var href = safeUrl(l.url);
+      if (!href) return;
       add(row, h("a", {
         cls: "wl-pill",
-        href: l.url,
+        href: href,
         target: "_blank",
         rel: "noopener",
         "data-p": l.slug || "other",
@@ -362,10 +375,12 @@
     } else {
       var btns = h("div", { cls: "wl-btns" });
       links.forEach(function (l) {
+        var href = safeUrl(l.url);
+        if (!href) return;
         var typeLab = l.type === "rent" ? "Rent" : l.type === "buy" ? "Buy" : l.type === "free" ? "Free" : l.type === "cinema" ? "Theaters" : l.type === "search" ? "Search" : "";
         add(btns, h("a", {
           cls: "wl-btn",
-          href: l.url,
+          href: href,
           target: "_blank",
           rel: "noopener",
           "data-p": l.slug || "other"
@@ -444,6 +459,13 @@
       h("div", { cls: "stats" },
         stat(shows.length, "Shows", "show"), stat(movies.length, "Movies", "movie"), stat(comps.length, "Following", "company"), stat(yts.length, "YouTube", "youtube")),
       h("div", { cls: "hero-acts" }, ytQuickImportBtn()));
+    if (S.loadError && !all.length) {
+      add(v, h("section", { cls: "hero" },
+        h("h2", { text: "Couldn’t load Watchlist" }),
+        h("p", { text: S.loadError }),
+        h("div", { cls: "hero-acts" }, h("button", { cls: "btn primary", text: "Retry", on: { click: function () { refresh(); } } }))));
+      return;
+    }
     add(v, hero);
     if (!all.length) {
       add(v, h("div", { cls: "sec" }, h("div", { cls: "drop" },
@@ -477,7 +499,7 @@
   function upNextCard(it) {
     var n = it.nextUp;
     return h("div", { cls: "nx" },
-      h("button", { style: "padding:0;border:0;background:none", "aria-label": it.title, on: { click: function () { openItem(it.id); } } }, it.image ? h("img", { src: it.image, alt: "", loading: "lazy" }) : ph(it.title)),
+      h("button", { style: "padding:0;border:0;background:none", "aria-label": it.title, on: { click: function () { openItem(it.id); } } }, safeImage(it.image) ? h("img", { src: safeImage(it.image), alt: "", loading: "lazy" }) : ph(it.title)),
       h("div", { style: "min-width:0" },
         h("b", { text: it.title }),
         h("div", { cls: "s", text: epCode(n) + (n.name ? " · " + n.name : "") }),
@@ -506,7 +528,7 @@
       var its = list().filter(function (i) { return (i.folders || []).indexOf(f.id) >= 0; });
       add(wrap, h("button", { cls: "fold", on: { click: function () { S.lib = { kind: "all", folder: f.id, state: "all" }; go("library"); } } },
         h("span", { cls: "e", text: f.emoji || "📁" }), h("div", null, h("b", { text: f.name }), h("span", { text: its.length + (its.length === 1 ? " title" : " titles") })),
-        h("span", { cls: "stack" }, its.filter(function (i) { return i.image; }).slice(0, 3).map(function (i) { return h("img", { src: i.image, alt: "", loading: "lazy" }); }))));
+        h("span", { cls: "stack" }, its.filter(function (i) { return safeImage(i.image); }).slice(0, 3).map(function (i) { return h("img", { src: safeImage(i.image), alt: "", loading: "lazy" }); }))));
     });
     add(wrap, h("button", { cls: "fold", style: "border-style:dashed", on: { click: newFolder } }, h("span", { cls: "e", text: "＋" }), h("div", null, h("b", { text: "New folder" }), h("span", { text: "e.g. Date night, Kids" }))));
     return wrap;
@@ -630,7 +652,7 @@
   function viewAdd(v) {
     var A = S.add;
     add(v, top("Add", "Search, snap a photo, or paste a YouTube link"));
-    var q = h("input", { id: "w-q", type: "search", placeholder: "Show, movie, studio or YouTube link", value: A.q, autocomplete: "off", enterkeyhint: "search" });
+    var q = h("input", { id: "w-q", type: "search", placeholder: "Search or paste a link", value: A.q, autocomplete: "off", enterkeyhint: "search" });
     var form = h("form", { cls: "searchbox", on: { submit: function (ev) { ev.preventDefault(); A.q = q.value.trim(); runSearch(); q.blur(); } } }, h("span", { text: "🔎" }), q, h("button", { cls: "btn sm primary", type: "submit", text: "Search" }));
     add(v, form);
     add(v, h("div", { cls: "chips", style: "margin-top:10px" }, [["all", "Everything"], ["show", "TV shows"], ["movie", "Movies"], ["company", "Studios & franchises"], ["youtube", "YouTube"]].map(function (k) {
@@ -683,7 +705,12 @@
     A.busy = true; render();
     var p = A.kind === "youtube" ? api("/api/youtube", { method: "POST", body: { q: A.q } }).then(function (r) { return { videos: r.results || [], fallback: r.fallback, shows: [], movies: [], companies: [] }; })
       : api("/api/search?kind=" + A.kind + "&q=" + encodeURIComponent(A.q));
-    p.then(function (r) { if (seq !== searchSeq) return; A.busy = false; A.results = r; render(); })
+    p.then(function (r) {
+      if (seq !== searchSeq) return;
+      A.busy = false; A.results = r; render();
+      var first = document.querySelector(".result-group");
+      if (first) first.scrollIntoView({ block: "start", behavior: "smooth" });
+    })
       .catch(function (e) { if (seq !== searchSeq) return; A.busy = false; render(); toast(e.message); });
   }
   function renderResults(box) {
@@ -700,7 +727,7 @@
       var arr = r[g[0]] || []; if (!arr.length) return; any = true;
       add(box, h("div", { cls: "result-group" }, h("h3", { text: g[1] }), h("div", { cls: "list" }, arr.map(resultRow))));
     });
-    if (A.kind === "youtube" && r.fallback) add(box, h("p", { cls: "note", style: "margin-top:12px" }, "Not the right one? ", h("a", { href: r.fallback, target: "_blank", rel: "noopener", text: "Search YouTube for “" + A.q + "”" })));
+    if (A.kind === "youtube" && safeUrl(r.fallback)) add(box, h("p", { cls: "note", style: "margin-top:12px" }, "Not the right one? ", h("a", { href: safeUrl(r.fallback), target: "_blank", rel: "noopener", text: "Search YouTube for “" + A.q + "”" })));
     if (!any) add(box, h("div", { cls: "empty", style: "margin-top:16px" }, h("b", { text: "No matches" }), "Try a shorter name, or pick a different type above."));
   }
   function resultRow(c) {
@@ -906,7 +933,7 @@
           "aria-label": "Select " + v.title,
           on: { change: function () { job.selected[v.id] = cb.checked; render(); } }
         });
-        var thumbEl = v.image ? h("img", { cls: "yt-imp-img", src: v.image, alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : ph(v.title);
+        var thumbEl = safeImage(v.image) ? h("img", { cls: "yt-imp-img", src: safeImage(v.image), alt: "", loading: "lazy", referrerpolicy: "no-referrer" }) : ph(v.title);
         var metaBits = [v.channel, v.length].filter(Boolean).join(" · ");
         var row = h("div", { cls: "yt-imp-row" + (already ? " saved" : "") },
           cb,
@@ -917,7 +944,7 @@
               metaBits ? h("span", { text: metaBits }) : null,
               already ? h("span", { cls: "yt-imp-tag ok", text: "✓ On your list" })
                 : h("span", { cls: "yt-imp-tag", text: v.resolved ? "Direct YouTube link" : "YouTube search link" }))),
-          h("a", { cls: "btn sm ghost yt-imp-link", href: v.url, target: "_blank", rel: "noopener", text: "▶ YouTube" }));
+          safeUrl(v.url) ? h("a", { cls: "btn sm ghost yt-imp-link", href: safeUrl(v.url), target: "_blank", rel: "noopener", text: "▶ YouTube" }) : null);
         add(listEl, row);
       });
       add(box, listEl);
@@ -981,7 +1008,7 @@
         h("div", { cls: "acts" },
           h("button", { cls: "btn sm ghost", text: "Open", on: { click: function () { openItem(it.id); } } }),
           !j.existed ? h("button", { cls: "btn sm ghost", text: "Undo", on: { click: function () { undoPhoto(j); } } }) : null,
-          best.url ? h("a", { cls: "btn sm ghost", href: best.url, target: "_blank", rel: "noopener", text: best.kind === "youtube" ? "▶ Watch" : "Info" }) : null));
+          safeUrl(best.url) ? h("a", { cls: "btn sm ghost", href: safeUrl(best.url), target: "_blank", rel: "noopener", text: best.kind === "youtube" ? "▶ Watch" : "Info" }) : null));
     } else {
       add(right, h("div", { cls: "st wait", text: j.added === null && r.best ? "Undone" : "Not sure what this is" }),
         h("div", { cls: "s", text: r.note || (reading.title ? "I read “" + reading.title + "” but couldn’t match it." : "Type the name and I’ll find it.") }));
@@ -991,7 +1018,7 @@
     if (j.status !== "wait") {
       var inp = h("input", { placeholder: j.mode === "youtube" ? "Video title" : "Type the name", value: j.hint || "" });
       add(right, h("form", { cls: "retry", on: { submit: function (ev) { ev.preventDefault(); j.hint = inp.value.trim(); if (j.added && !j.existed) removeItem(j.added, true); j.added = null; runPhoto(j); } } }, inp, h("button", { cls: "btn sm", type: "submit", text: "Find" })));
-      if (r.fallback && j.mode === "youtube" && !best) add(right, h("a", { cls: "note", href: r.fallback, target: "_blank", rel: "noopener", text: "Search YouTube instead" }));
+      if (safeUrl(r.fallback) && j.mode === "youtube" && !best) add(right, h("a", { cls: "note", href: safeUrl(r.fallback), target: "_blank", rel: "noopener", text: "Search YouTube instead" }));
     }
     return h("div", { cls: "photo-res" }, j.thumb ? h("img", { src: j.thumb, alt: "Your photo" }) : h("div", { cls: "ph", style: "width:84px;height:112px;border-radius:10px;background:var(--card-2)" }), right);
   }
@@ -1104,8 +1131,8 @@
     var isPreview = !saved;
     var st = sh.scrollTop; clear(sh);
     var hero = h("div", { cls: "sh-hero" + (it.kind === "youtube" ? " yt" : "") },
-      h("div", { cls: "bgimg", style: it.image ? "background-image:url('" + it.image.replace(/'/g, "%27") + "')" : "background:linear-gradient(150deg,hsl(" + hue(it.title) + " 55% 30%),#111)" }),
-      h("div", { cls: "in" }, it.kind === "company" ? (it.image ? art(it, "poster logo") : ph(it.title, "ph poster")) : art(it, "poster"),
+      h("div", { cls: "bgimg", style: safeImage(it.image) ? "background-image:url('" + safeImage(it.image).replace(/'/g, "%27").replace(/\\/g, "") + "')" : "background:linear-gradient(150deg,hsl(" + hue(it.title) + " 55% 30%),#111)" }),
+      h("div", { cls: "in" }, it.kind === "company" ? (safeImage(it.image) ? art(it, "poster logo") : ph(it.title, "ph poster")) : art(it, "poster"),
         h("div", null, h("div", { cls: "k", style: "font-size:.72rem;font-weight:800;letter-spacing:.08em;color:var(--accent-2);text-transform:uppercase", text: kindLabel(it.kind) + (isPreview ? " · not on your list" : "") }), h("h2", { text: it.title }),
           h("div", { cls: "s", text: metaLine(it) }))));
     add(sh, sheetStack.length ? h("button", { cls: "sh-back", "aria-label": "Back", text: "‹ Back", on: { click: sheetBack } }) : null,
@@ -1116,8 +1143,8 @@
     if (isPreview) {
       add(actions, h("button", { cls: "btn primary", text: it.kind === "company" ? "Follow" : "+ Add to my list", on: { click: function (ev) { ev.currentTarget.disabled = true; addFromCard(it, "preview").then(function () { rerenderSheet(); }); } } }));
     } else if (it.kind === "movie" || it.kind === "youtube") add(actions, h("button", { cls: "btn " + (it.watched ? "ok" : "primary"), text: it.watched ? "✓ Watched" : "Mark watched", on: { click: function () { quickCheck(it).then(rerenderSheet); } } }));
-    if (it.kind === "youtube") add(actions, h("a", { cls: "btn", href: it.url, target: "_blank", rel: "noopener", text: "▶ Watch on YouTube" }));
-    else if (it.url) add(actions, h("a", { cls: "btn ghost", href: it.url, target: "_blank", rel: "noopener", text: /tvmaze/.test(it.url) ? "TVmaze" : /wikidata/.test(it.url) ? "Wikidata" : "Wikipedia" }));
+    if (it.kind === "youtube") add(actions, h("a", { cls: "btn", href: safeUrl(it.url) || (it.ytId ? "https://www.youtube.com/watch?v=" + it.ytId : "https://www.youtube.com/results?search_query=" + encodeURIComponent(it.title || "")), target: "_blank", rel: "noopener", text: "▶ Watch on YouTube" }));
+    else if (safeUrl(it.url)) add(actions, h("a", { cls: "btn ghost", href: safeUrl(it.url), target: "_blank", rel: "noopener", text: /tvmaze/.test(it.url) ? "TVmaze" : /wikidata/.test(it.url) ? "Wikidata" : "Wikipedia" }));
     if (!isPreview && it.kind !== "youtube") add(actions, h("button", { cls: "btn ghost", "aria-pressed": it.notify !== false ? "true" : "false", text: it.notify !== false ? "🔔 Alerts on" : "🔕 Alerts off", on: { click: function () { it.notify = it.notify === false; save(it); rerenderSheet(); toast(it.notify ? "You’ll get alerts for " + it.title : "No alerts for " + it.title); } } }));
     add(body, actions);
     add(body, watchLinksSection(it));
@@ -1363,7 +1390,18 @@
     render();
     refresh().then(function () { fromHash(); warmShows(); warmWatchLinks(); });
   }
+  function bindKeyboardInset() {
+    if (!window.visualViewport) return;
+    function sync() {
+      var kb = Math.max(0, window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop);
+      document.documentElement.style.setProperty("--kb", kb + "px");
+    }
+    window.visualViewport.addEventListener("resize", sync);
+    window.visualViewport.addEventListener("scroll", sync);
+    sync();
+  }
   function boot() {
+    bindKeyboardInset();
     WdGate.open({ title: "Watchlist", kicker: "private", onReady: function (ctx) { WdApi.setSecret(ctx.secret); start(); } });
   }
   boot();

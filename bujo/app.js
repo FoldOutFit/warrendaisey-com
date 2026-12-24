@@ -1031,7 +1031,8 @@
         if (S.modal === "stickers") render();
       }
     }).catch(function (err) {
-      toast((err && err.message) || "Couldn’t load custom stickers.");
+      if (S.syncState === "offline") return;
+      toast((err && err.message) || "Couldn’t load custom stickers.", "Retry", loadCustomStickers);
     });
   }
 
@@ -1536,6 +1537,7 @@
   }
 
   function runGenerate() {
+    if (S.generating) return;
     if (S.listening) stopSpeech();
     if (S.recording) { stopAudioRecord(); return; }
     var prompt = S.promptText.trim();
@@ -3996,7 +3998,7 @@
       render();
     }).catch(function (err) {
       render();
-      toast((err && err.message) || "Couldn’t unlock journal media.");
+      toast((err && err.message) || "Couldn’t unlock journal media.", "Retry", syncNow);
     });
 
     window.addEventListener("online", function () { syncNow(); });

@@ -60,7 +60,8 @@
     ocrModel: "",
     modal: null,
     loading: false,
-    bootError: ""
+    bootError: "",
+    saving: false
   };
   var bootSeq = 0;
 
@@ -72,6 +73,11 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function safeColor(value) {
+    var color = String(value || "").trim();
+    return /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? color : "#94a3b8";
   }
 
   function fmtMoney(n) {
@@ -506,7 +512,7 @@
       var sub = [a.institution || a.type, a.last4 ? "•••• " + a.last4 : ""].filter(Boolean).join(" · ");
       chips.push(
         '<button type="button" class="m-acct-chip' + (S.selectedAccount === a.id ? " active" : "") + '" data-acct="' + esc(a.id) + '">' +
-        '<span class="m-acct-dot" style="background:' + esc(a.color) + '"></span>' +
+        '<span class="m-acct-dot" style="background:' + safeColor(a.color) + '"></span>' +
         '<span class="m-acct-chip-meta"><span class="m-acct-chip-name">' + esc(a.name) + '</span><span class="m-acct-chip-sub">' + esc(sub) + '</span></span>' +
         '<span class="m-acct-chip-amt">' + fmtMoney(totalsByAcct[a.id] || 0) + '</span>' +
         '</button>'
@@ -589,11 +595,11 @@
       ? '<div class="m-bar-list">' + acctEntries.map(function (e) {
           var acct = e.id === "__unassigned" ? null : accountById(e.id);
           var label = acct ? acct.name + (acct.last4 ? " •••• " + acct.last4 : "") : "Unassigned / Receipts";
-          var color = acct ? acct.color : "#94a3b8";
+          var color = acct ? safeColor(acct.color) : "#94a3b8";
           var pct = Math.max(4, Math.round((e.total / maxAcct) * 100));
           return '<div>' +
             '<div class="m-bar-item-top"><span><strong>' + esc(label) + '</strong> <span style="color:var(--m-muted)">(' + e.count + ')</span></span><strong>' + fmtMoney(e.total) + '</strong></div>' +
-            '<div class="m-bar-track"><div class="m-bar-fill" style="width:' + pct + '%;background:' + esc(color) + '"></div></div>' +
+            '<div class="m-bar-track"><div class="m-bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div>' +
             '</div>';
         }).join("") + '</div>'
       : '<div class="m-empty">Import a bank CSV or add a transaction to see per-account spending.</div>';
@@ -652,9 +658,11 @@
         '<div class="m-card-head"><h2 class="m-card-title">Auto-Detected Recurring Charges (' + S.recurringCandidates.length + ')</h2></div>' +
         S.recurringCandidates.map(function (c, idx) {
           var acct = accountById(c.account_id);
+          var seen = c.occurrences != null ? c.occurrences : (c.count != null ? c.count : c.seen);
+          var lastBilled = c.last_billed || c.lastDate || c.last_seen || "";
           return '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid rgba(217,119,6,0.18)">' +
             '<div><strong>' + esc(c.merchant) + '</strong> · ' + fmtMoney(c.amount) + ' (' + esc(cadenceLabel(c.cadence)) + ')' +
-            '<div style="font-size:12px;color:var(--m-muted)">Seen ' + c.occurrences + 'x · Last billed ' + esc(c.last_billed) + (acct ? ' · ' + esc(acct.name) : '') + '</div></div>' +
+            '<div style="font-size:12px;color:var(--m-muted)">' + (seen != null ? "Seen " + esc(seen) + "x" : "Repeating charge") + (lastBilled ? " · Last billed " + esc(lastBilled) : "") + (acct ? " · " + esc(acct.name) : "") + '</div></div>' +
             '<button type="button" class="m-btn m-btn-sm m-btn-primary" data-confirm-cand="' + idx + '">+ Add to Subscriptions</button>' +
             '</div>';
         }).join("") +
@@ -682,7 +690,7 @@
             '<div class="m-pills" style="margin-top:6px">' +
             '<span class="m-pill ' + statusClass + '">' + esc(status.charAt(0).toUpperCase() + status.slice(1)) + '</span>' +
             '<span class="m-pill">' + esc(cadenceLabel(s.cadence)) + '</span>' +
-            (acct ? '<span class="m-pill"><span class="m-acct-dot" style="width:7px;height:7px;background:' + esc(acct.color) + '"></span>' + esc(acct.name) + '</span>' : '') +
+            (acct ? '<span class="m-pill"><span class="m-acct-dot" style="width:7px;height:7px;background:' + safeColor(acct.color) + '"></span>' + esc(acct.name) + '</span>' : '') +
             '<span class="m-pill">' + esc(s.source) + '</span>' +
             '</div></div>' +
             '<div class="m-sub-price"><div class="m-sub-amt">' + fmtMoney(s.amount) + '</div><div class="m-sub-mo">' + fmtMoney(mo) + '/mo</div></div>' +
@@ -753,7 +761,7 @@
         '<td><strong>' + esc(t.merchant) + '</strong>' +
         (t.notes ? '<div style="font-size:11.5px;color:var(--m-muted);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(t.notes) + '</div>' : '') +
         '</td>' +
-        '<td>' + (acct ? '<span class="m-pill"><span class="m-acct-dot" style="width:7px;height:7px;background:' + esc(acct.color) + '"></span>' + esc(acct.name) + '</span>' : '<span style="color:var(--m-muted);font-size:12px">Unassigned</span>') + '</td>' +
+        '<td>' + (acct ? '<span class="m-pill"><span class="m-acct-dot" style="width:7px;height:7px;background:' + safeColor(acct.color) + '"></span>' + esc(acct.name) + '</span>' : '<span style="color:var(--m-muted);font-size:12px">Unassigned</span>') + '</td>' +
         '<td><select class="m-inline-select" data-recat-tx="' + esc(t.id) + '" aria-label="Category">' + catOptsForRow(t.category) + '</select></td>' +
         '<td><span class="m-pill">' + esc(t.source) + '</span></td>' +
         '<td class="m-tx-amt ' + esc(t.type) + '">' + sign + fmtMoney(t.amount) + '</td>' +
@@ -926,7 +934,7 @@
     } else if (S.modal.kind === "accounts") {
       var listHtml = S.accounts.map(function (a) {
         return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--m-border)">' +
-          '<div style="display:flex;align-items:center;gap:8px"><span class="m-acct-dot" style="background:' + esc(a.color) + '"></span>' +
+          '<div style="display:flex;align-items:center;gap:8px"><span class="m-acct-dot" style="background:' + safeColor(a.color) + '"></span>' +
           '<div><strong>' + esc(a.name) + '</strong><div style="font-size:11.5px;color:var(--m-muted)">' + esc(a.institution || a.type) + (a.last4 ? " · •••• " + esc(a.last4) : "") + '</div></div></div>' +
           '<button type="button" class="m-btn m-btn-sm m-btn-danger" data-del-acct="' + esc(a.id) + '">Remove</button>' +
           '</div>';
@@ -998,6 +1006,7 @@
       btn.addEventListener("click", function () {
         S.tab = btn.getAttribute("data-tab") || btn.getAttribute("data-goto-tab");
         render();
+        window.scrollTo(0, 0);
       });
     });
 
@@ -1059,30 +1068,40 @@
 
     root.querySelectorAll("[data-sub-status]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
+        if (S.saving) return;
         var parts = btn.getAttribute("data-sub-status").split(":");
+        S.saving = true;
+        btn.disabled = true;
         try {
           await api("/api/subscriptions/" + encodeURIComponent(parts[0]), { method: "PUT", body: { status: parts[1] } });
           toast("Subscription updated.");
           await loadBootstrap();
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message); btn.disabled = false; }
+        finally { S.saving = false; }
       });
     });
 
     root.querySelectorAll("[data-del-sub]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!confirm("Delete this subscription?")) return;
+        if (S.saving || !confirm("Delete this subscription?")) return;
+        S.saving = true;
+        btn.disabled = true;
         try {
           await api("/api/subscriptions/" + encodeURIComponent(btn.getAttribute("data-del-sub")), { method: "DELETE" });
           toast("Subscription deleted.");
           await loadBootstrap();
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message); btn.disabled = false; }
+        finally { S.saving = false; }
       });
     });
 
     root.querySelectorAll("[data-confirm-cand]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         var c = S.recurringCandidates[Number(btn.getAttribute("data-confirm-cand"))];
-        if (!c) return;
+        if (!c || S.saving) return;
+        S.saving = true;
+        btn.disabled = true;
+        btn.textContent = "Adding…";
         try {
           await api("/api/subscriptions", {
             method: "POST",
@@ -1090,18 +1109,24 @@
               merchant: c.merchant,
               amount: c.amount,
               cadence: c.cadence,
-              last_billed: c.last_billed,
+              last_billed: c.last_billed || c.lastDate || c.last_seen || "",
               next_date: c.next_date,
               account_id: c.account_id,
               category: c.category,
               status: "active",
               source: "detected",
-              notes: "Auto-detected from " + c.occurrences + " repeating transactions"
+              notes: "Auto-detected from " + (c.occurrences || c.count || c.seen || "several") + " repeating transactions"
             }
           });
           toast("Added " + c.merchant + " to Subscriptions!");
           await loadBootstrap();
-        } catch (err) { toast(err.message); }
+        } catch (err) {
+          toast(err.message);
+          btn.disabled = false;
+          btn.textContent = "+ Add to Subscriptions";
+        } finally {
+          S.saving = false;
+        }
       });
     });
 
@@ -1115,6 +1140,9 @@
 
     root.querySelectorAll("[data-recat-tx]").forEach(function (sel) {
       sel.addEventListener("change", async function () {
+        if (S.saving) { sel.disabled = false; return; }
+        S.saving = true;
+        sel.disabled = true;
         try {
           await api("/api/transactions/" + encodeURIComponent(sel.getAttribute("data-recat-tx")), {
             method: "PUT",
@@ -1122,7 +1150,8 @@
           });
           toast("Category updated to " + sel.value);
           await loadBootstrap();
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message); sel.disabled = false; }
+        finally { S.saving = false; }
       });
     });
 
@@ -1136,12 +1165,15 @@
 
     root.querySelectorAll("[data-del-tx]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!confirm("Delete this transaction?")) return;
+        if (S.saving || !confirm("Delete this transaction?")) return;
+        S.saving = true;
+        btn.disabled = true;
         try {
           await api("/api/transactions/" + encodeURIComponent(btn.getAttribute("data-del-tx")), { method: "DELETE" });
           toast("Transaction deleted.");
           await loadBootstrap();
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message); btn.disabled = false; }
+        finally { S.saving = false; }
       });
     });
 
@@ -1217,7 +1249,7 @@
     var impCommit = document.getElementById("m-import-commit");
     if (impCommit) impCommit.addEventListener("click", async function () {
       var selected = S.importRows.filter(function (r) { return r.checked; });
-      if (!selected.length) return;
+      if (!selected.length || S.importBusy) return;
       S.importBusy = true;
       render();
       try {
@@ -1301,7 +1333,10 @@
     var ocrCommit = document.getElementById("m-ocr-commit");
     if (ocrCommit) ocrCommit.addEventListener("click", async function () {
       var chosen = S.ocrRows.filter(function (r) { return r.checked; });
-      if (!chosen.length) return;
+      if (!chosen.length || S.saving) return;
+      S.saving = true;
+      ocrCommit.disabled = true;
+      ocrCommit.textContent = "Saving…";
       try {
         var res = await api("/api/transactions/import", {
           method: "POST",
@@ -1331,6 +1366,8 @@
       } catch (err) {
         toast((err && err.message) || "Couldn’t save the screenshot rows.") ;
         await loadBootstrap();
+      } finally {
+        S.saving = false;
       }
     });
   }
@@ -1346,9 +1383,13 @@
     var txForm = document.getElementById("m-tx-form");
     if (txForm) txForm.addEventListener("submit", async function (e) {
       e.preventDefault();
+      if (S.saving) return;
       var fd = new FormData(txForm);
       var payload = Object.fromEntries(fd.entries());
       payload.amount = Number(payload.amount);
+      var saveBtn = txForm.querySelector('[type="submit"]');
+      S.saving = true;
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving…"; }
       try {
         if (S.modal.item) {
           await api("/api/transactions/" + encodeURIComponent(S.modal.item.id), { method: "PUT", body: payload });
@@ -1359,15 +1400,24 @@
         }
         S.modal = null;
         await loadBootstrap();
-      } catch (err) { toast(err.message); }
+      } catch (err) {
+        toast(err.message);
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save"; }
+      } finally {
+        S.saving = false;
+      }
     });
 
     var subForm = document.getElementById("m-sub-form");
     if (subForm) subForm.addEventListener("submit", async function (e) {
       e.preventDefault();
+      if (S.saving) return;
       var fd = new FormData(subForm);
       var payload = Object.fromEntries(fd.entries());
       payload.amount = Number(payload.amount);
+      var saveBtn = subForm.querySelector('[type="submit"]');
+      S.saving = true;
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Saving…"; }
       try {
         if (S.modal.item) {
           await api("/api/subscriptions/" + encodeURIComponent(S.modal.item.id), { method: "PUT", body: payload });
@@ -1378,7 +1428,12 @@
         }
         S.modal = null;
         await loadBootstrap();
-      } catch (err) { toast(err.message); }
+      } catch (err) {
+        toast(err.message);
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Save"; }
+      } finally {
+        S.saving = false;
+      }
     });
 
     bd.querySelectorAll("[data-pick-color]").forEach(function (btn) {
@@ -1390,25 +1445,37 @@
 
     bd.querySelectorAll("[data-del-acct]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
-        if (!confirm("Remove this account? Its transactions will stay as Unassigned.")) return;
+        if (S.saving || !confirm("Remove this account? Its transactions will stay as Unassigned.")) return;
+        S.saving = true;
+        btn.disabled = true;
         try {
           await api("/api/accounts/" + encodeURIComponent(btn.getAttribute("data-del-acct")), { method: "DELETE" });
           toast("Account removed.");
           await loadBootstrap();
-        } catch (err) { toast(err.message); }
+        } catch (err) { toast(err.message); btn.disabled = false; }
+        finally { S.saving = false; }
       });
     });
 
     var acctForm = document.getElementById("m-acct-form");
     if (acctForm) acctForm.addEventListener("submit", async function (e) {
       e.preventDefault();
+      if (S.saving) return;
       var fd = new FormData(acctForm);
       var payload = Object.fromEntries(fd.entries());
+      var saveBtn = acctForm.querySelector('[type="submit"]');
+      S.saving = true;
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Adding…"; }
       try {
         await api("/api/accounts", { method: "POST", body: payload });
         toast("Account added.");
         await loadBootstrap();
-      } catch (err) { toast(err.message); }
+      } catch (err) {
+        toast(err.message);
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Add Account"; }
+      } finally {
+        S.saving = false;
+      }
     });
   }
 
@@ -1420,8 +1487,20 @@
     }
   }
 
+  function bindKeyboardInset() {
+    if (!window.visualViewport) return;
+    function sync() {
+      var kb = Math.max(0, window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop);
+      document.documentElement.style.setProperty("--kb", kb + "px");
+    }
+    window.visualViewport.addEventListener("resize", sync);
+    window.visualViewport.addEventListener("scroll", sync);
+    sync();
+  }
+
   function boot() {
     document.addEventListener("keydown", moneyEsc);
+    bindKeyboardInset();
     if (!window.WdGate) {
       var root = document.getElementById("money-app");
       if (root) {

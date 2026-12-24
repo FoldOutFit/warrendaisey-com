@@ -10,6 +10,7 @@
   var timer = 0;
   var draft = null;
   var pending = null;
+  var committing = false;
   var painted = "";
   var nowTimer = 0;
   var scrolledKey = "";
@@ -38,6 +39,14 @@
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
     });
+  }
+  function safeUrl(value) {
+    var url = String(value || "").trim();
+    return /^https?:\/\//i.test(url) ? url : "";
+  }
+  function safeColor(value) {
+    var color = String(value || "").trim();
+    return /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? color : "#c4553a";
   }
   function parseWhen(value) {
     if (!value) return null;
@@ -275,7 +284,7 @@
     var start = parseWhen(next.start);
     var mins = Math.round((start.getTime() - now) / 60000);
     var when = mins <= 0 ? "Now" : mins < 90 ? "In " + mins + " min" : clock(start);
-    var join = next.meet ? '<a class="text-btn" href="' + esc(next.meet) + '" target="_blank" rel="noopener noreferrer">Join</a>' : "";
+    var join = safeUrl(next.meet) ? '<a class="text-btn" href="' + esc(safeUrl(next.meet)) + '" target="_blank" rel="noopener noreferrer">Join</a>' : "";
     return '<div class="next-up"><div><b>' + esc(next.title || "(no title)") + "</b><span>" + esc(when) + " · " + esc(shortDate(L.ymd(start))) + "</span></div>" + join + "</div>";
   }
   function calendarToggles() {
@@ -283,8 +292,9 @@
     return '<div class="cal-list">' + calendars.map(function (cal) {
       var on = !hiddenCals[cal.id];
       var picked = (targetCal || "primary") === cal.id;
-      return '<button type="button" class="cal-toggle' + (on ? " on" : "") + (picked ? " picked" : "") + '" data-cal-toggle="' + esc(cal.id) + '" title="Show or hide. Shift-click to use for new events." style="border-color:' + esc(cal.color || "#c4553a") + '">' +
-        '<i style="background:' + esc(cal.color || "#c4553a") + '"></i>' + esc(cal.name || "Calendar") + "</button>";
+      var color = safeColor(cal.color);
+      return '<button type="button" class="cal-toggle' + (on ? " on" : "") + (picked ? " picked" : "") + '" data-cal-toggle="' + esc(cal.id) + '" title="Show or hide. Shift-click to use for new events." style="border-color:' + color + '">' +
+        '<i style="background:' + color + '"></i>' + esc(cal.name || "Calendar") + "</button>";
     }).join("") + "</div>";
   }
   function zoneOptions() {
@@ -317,7 +327,7 @@
       var label = name.charAt(0).toUpperCase() + name.slice(1);
       return '<button type="button" data-view="' + name + '" aria-pressed="' + (view === name ? "true" : "false") + '">' + label + "</button>";
     }).join("");
-    return '<div class="app">' +
+    return '<div class="app' + (view === "month" ? " is-month" : "") + '">' +
       '<header class="top"><div><h1>Calendar</h1><p>Google Calendar, on this phone</p></div>' +
       '<div class="row"><button type="button" class="text-btn" id="sched-open">Scheduling</button>' +
       '<button type="button" class="text-btn" id="help-open" aria-label="Shortcuts">?</button>' +
@@ -333,14 +343,15 @@
       '<div class="nav-days"><button type="button" class="icon-btn" id="prev" aria-label="Previous">‹</button>' +
       "<strong>" + esc(heading()) + '</strong>' +
       '<button type="button" class="icon-btn" id="next" aria-label="Next">›</button></div>' +
-      '<p class="zone-note">Times are Eastern. <label>Second zone <select id="zone2">' + zoneOptions() + "</select></label></p>" +
       '<div class="reconnect-banner"' + (reconnecting ? "" : " hidden") + ' id="reconnect-banner"><p>Google Calendar is disconnected</p>' +
       '<button type="button" class="btn" id="reconnect-google">Reconnect Google</button></div>' +
-      '<p class="status' + (statusBad ? " bad" : "") + '" id="cal-status" role="status">' + esc(statusText) +
-      (statusBad ? ' <button type="button" class="text-btn" id="cal-retry">Retry</button>' : "") + "</p>" +
+      (statusBad ? '<p class="status bad" id="cal-status" role="status">' + esc(statusText) +
+        ' <button type="button" class="text-btn" id="cal-retry">Retry</button></p>' : "") +
+      '<div id="cal-body">' + paintBody() + "</div>" +
+      '<p class="zone-note">Times are Eastern. <label>Second zone <select id="zone2">' + zoneOptions() + "</select></label></p>" +
+      (statusBad ? "" : '<p class="status" id="cal-status" role="status">' + esc(statusText) + "</p>") +
       '<div class="push-row"><button type="button" class="text-btn" id="push">Event reminders</button>' +
       '<button type="button" class="text-btn" id="push-off">Turn reminders off</button></div>' +
-      '<div id="cal-body">' + paintBody() + "</div>" +
       '<button type="button" class="fab" id="add" aria-label="Add event">+</button>' +
       "</div>" +
       '<dialog id="editor"><form class="sheet-card" id="editor-form"></form></dialog>' +
@@ -455,6 +466,8 @@
       });
     });
     if (window.CalParity) CalParity.afterRender(parityCtx());
+    var onDay = document.querySelector(".week-strip .on");
+    if (onDay) onDay.scrollIntoView({ inline: "center", block: "nearest" });
     if (keep) window.scrollTo(0, y);
     painted = viewSig();
     placeNowBar(!keep);
@@ -629,7 +642,7 @@
       '<label class="stack"><span>Popup reminder (minutes)</span><input name="reminderMinutes" type="number" min="0" max="40320" value="' + esc(item.reminderMinutes || "") + '"></label>' +
       '<label class="stack"><span>Place</span><input name="location" type="text" value="' + esc(item.location) + '"></label>' +
       '<label class="stack"><span>Notes</span><textarea name="description">' + esc(item.description) + "</textarea></label>" +
-      '<div class="row" style="margin-top:14px"><button class="btn" type="submit">Review</button>' +
+      '<div class="row editor-actions"><button class="btn" type="submit">Review</button>' +
       '<button class="text-btn" type="button" id="editor-cancel">Cancel</button></div>';
     var startDateInput = form.querySelector('[name="startDate"]');
     var endDateInput = form.querySelector('[name="endDate"]');
@@ -738,14 +751,14 @@
       '<div class="detail"><p>' + esc(whenText(event)) + "</p>" +
       (event.location ? "<p>" + esc(event.location) + "</p>" : "") +
       (event.description ? "<p>" + esc(event.description) + "</p>" : "") +
-      (event.meet ? '<p><a href="' + esc(event.meet) + '" target="_blank" rel="noopener noreferrer">Join video call</a></p>' : "") +
+      (safeUrl(event.meet) ? '<p><a href="' + esc(safeUrl(event.meet)) + '" target="_blank" rel="noopener noreferrer">Join video call</a></p>' : "") +
       ((event.guests || []).length ? "<ul class=\"guest-list\">" + event.guests.map(function (person) {
         return "<li>" + esc(person.name || person.email) + " · " + esc(person.status || "needsAction") + (person.optional ? " · optional" : "") + "</li>";
       }).join("") + "</ul>" : "") +
       (event.recurringEventId ? "<p>Part of a repeating series.</p>" : "") +
-      (event.htmlLink ? '<p><a href="' + esc(event.htmlLink) + '" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a></p>' : "") +
+      (safeUrl(event.htmlLink) ? '<p><a href="' + esc(safeUrl(event.htmlLink)) + '" target="_blank" rel="noopener noreferrer">Open in Google Calendar</a></p>' : "") +
       "</div>" +
-      '<div class="row" style="margin-top:14px"><button class="btn" type="button" id="edit"' + (locked ? " disabled" : "") + ">Edit</button>" +
+      '<div class="row editor-actions"><button class="btn" type="button" id="edit"' + (locked ? " disabled" : "") + ">Edit</button>" +
       '<button class="btn danger" type="button" id="del"' + (locked ? " disabled" : "") + ">Delete</button>" +
       '<button class="text-btn" type="button" id="editor-cancel">Close</button></div>';
     document.getElementById("edit").addEventListener("click", function () {
@@ -819,6 +832,9 @@
       '<button class="text-btn" value="cancel">Back</button></div>';
     document.getElementById("confirm-go").addEventListener("click", function (e) {
       e.preventDefault();
+      var go = document.getElementById("confirm-go");
+      if (!go || go.disabled || committing) return;
+      go.disabled = true;
       var send = document.getElementById("send-invites");
       var scope = form.querySelector('input[name="scope"]:checked');
       item.sendInvites = !!(send && send.checked);
@@ -829,11 +845,13 @@
     document.getElementById("confirm").showModal();
   }
   function commit() {
-    if (!pending) return;
+    if (!pending || committing) return;
+    committing = true;
     var action = pending.action;
     var item = pending.item;
     pending = null;
     if (preview()) {
+      committing = false;
       statusText = "Preview doesn’t write to Google Calendar.";
       statusBad = false;
       render();
@@ -844,6 +862,7 @@
     statusBad = false;
     render();
     calendarRequest("/api/events", { method: method, body: payload(item) }).then(function (res) {
+      committing = false;
       if (!res.ok) {
         statusText = (res.json && res.json.error) || "Google Calendar didn’t accept that.";
         statusBad = true;
@@ -857,6 +876,7 @@
       statusBad = false;
       refresh();
     }, function () {
+      committing = false;
       statusText = "Couldn’t reach the calendar worker.";
       statusBad = true;
       render();
@@ -865,8 +885,18 @@
   function showStatus() {
     var node = document.getElementById("cal-status");
     if (!node) return false;
+    if (statusBad !== node.classList.contains("bad")) return false;
     node.textContent = statusText;
-    node.classList.toggle("bad", statusBad);
+    if (statusBad) {
+      node.appendChild(document.createTextNode(" "));
+      var retry = document.createElement("button");
+      retry.type = "button";
+      retry.className = "text-btn";
+      retry.id = "cal-retry";
+      retry.textContent = "Retry";
+      retry.addEventListener("click", function () { refresh(); });
+      node.appendChild(retry);
+    }
     return true;
   }
   function viewSig() {
@@ -879,7 +909,7 @@
   }
   function paint() {
     var sig = viewSig();
-    if (sig === painted && !bannerOutOfDate() && showStatus()) return;
+    if (sig === painted && !bannerOutOfDate() && !statusBad && showStatus()) return;
     painted = sig;
     render();
   }
@@ -1100,6 +1130,7 @@
         });
       },
       decide: function (id, approve, send) {
+        if (committing) return;
         var local = schedBookings.some(function (item) { return item.id === id && item.local; });
         if (local || preview()) {
           schedBookings = schedBookings.map(function (item) {
@@ -1112,10 +1143,12 @@
           openScheduling();
           return;
         }
+        committing = true;
         calendarRequest("/api/bookings/" + encodeURIComponent(id) + "/" + (approve ? "approve" : "decline"), {
           method: "POST",
           body: { sendInvites: !!send }
         }).then(function (res) {
+          committing = false;
           if (workerMissing(res)) {
             statusText = DEVICE_NOTE;
             statusBad = false;
@@ -1128,6 +1161,7 @@
           if (approve && res.ok) refresh();
           openScheduling();
         }, function () {
+          committing = false;
           statusText = "Couldn’t reach the calendar worker.";
           statusBad = true;
           showStatus();
@@ -1135,22 +1169,33 @@
         });
       },
       createLink: function (body) {
+        if (committing) return;
         body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
         if (!body.calendarIds.length) body.calendarIds = [targetCal || "primary"];
         body.calendarId = targetCal || body.calendarIds[0];
+        var standing = document.getElementById("link-standing");
+        var once = document.getElementById("link-once");
+        committing = true;
+        if (standing) { standing.disabled = true; standing.textContent = "Creating…"; }
+        if (once) { once.disabled = true; once.textContent = "Creating…"; }
+        function done() { committing = false; }
         function keepLocal() {
           var local = Object.assign({ id: "local" + Date.now().toString(36), local: true, active: true, url: "" }, body);
           schedLinks = [local].concat(schedLinks);
           saveLocalSched();
+          done();
           openScheduling();
         }
         if (preview()) { keepLocal(); return; }
         calendarRequest("/api/links", { method: "POST", body: body }).then(function (res) {
+          done();
           if (res.ok && res.json && res.json.link) { openScheduling(); return; }
           if (workerMissing(res)) { keepLocal(); return; }
           var node = document.getElementById("sched-status");
           if (node) node.textContent = (res.json && res.json.error) || "Couldn’t create that link.";
-        }, keepLocal);
+          if (standing) { standing.disabled = false; standing.textContent = "Create standing link"; }
+          if (once) { once.disabled = false; once.textContent = "Create a link for the checked slots"; }
+        }, function () { keepLocal(); });
       },
       findSlots: function (body) {
         body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
@@ -1182,6 +1227,7 @@
       if (err) { err.hidden = false; err.textContent = parsed.error; }
       return;
     }
+    if (pending) return;
     if (err) err.hidden = true;
     var made = blankDraft();
     made.title = parsed.title;
@@ -1407,6 +1453,17 @@
       if (!document.hidden && document.getElementById("cal-body")) refresh();
     }, 60000);
     startNowClock();
+    bindKeyboardInset();
+  }
+  function bindKeyboardInset() {
+    if (!window.visualViewport) return;
+    function sync() {
+      var kb = Math.max(0, window.innerHeight - window.visualViewport.height - window.visualViewport.offsetTop);
+      document.documentElement.style.setProperty("--kb", kb + "px");
+    }
+    window.visualViewport.addEventListener("resize", sync);
+    window.visualViewport.addEventListener("scroll", sync);
+    sync();
   }
   function startNowClock() {
     if (nowTimer) window.clearInterval(nowTimer);

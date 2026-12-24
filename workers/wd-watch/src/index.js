@@ -457,9 +457,9 @@ function clean(v, max) { return typeof v === "string" ? v.slice(0, max || 400) :
 function cleanItem(it) {
   if (!it || !KINDS.includes(it.kind) || typeof it.id !== "string" || it.id.length > 80) return null;
   const out = {
-    id: it.id, kind: it.kind, title: clean(it.title, 200), year: clean(it.year, 10), image: clean(it.image, 600), url: clean(it.url, 600),
+    id: it.id, kind: it.kind, title: clean(it.title, 200), year: clean(it.year, 10), image: /^https?:\/\//i.test(it.image || "") ? clean(it.image, 600) : "", url: /^https?:\/\//i.test(it.url || "") ? clean(it.url, 600) : "",
     desc: clean(it.desc, 500), tagline: clean(it.tagline, 200), network: clean(it.network, 80), status: clean(it.status, 40),
-    channel: clean(it.channel, 120), channelUrl: clean(it.channelUrl, 300), length: clean(it.length, 20),
+    channel: clean(it.channel, 120), channelUrl: /^https?:\/\//i.test(it.channelUrl || "") ? clean(it.channelUrl, 300) : "", length: clean(it.length, 20),
     tvmazeId: Number(it.tvmazeId) || undefined, qid: /^Q\d+$/.test(it.qid || "") ? it.qid : undefined, ytId: /^[\w-]{11}$/.test(it.ytId || "") ? it.ytId : undefined,
     added: Number(it.added) || Date.now(), source: clean(it.source, 20),
     watched: !!it.watched, watchedAt: Number(it.watchedAt) || undefined,

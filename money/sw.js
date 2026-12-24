@@ -1,9 +1,9 @@
-const CACHE = "wd-money-v3";
+const CACHE = "wd-money-v11";
 const SHELL = [
   "/money/",
   "/money/index.html",
-  "/money/app.css?v=2",
-  "/money/app.js?v=2",
+  "/money/app.css?v=10",
+  "/money/app.js?v=5",
   "/money/favicon.svg",
   "/money/favicon.ico",
   "/money/apple-touch-icon.png",
@@ -19,7 +19,7 @@ self.addEventListener("install", (e) => {
 
 self.addEventListener("activate", (e) => {
   e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k.indexOf("wd-money-") === 0 && k !== CACHE).map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });

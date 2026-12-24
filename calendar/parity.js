@@ -175,7 +175,7 @@
       "</div>" +
       '<label class="checks"><input id="link-meet" type="checkbox"> Add a Google Meet link when you approve</label>' +
       '<p class="zone-note">Standing links use weekdays 9:00–5:00 Eastern, minus busy time on the calendars you leave visible.</p>' +
-      '<div class="row"><button type="button" class="btn" id="link-standing">Create standing link</button>' +
+      '<div class="row editor-actions"><button type="button" class="btn" id="link-standing">Create standing link</button>' +
       '<button type="button" class="text-btn" id="link-find">Find slots to hand-pick</button></div>' +
       '<div id="link-slots"></div>' +
       '<button type="button" class="text-btn" id="sched-close">Close</button>';

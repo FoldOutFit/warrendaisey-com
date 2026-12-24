@@ -53,6 +53,7 @@ html.standalone body { overscroll-behavior: none; }
 .event.block b, .event.block span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .event.block span { color: var(--muted); font-size: 0.75rem; }
 .agenda, .day-block, .day-side { display: flex; flex-direction: column; gap: 0.45rem; }
+.day-block { padding-right: 4.4rem; }
 .day-block h2, .day-side h2 { margin: 0.8rem 0 0.2rem; font-size: 0.95rem; }
 .quiet-day { margin: 0; color: var(--muted); font-size: 0.88rem; }
 .event.chip {
@@ -135,6 +136,45 @@ html.standalone body { overscroll-behavior: none; }
   .cal-list { max-width: 36rem; }
 }
 .zone-note { margin: 0; color: var(--muted); font-size: 0.82rem; }
+#editor-form, #sched-card {
+  padding-bottom: 0.4rem;
+}
+.editor-actions {
+  margin-top: 14px;
+  padding: 10px 0 8px;
+}
+dialog input:not([type="checkbox"]):not([type="radio"]),
+dialog input[type="number"],
+dialog input[type="email"] {
+  width: 100%;
+  font-size: 1rem;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg-2);
+  min-height: 44px;
+}
+#cal-body { padding-bottom: 4.8rem; }
+@media (max-height: 720px) {
+  .sheet-card { padding: 12px 14px calc(12px + var(--safe-b)); }
+  label.stack { margin-top: 6px; }
+  dialog input:not([type="checkbox"]):not([type="radio"]), dialog select, dialog textarea {
+    padding: 8px 10px;
+    min-height: 40px;
+  }
+  dialog textarea { min-height: 64px; }
+  .editor-actions { margin-top: 8px; padding: 8px 0 6px; }
+}
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, .cal-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+dialog {
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 24px - var(--kb, 0px));
+}
+.sheet-card {
+  max-height: calc(100dvh - var(--safe-t) - var(--safe-b) - 24px - var(--kb, 0px));
+}
 
 .now-bar {
   position: absolute; left: 0; right: 0; z-index: 4; height: 2px;
@@ -156,13 +196,29 @@ html.standalone body { overscroll-behavior: none; }
 
 /* Cover and other narrow phones: one day across, a little less hour height. */
 @media (max-width: 36rem) {
-  .month button.day { min-height: 2.55rem; font-size: 0.74rem; }
+  .month { gap: 0.16rem; }
+  .month button.day { min-height: 2.15rem; font-size: 0.74rem; }
   .top { flex-wrap: wrap; }
   .top h1 { font-size: 1.45rem; }
   .top .row { width: 100%; }
-  .quick-add { flex-wrap: wrap; }
-  .quick-add .btn { flex: 1 0 100%; }
+  .quick-add { flex-wrap: nowrap; }
+  .quick-add .btn { flex: 0 0 auto; }
   .seg { max-width: 100%; }
+}
+@media (max-height: 720px) {
+  .top { margin-bottom: 6px; }
+  .top p { display: none; }
+  .next-up { margin: 0.1rem 0 0.3rem; padding: 0.4rem 0.65rem; }
+  .search-row { margin: 0.25rem 0; }
+  .nav-days { margin: 0.4rem 0; }
+  .month { gap: 0.12rem; }
+  .month .dow { padding: 0.08rem 0; }
+  .month button.day { min-height: 1.62rem; padding: 0.12rem 0; }
+  .next-up { padding: 0.32rem 0.6rem; }
+  .quick-add { flex-wrap: nowrap; }
+  .quick-add .btn { flex: 0 0 auto; }
+  .app.is-month .next-up { display: none; }
+  .app.is-month #cal-body { padding-bottom: 5.6rem; }
 }
 @media (max-height: 720px) {
   :root { --hour: 2.45rem; }

@@ -197,25 +197,48 @@ html, body {
   height: 10px;
   border-radius: 50%;
   flex-shrink: 0;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--m-text) 38%, transparent);
 }
 .m-acct-chip-meta {
   display: flex;
   flex-direction: column;
   line-height: 1.2;
 }
+.m-acct-chip {
+  max-width: min(22rem, calc(100vw - 2.2rem));
+}
+.m-acct-chip-meta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .m-acct-chip-name {
   font-size: 13px;
   font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 14.5rem;
 }
 .m-acct-chip-sub {
   font-size: 11px;
   color: var(--m-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 14.5rem;
+}
+@media (max-width: 520px) {
+  .m-acct-bar { flex-wrap: wrap; overflow-x: visible; }
+  .m-acct-chip { max-width: 100%; flex: 1 1 100%; }
+  .m-acct-chip-name, .m-acct-chip-sub { max-width: none; white-space: normal; }
 }
 .m-acct-chip-amt {
   font-size: 12.5px;
   font-weight: 700;
   margin-left: 4px;
   font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 
 /* Tabs */
@@ -246,6 +269,17 @@ html, body {
   transition: color 0.15s, border-color 0.15s;
 }
 .m-tab:hover { color: var(--m-text); }
+@media (max-width: 520px) {
+  .m-tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    overflow-x: visible;
+  }
+  .m-tab {
+    justify-content: center;
+    padding: 10px 8px;
+  }
+}
 .m-tab.active {
   color: var(--m-accent);
   border-bottom-color: var(--m-accent);
@@ -706,10 +740,10 @@ html, body {
   border-radius: 16px;
   width: 100%;
   max-width: 520px;
-  max-height: min(90vh, calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+  max-height: min(90vh, calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--kb, 0px)));
   overflow-y: auto;
   box-shadow: var(--m-shadow-lg);
-  padding: 20px;
+  padding: 20px 20px 0;
 }
 .m-modal-head {
   display: flex;
@@ -722,6 +756,7 @@ html, body {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 11px;
+  padding-bottom: 4.6rem;
 }
 @media (max-width: 500px) {
   .m-form-grid { grid-template-columns: 1fr; }
@@ -737,11 +772,44 @@ html, body {
   font-weight: 700;
   color: var(--m-muted);
 }
+.m-modal form {
+  padding-bottom: 4px;
+}
 .m-modal-foot {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 16px;
+  position: sticky;
+  bottom: 0;
+  background: var(--m-surface);
+  padding: 12px 0 16px;
+  z-index: 1;
+  box-shadow: 0 -12px 16px var(--m-surface);
+}
+.m-btn:focus-visible, .m-tab:focus-visible, .m-acct-chip:focus-visible, .m-input:focus-visible, .m-select:focus-visible {
+  outline: 2px solid var(--m-accent);
+  outline-offset: 2px;
+}
+.m-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+@media (max-height: 720px) {
+  .m-modal { padding: 14px 16px 0; }
+  .m-modal-head { margin-bottom: 8px; }
+  .m-form-grid { gap: 7px; }
+  .m-field { gap: 2px; }
+  .m-input, .m-select { min-height: 40px; padding-top: 8px; padding-bottom: 8px; }
+  .m-modal-foot {
+    position: static;
+    box-shadow: none;
+    margin-top: 8px;
+    padding: 8px 0 12px;
+  }
+  .m-form-grid { padding-bottom: 0.8rem; }
+  .m-swatches { padding-bottom: 0.4rem; }
+  .m-swatch { width: 36px; height: 36px; }
 }
 
 .m-swatches {

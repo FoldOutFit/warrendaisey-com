@@ -1,9 +1,9 @@
-var CACHE = "wd-watch-v6";
+var CACHE = "wd-watch-v16";
 var SHELL = [
   "/watch/",
   "/watch/index.html",
-  "/watch/app.css?v=4",
-  "/watch/app.js?v=5",
+  "/watch/app.css?v=13",
+  "/watch/app.js?v=11",
   "/watch/favicon.svg",
   "/watch/favicon.ico",
   "/watch/apple-touch-icon.png",
