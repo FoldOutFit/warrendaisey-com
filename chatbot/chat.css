@@ -161,7 +161,7 @@
   color:var(--muted);
   font-size:.84rem;
 }
-.composer-note a{font-weight:700;color:var(--navy)}
+.composer-note a{font-weight:700;color:var(--navy);white-space:nowrap}
 .composer textarea{
   flex:1;
   resize:none;
@@ -217,6 +217,19 @@
   .log{padding-inline:.75rem}
   .composer{padding:.65rem .65rem calc(.65rem + env(safe-area-inset-bottom,0px))}
   .send{padding:.85rem 1rem}
+}
+@media (max-width:420px){
+  .composer-note{font-size:.78rem}
+}
+@media (max-height:720px){
+  .chat-hero{padding:.5rem 0 .45rem}
+  .chat-hero .script{font-size:1.2rem}
+  .chat-hero h1{font-size:1.65rem}
+  .chat-hero .lead{display:none}
+  .chat-layout{margin:.4rem auto .35rem}
+  .suggestions{padding-top:.45rem;padding-bottom:.1rem}
+  .composer{padding:.5rem .65rem calc(.5rem + env(safe-area-inset-bottom,0px))}
+  .composer-note{font-size:.78rem}
 }
 @media (prefers-reduced-motion:reduce){
   .dots i,.suggestions button{animation:none;transition:none}

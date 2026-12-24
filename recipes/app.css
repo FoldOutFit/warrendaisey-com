@@ -596,7 +596,16 @@ ul.chapters button span:last-child { color: #8a6a45; font-family: var(--font); f
 .search-modes button[aria-pressed="true"] { background: #2a2118; color: #f6efe2; }
 .search-tools { display: flex; justify-content: flex-end; flex-wrap: wrap; margin: 0.35rem 0 0 auto; max-width: 100%; }
 .search-tools .ink-link { min-height: 2.2rem; padding: 0; }
-.book:has(.cover) .search-tools .ink-link { color: #f6ecd8; }
+.book:has(.cover) .search-tools .ink-link {
+  color: #f6ecd8;
+  background: rgba(20, 42, 36, 0.86);
+  border-radius: 999px;
+  padding: 0.2rem 0.7rem;
+}
+/* Search floats over the leather cover. Keep the plate below that bar on short screens. */
+.book:has(.cover) .cover {
+  padding-top: calc(var(--chrome, 8.6rem) + 0.35rem);
+}
 @media (max-width: 480px) {
   .search-tools { flex: 1 1 100%; margin-left: 0; justify-content: flex-start; }
 }

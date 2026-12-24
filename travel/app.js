@@ -2804,7 +2804,7 @@
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
     if (location.hostname.endsWith("warrendaisey.com") && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js?v=13").catch(function () {
+      navigator.serviceWorker.register("sw.js?v=16").catch(function () {
         status("Offline cache didn’t install. The app still works online.");
       });
     }

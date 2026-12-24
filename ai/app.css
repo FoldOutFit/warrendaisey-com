@@ -20,7 +20,7 @@
   overflow: visible;
   max-width: 100%;
 }
-.tabs .seg button, .feature-row button { flex: 1 1 7.2rem; }
+.tabs .seg button, .feature-row button { flex: 1 1 7.2rem; white-space: nowrap; }
 .story, .tool {
   padding: 1rem 1rem 0.9rem;
   margin: 0 0 0.75rem;

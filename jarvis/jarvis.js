@@ -181,7 +181,7 @@
 
   function composer() {
     return '<form class="card composer" id="form"><h2>' + (editing ? "Edit task" : "Add a task") + "</h2>" +
-      '<label class="stack"><span>Task</span><input name="title" required maxlength="200" value="' + esc(editing ? editing.title : "") + '"></label>' +
+      '<label class="stack"><span>Task</span><input name="title" type="text" required maxlength="200" value="' + esc(editing ? editing.title : "") + '"></label>' +
       '<label class="stack"><span>Due</span><input name="due" type="datetime-local" value="' + esc(dueValue()) + '"></label>' +
       '<label class="stack"><span>Notes</span><textarea name="notes" maxlength="2000">' + esc(editing ? editing.notes || "" : "") + "</textarea></label>" +
       '<div class="row" style="margin-top:.7rem"><button class="btn" type="submit">' + (editing ? "Save" : "Add") + "</button>" +
