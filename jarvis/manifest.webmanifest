@@ -2,6 +2,7 @@
   "name": "Jarvis",
   "short_name": "Jarvis",
   "description": "Private briefing",
+  "id": "/jarvis/",
   "start_url": "/jarvis/",
   "scope": "/jarvis/",
   "display": "standalone",

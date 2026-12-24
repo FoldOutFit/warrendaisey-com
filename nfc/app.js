@@ -2137,7 +2137,7 @@
           )
         ),
         h("div", { cls: "tag-meta" },
-          h("div", { text: tag.scanCount + (tag.scanCount === 1 ? " scan" : " scans") }),
+          h("div", { text: (Number(tag.scanCount) || 0) + ((Number(tag.scanCount) || 0) === 1 ? " scan" : " scans") }),
           h("div", { text: fmtDate(tag.updatedAt) })
         )
       ),

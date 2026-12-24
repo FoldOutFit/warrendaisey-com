@@ -2,6 +2,7 @@
   "name": "AI News",
   "short_name": "AI News",
   "description": "Private AI news hub",
+  "id": "/ai/",
   "start_url": "/ai/",
   "scope": "/ai/",
   "display": "standalone",

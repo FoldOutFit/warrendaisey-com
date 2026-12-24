@@ -1,4 +1,4 @@
-var CACHE = "wd-recipes-v34";
+var CACHE = "wd-recipes-v35";
 var SHELL = [
   "./",
   "./index.html",

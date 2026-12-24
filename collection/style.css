@@ -17,7 +17,7 @@ body{overflow-x:hidden}
 .search input{flex:1;border:0;outline:0;background:transparent;font:inherit;font-size:1rem;color:var(--ink);padding:13px 0;min-width:0}
 .search:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(181,101,74,.18)}
 .filters{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 6px;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
-.filters button{flex:0 0 auto;border:1px solid var(--line);background:var(--card);color:var(--pill-ink);border-radius:999px;padding:8px 15px;min-height:44px;font:inherit;font-weight:700;font-size:.92rem;cursor:pointer;transition:background .15s,color .15s}
+.filters button{flex:0 0 auto;max-width:min(100%, 18rem);border:1px solid var(--line);background:var(--card);color:var(--pill-ink);border-radius:999px;padding:8px 15px;min-height:44px;font:inherit;font-weight:700;font-size:.92rem;cursor:pointer;transition:background .15s,color .15s;overflow-wrap:anywhere;text-align:left}
 .filters button .n{opacity:.65;font-weight:600;margin-left:5px;font-size:.85em}
 .filters button.active{background:var(--accent);border-color:var(--accent);color:#fff}
 .filters button.active .n{opacity:.9}
@@ -37,7 +37,11 @@ body{overflow-x:hidden}
 .card h2{font-family:"Fraunces",Georgia,serif;font-weight:650;font-size:1.45rem;margin:0;line-height:1.2;overflow-wrap:anywhere}
 .card h2.subtle{color:var(--muted);font-style:italic;font-weight:500}
 .pills{display:flex;flex-wrap:wrap;gap:6px}
-.pill{background:var(--pill);color:var(--pill-ink);border-radius:999px;padding:3px 11px;font-size:.8rem;font-weight:700}
+.pill{background:var(--pill);color:var(--pill-ink);border-radius:999px;padding:3px 11px;font-size:.8rem;font-weight:700;max-width:100%;overflow-wrap:anywhere}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid rgba(181,101,74,.55);outline-offset:2px}
+@media (prefers-reduced-motion: reduce){
+  .filters button,.transcript summary::before,.play{transition:none}
+}
 .type-badge{align-self:flex-start;font-size:.8rem;font-weight:800;color:var(--accent);letter-spacing:.04em}
 .player{display:flex;align-items:center;gap:12px;background:#fbf3e7;border:1px solid var(--line);border-radius:16px;padding:10px 12px}
 .play{flex:0 0 auto;width:48px;height:48px;border-radius:50%;border:0;background:var(--accent);color:#fff;font-size:1.2rem;cursor:pointer;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(181,101,74,.3)}

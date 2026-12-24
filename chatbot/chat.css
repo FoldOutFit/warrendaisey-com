@@ -176,6 +176,7 @@
   line-height:1.4;
 }
 .composer textarea:focus{outline:3px solid var(--violet);outline-offset:2px}
+button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid var(--violet);outline-offset:2px}
 .send{
   flex:0 0 auto;
   font-family:var(--label);

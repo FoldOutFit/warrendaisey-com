@@ -175,7 +175,7 @@
       '<div class="switches"><button type="button" class="text-btn" id="push-on">Due reminders on</button>' +
       '<button type="button" class="text-btn" id="push-morning">Morning summary on</button>' +
       '<button type="button" class="text-btn" id="push-off">Notifications off</button></div>' +
-      '<p class="status' + (bad ? " bad" : "") + '" id="note">' + esc(status) + "</p>" +
+      '<p class="status' + (bad ? " bad" : "") + '" id="note" role="' + (bad ? "alert" : "status") + '">' + esc(status) + "</p>" +
       (listRetry ? '<button type="button" class="text-btn" id="retry-status">Retry</button>' : "");
   }
 

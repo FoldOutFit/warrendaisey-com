@@ -733,7 +733,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 .now-card p { margin: 0 0 8px; }
 .now-card p:last-child { margin-bottom: 0; }
 .day h3 { margin: 12px 0 6px; font-size: 0.92rem; }
-.kind { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #9fd0ff; }
+.kind { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #9fd0ff; overflow-wrap: anywhere; }
 @keyframes spin { to { transform: translate(-50%, -50%) rotate(360deg); } }
 @keyframes float { 50% { transform: translateY(-8px); } }
 @keyframes draw { 50% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -280; } }

@@ -33,6 +33,7 @@
   text-transform: uppercase;
   color: var(--muted);
 }
+.story, .tool { min-width: 0; max-width: 100%; }
 .story h2, .tool h2 {
   margin: 0;
   font-family: var(--serif);
@@ -40,11 +41,13 @@
   line-height: 1.2;
   letter-spacing: -0.03em;
   font-weight: 650;
+  overflow-wrap: anywhere;
 }
 .story .summary, .tool .summary {
   margin: 0.55rem 0 0;
   font-size: 1.02rem;
   line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .why {
   margin: 0.7rem 0 0;
@@ -53,6 +56,7 @@
   border-radius: 0 10px 10px 0;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--ink);
+  overflow-wrap: anywhere;
   font-size: 0.95rem;
   line-height: 1.45;
 }

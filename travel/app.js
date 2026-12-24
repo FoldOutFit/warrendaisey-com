@@ -211,7 +211,7 @@
               '<div id="map"></div>' +
               '<div class="float" id="float"><input id="q" type="search" placeholder="Search people" autocomplete="off" enterkeyhint="search">' +
                 '<div class="search-results" id="search-results" hidden></div>' +
-                '<p class="map-stats" id="map-stats"></p><p class="status" id="status" hidden></p></div>' +
+                '<p class="map-stats" id="map-stats"></p><p class="status" id="status" role="status" aria-live="polite" hidden></p></div>' +
               '<div class="hud" id="hud" hidden>' +
                 '<p class="hud-label" id="hud-label"></p><p class="hud-km" id="hud-km">+0 km</p>' +
                 '<div class="hud-controls">' +
@@ -2804,7 +2804,7 @@
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
     if (location.hostname.endsWith("warrendaisey.com") && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js?v=17").catch(function () {
+      navigator.serviceWorker.register("sw.js?v=18").catch(function () {
         status("Offline cache didn’t install. The app still works online.");
       });
     }

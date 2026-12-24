@@ -659,8 +659,8 @@
       '<button type="button" class="ink-link" id="add-step">Add a step</button></label>' +
       '<label class="stack"><span>Notes</span><textarea name="notes" maxlength="600" placeholder="Rest it. It tastes better tomorrow.">' + esc(draft.notes) + "</textarea></label>" +
       '<div class="row" style="margin-top:0.9rem"><button class="btn" type="submit" id="save-page">' + ((photoDraft || videoNote) ? "＋ Add to my cookbook" : "Save this page") + "</button></div>" +
-      '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status">' + esc(!aiOpen ? message : "") + "</p>" +
-      '<p class="status sync-note" id="sync-note">' + esc(syncNote) + "</p></form>";
+      '<p class="status' + (bad && !aiOpen ? " bad" : "") + '" id="form-status" role="' + (bad && !aiOpen ? "alert" : "status") + '">' + esc(!aiOpen ? message : "") + "</p>" +
+      '<p class="status sync-note" id="sync-note" role="status">' + esc(syncNote) + "</p></form>";
   }
   function vidStatusHtml() {
     if (!vid.busy && !vid.msg) return '<div class="photo-status" id="vid-status" role="status" aria-live="polite" hidden></div>';

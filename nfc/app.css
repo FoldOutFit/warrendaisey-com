@@ -837,13 +837,18 @@ html, body {
 .tag-thumb-link { display: block; margin: -4px -4px 12px; border-radius: 14px; overflow: hidden; background: var(--nfc-surface-2); }
 .tag-thumb { display: block; width: 100%; height: 190px; object-fit: cover; }
 .tag-label-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 2px; }
-.tag-label-pill { border: 1px solid var(--nfc-border); background: var(--nfc-surface-2); color: var(--nfc-text); border-radius: 999px; padding: 4px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; }
+.tag-label-pill { border: 1px solid var(--nfc-border); background: var(--nfc-surface-2); color: var(--nfc-text); border-radius: 999px; padding: 4px 10px; font-size: 0.78rem; font-weight: 700; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
 span.tag-label-pill { cursor: default; }
 .tag-label-pill.active { background: var(--nfc-accent, #0ea5e9); color: #fff; border-color: transparent; }
 .tag-name-fallback { color: var(--nfc-muted); font-weight: 700; }
 .label-filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 14px; }
 .label-filter-title { font-size: 0.8rem; font-weight: 700; color: var(--nfc-muted); margin-right: 2px; }
-.label-filter { border: 1px solid var(--nfc-border); background: var(--nfc-surface); color: var(--nfc-text); border-radius: 999px; padding: 6px 12px; font-size: 0.82rem; font-weight: 700; cursor: pointer; }
+.label-filter { border: 1px solid var(--nfc-border); background: var(--nfc-surface); color: var(--nfc-text); border-radius: 999px; padding: 6px 12px; font-size: 0.82rem; font-weight: 700; cursor: pointer; max-width: 100%; overflow-wrap: anywhere; }
+button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #0284c7; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .rec-btn.recording { animation: none; }
+  .tag-card, .rec-btn { transition: none; }
+}
 .label-filter.is-empty { opacity: 0.6; }
 .label-filter.active { background: var(--nfc-accent, #0ea5e9); color: #fff; border-color: transparent; opacity: 1; }
 .quick-done-photo { display: block; width: 100%; max-height: 260px; object-fit: contain; border-radius: 14px; margin: 0 auto 12px; }

@@ -114,7 +114,7 @@
     var body = tab === "features" ? features() : tab === "chat" ? chatView() : stories();
     mount.innerHTML =
       '<div class="app"><header class="top"><div><p class="kicker">Private</p><h1>AI News</h1>' +
-      '<p class="status' + (bad ? " bad" : "") + '" id="note">' + esc(message) + "</p></div>" +
+      '<p class="status' + (bad ? " bad" : "") + '" id="note" role="' + (bad ? "alert" : "status") + '">' + esc(message) + "</p></div>" +
       '<button type="button" class="text-btn" id="lock">Lock</button></header>' +
       '<input class="search" id="find" type="search" placeholder="Search tools, prices, names" value="' + esc(query) + '" aria-label="Search">' +
       '<div class="tabs"><div class="seg" role="tablist">' + TABS.map(function (pair) {
