@@ -233,7 +233,11 @@
 
   function renderGrid() {
     var grid = $("grid");
-    players.forEach(function (a) { if (!a.paused) a.pause(); });
+    players.forEach(function (a) {
+      if (!a.paused) a.pause();
+      a.removeAttribute("src");
+      try { a.load(); } catch (e) {}
+    });
     players = [];
     grid.textContent = "";
     var list = visible();
@@ -292,6 +296,9 @@
   });
   $("lb-close").addEventListener("click", closeLightbox);
   $("lightbox").addEventListener("click", function (e) { if (e.target === $("lightbox")) closeLightbox(); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && $("lightbox").open) closeLightbox();
+  });
 
   load();
   document.addEventListener("visibilitychange", function () { if (!document.hidden && state.loaded) load(); });

@@ -437,6 +437,18 @@
     send(btn.textContent);
   });
 
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape") return;
+    var nav = document.getElementById("site-nav");
+    var btn = document.querySelector(".nav-toggle");
+    if (!nav || !nav.classList.contains("open")) return;
+    nav.classList.remove("open");
+    document.body.classList.remove("nav-open");
+    if (btn) {
+      btn.setAttribute("aria-expanded", "false");
+      btn.focus();
+    }
+  });
   resetBtn.addEventListener("click", resetChat);
   addMessage("bot", GREETING);
   resizeInput();

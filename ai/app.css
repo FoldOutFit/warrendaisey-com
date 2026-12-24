@@ -16,18 +16,11 @@
 .search { margin: 0.2rem 0 0.7rem; }
 .tabs { margin: 0 0 0.85rem; }
 .tabs .seg, .feature-row {
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
+  flex-wrap: wrap;
+  overflow: visible;
   max-width: 100%;
-  scrollbar-width: none;
 }
-.tabs .seg::-webkit-scrollbar, .feature-row::-webkit-scrollbar { display: none; }
-.tabs .seg button, .feature-row button { flex: 0 0 auto; }
-@media (min-width: 840px) {
-  .tabs .seg { flex-wrap: wrap; overflow: visible; }
-  .tabs .seg button { flex: 1 1 7.5rem; }
-}
+.tabs .seg button, .feature-row button { flex: 1 1 7.2rem; }
 .story, .tool {
   padding: 1rem 1rem 0.9rem;
   margin: 0 0 0.75rem;

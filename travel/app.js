@@ -1376,6 +1376,7 @@
   function closeSheet() {
     var dialog = document.getElementById("sheet");
     sheetDirty = false;
+    if (fullUrl) { URL.revokeObjectURL(fullUrl); fullUrl = ""; }
     if (dialog && dialog.open) dialog.close();
   }
   function requestClose() {
@@ -2791,6 +2792,9 @@
       event.preventDefault();
       if (window.confirm("Close without saving your changes?")) closeSheet();
     });
+    sheet.addEventListener("close", function () {
+      if (fullUrl) { URL.revokeObjectURL(fullUrl); fullUrl = ""; }
+    });
     sheet.addEventListener("click", function (event) {
       if (event.target === sheet) requestClose();
     });
@@ -2800,7 +2804,7 @@
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
     if (location.hostname.endsWith("warrendaisey.com") && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js?v=12").catch(function () {
+      navigator.serviceWorker.register("sw.js?v=13").catch(function () {
         status("Offline cache didn’t install. The app still works online.");
       });
     }

@@ -3731,6 +3731,12 @@
   document.addEventListener("keydown", function (event) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     if (cropState) return;
+    if (event.key === "Escape" && (findOpen || findQuery)) {
+      findQuery = "";
+      findOpen = false;
+      render();
+      return;
+    }
     var tag = event.target && event.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
     if (event.key === "Escape" && aiOpen) { rememberAsk(); aiOpen = false; render(); return; }

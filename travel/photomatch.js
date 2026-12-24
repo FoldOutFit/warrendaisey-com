@@ -72,7 +72,6 @@
       if (lat === 0 && lon === 0) lat = lon = null;
       return decode(file).then(function (pic) {
         return Promise.all([shrink(pic.img, FULL, 0.82), shrink(pic.img, THUMB, 0.74)]).then(function (out) {
-          URL.revokeObjectURL(pic.url);
           return {
             name: file.name || "Photo",
             size: file.size || 0,
@@ -85,6 +84,12 @@
             full: out[0].blob,
             thumb: out[1].blob
           };
+        }).then(function (photo) {
+          URL.revokeObjectURL(pic.url);
+          return photo;
+        }, function (err) {
+          URL.revokeObjectURL(pic.url);
+          throw err;
         });
       });
     });

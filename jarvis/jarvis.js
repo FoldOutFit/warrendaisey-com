@@ -134,7 +134,7 @@
     var api = window.AssistantBriefing;
     if (!api) return "";
     var items = api.list(kind);
-    if (!items.length) return '<p class="status">Nothing in this list.</p>';
+    if (!items.length) return activeHash() ? '<p class="status">Nothing in this list.</p>' : "";
     return items.map(briefingCard).join("");
   }
 

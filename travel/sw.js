@@ -1,7 +1,7 @@
 /* Caches the travel app shell only. Trip-swipe files under /travel/photos,
    /travel/deck.json, /travel/travel.js, and /travel/travel.css belong to
    /travelW and /travelS and are left on the network. */
-var CACHE = "wd-travel-app-v12";
+var CACHE = "wd-travel-app-v13";
 var APP = {
   "/travel/": true,
   "/travel/index.html": true,
@@ -52,6 +52,6 @@ self.addEventListener("fetch", function (event) {
     caches.open(CACHE).then(function (cache) { cache.put(event.request, copy); });
     return res;
   }).catch(function () {
-    return caches.match(event.request);
+    return caches.match(event.request, { ignoreSearch: true });
   }));
 });

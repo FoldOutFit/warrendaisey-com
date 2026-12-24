@@ -212,7 +212,8 @@
     box-shadow:5px 5px 0 var(--sun);
     border-radius:18px;
   }
-  .suggestions{flex-wrap:nowrap;overflow-x:auto;padding-inline:.75rem}
+  .suggestions{flex-wrap:wrap;overflow:visible;padding-inline:.75rem}
+  .suggestions button{max-width:100%;white-space:normal}
   .log{padding-inline:.75rem}
   .composer{padding:.65rem .65rem calc(.65rem + env(safe-area-inset-bottom,0px))}
   .send{padding:.85rem 1rem}

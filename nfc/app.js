@@ -2627,6 +2627,19 @@
     });
   }
 
+  function releaseMic() {
+    if (S.recording && S.mediaRecorder && S.mediaRecorder.state !== "inactive") {
+      try { S.mediaRecorder.stop(); }
+      catch (e) { S.recording = false; stopMicHardware(); }
+    } else if (S.mediaStream || S.audioCtx) {
+      stopMicHardware();
+    }
+  }
+  window.addEventListener("pagehide", releaseMic);
+  document.addEventListener("visibilitychange", function () {
+    if (document.hidden) releaseMic();
+  });
+
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", start);
   } else {

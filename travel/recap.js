@@ -308,9 +308,11 @@
           var blob = new Blob(chunks, { type: mime.split(";")[0] });
           var ext = mime.indexOf("mp4") >= 0 ? "mp4" : "webm";
           var link = document.createElement("a");
-          link.href = URL.createObjectURL(blob);
+          var recapUrl = URL.createObjectURL(blob);
+          link.href = recapUrl;
           link.download = "flight-recap." + ext;
           link.click();
+          setTimeout(function () { URL.revokeObjectURL(recapUrl); }, 4000);
           resolve();
         };
         recording = {

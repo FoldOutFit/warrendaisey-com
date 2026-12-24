@@ -1,9 +1,9 @@
-var CACHE = "wd-collection-v1";
+var CACHE = "wd-collection-v2";
 var SHELL = [
   "./",
   "./index.html",
   "./style.css?v=2",
-  "./app.js?v=2",
+  "./app.js?v=3",
   "./manifest.webmanifest",
   "./favicon.svg",
   "./apple-touch-icon.png",
