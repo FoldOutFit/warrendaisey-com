@@ -832,6 +832,17 @@ function createViewer(el, url) {
     setStatus("3D preview isn’t available in this browser");
     return;
   }
+  try {
+    const probe = document.createElement("canvas");
+    const gl = probe.getContext("webgl") || probe.getContext("experimental-webgl");
+    if (!gl) {
+      setStatus("3D preview isn’t available in this browser");
+      return;
+    }
+  } catch (err) {
+    setStatus("3D preview isn’t available in this browser");
+    return;
+  }
 
   setStatus("Loading preview…");
 
@@ -843,6 +854,10 @@ function createViewer(el, url) {
       powerPreference: "low-power",
     });
   } catch (err) {
+    setStatus("3D preview isn’t available in this browser");
+    return;
+  }
+  if (!renderer.getContext()) {
     setStatus("3D preview isn’t available in this browser");
     return;
   }

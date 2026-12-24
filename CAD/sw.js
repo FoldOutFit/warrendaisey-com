@@ -1,4 +1,4 @@
-var CACHE = "wd-cad-v3";
+var CACHE = "wd-cad-v4";
 var SHELL = [
   "./",
   "./index.html",

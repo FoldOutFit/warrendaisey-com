@@ -888,6 +888,12 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
   .shell[data-open="itinerary"][data-itin="places"] .stage { flex: 0 0 22%; min-height: 104px; }
   .shell[data-open="itinerary"][data-itin="calendar"] .stage { flex: 0 0 20%; min-height: 96px; }
 }
+@media (max-height: 700px) {
+  .shell[data-open="itinerary"][data-itin="calendar"] .stage { flex-basis: 14%; min-height: 72px; }
+  .cal-month .cal-cell, .cal-month .cal-empty { min-height: 44px; }
+  .ph-bar { padding: 8px; }
+  .cal-tools { margin-bottom: 4px; }
+}
 @media (max-width: 520px) {
   .ph { width: 56px; height: 56px; }
   .ph-strip.ph-under { padding-left: 52px; }

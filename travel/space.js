@@ -165,7 +165,13 @@
     function build(THREE) {
       var small = Math.min(host.clientWidth, host.clientHeight) < 800;
       var seg = small ? 20 : 28;
-      var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
+      var renderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false, alpha: false, powerPreference: "high-performance" });
+      } catch (err) {
+        throw new Error("The space view isn’t available in this browser.");
+      }
+      if (!renderer.getContext()) throw new Error("The space view isn’t available in this browser.");
       renderer.setPixelRatio(Math.min(global.devicePixelRatio || 1, small ? 1 : 1.25));
       renderer.setSize(host.clientWidth, host.clientHeight, false);
       var scene = new THREE.Scene();

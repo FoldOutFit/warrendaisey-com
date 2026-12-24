@@ -2471,6 +2471,7 @@
     };
   }
   function bootMap() {
+    try {
     map = new maplibregl.Map({
       container: "map",
       style: {
@@ -2613,6 +2614,10 @@
       if (/tile|sprite|glyph|image/i.test(message)) return;
       if (message) status(message);
     });
+    } catch (err) {
+      map = null;
+      status("The map couldn’t start in this browser. The lists and calendar still work.");
+    }
   }
 
   function wire() {
@@ -2795,7 +2800,7 @@
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
     if (location.hostname.endsWith("warrendaisey.com") && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js?v=11").catch(function () {
+      navigator.serviceWorker.register("sw.js?v=12").catch(function () {
         status("Offline cache didn’t install. The app still works online.");
       });
     }
