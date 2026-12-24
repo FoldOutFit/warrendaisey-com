@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Charla | Spanish practice · Warren Daisey</title>
+  <meta name="description" content="Charla is Warren Daisey’s Spanish practice app: guided conversations, sentence building, and Madrid travel phrases.">
+  <meta name="theme-color" content="#13213C">
+  <link rel="canonical" href="https://warrendaisey.com/charla/">
+  <link rel="icon" href="/assets/icons/charla.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=Josefin+Sans:wght@400;600;700&family=Caveat:wght@600;700&family=Source+Sans+3:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles.css">
+  <link rel="stylesheet" href="../pages.css">
+  <link rel="stylesheet" href="app.css?v=4">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Charla">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/charla-180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+</head>
+<body class="charla-page">
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="logo" href="/" aria-label="Warren Daisey home">
+        <span class="logo-mark" aria-hidden="true">WD</span>
+        <span class="logo-name">Warren <em>Daisey</em></span>
+      </a>
+      <button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+      <nav aria-label="Primary" id="site-nav">
+        <ul class="nav-list">
+          <li><a href="/">Home</a></li>
+          <li><a href="/links/">Links</a></li>
+          <li><a href="/awards/">Awards</a></li>
+          <li><a href="/speaking/">Speaking</a></li>
+          <li><a href="/resume/">Resume</a></li>
+          <li><a href="/projects/">Projects</a></li>
+          <li><a href="/recommendations/">Kind words</a></li>
+          <li><a href="/chatbot/">Chatbot</a></li>
+          <li><a href="/contact/" class="nav-cta">Let’s connect</a></li>
+          <li><a href="/holiday/" class="holiday-link">Holiday</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <div class="charla-bar">
+    <div class="wrap charla-bar-inner">
+      <p class="charla-brand"><span class="script">charla</span> <strong>Spanish practice</strong></p>
+      <nav class="charla-back" aria-label="Back to the site">
+        <a href="/">warrendaisey.com</a>
+        <a href="/projects/">Projects</a>
+      </nav>
+    </div>
+  </div>
+
+  <section class="charla-hero">
+    <div class="blob blob-1" aria-hidden="true"></div>
+    <div class="blob blob-2" aria-hidden="true"></div>
+    <div class="wrap">
+      <p class="script">práctica de español</p>
+      <h1>CHARLA, <em>one sentence at a time</em></h1>
+      <p class="lead">Guided conversations, English-to-Spanish sentence practice, and Madrid phrases — saved on this device, with no account required.</p>
+    </div>
+  </section>
+
+  <main id="main">
+    <div class="wrap charla-wrap">
+      <nav class="charla-tabs" aria-label="Charla sections">
+        <button type="button" data-view="home" aria-current="page">Overview</button>
+        <button type="button" data-view="conversations">Conversations</button>
+        <button type="button" data-view="sentences">Sentences</button>
+        <button type="button" data-view="madrid">Madrid phrases</button>
+      </nav>
+      <div id="app" class="charla-app" aria-live="polite"></div>
+      <noscript><p class="noscript-note">Charla needs JavaScript. You can still browse the rest of <a href="/">warrendaisey.com</a>.</p></noscript>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <p><span class="logo-mark small" aria-hidden="true">WD</span> Warren Daisey · Bloomsburg, Pennsylvania</p>
+      <p class="footer-links">
+        <a href="/">Home</a>
+        <a href="/projects/">Projects</a>
+        <a href="https://www.linkedin.com/in/warren-daisey" rel="noopener noreferrer" target="_blank">LinkedIn</a>
+      </p>
+    </div>
+  </footer>
+
+  <div id="confirm" class="charla-modal" hidden>
+    <div class="charla-dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+      <h2 id="confirm-title">Reset your progress?</h2>
+      <p>This clears conversation turns, sentence scores, and Madrid quiz results stored in this browser.</p>
+      <div class="charla-dialog-actions">
+        <button type="button" class="btn btn-outline-dark" id="confirm-cancel">Keep progress</button>
+        <button type="button" class="btn btn-coral" id="confirm-ok">Reset progress</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../script.js"></script>
+  <script src="evaluate.js?v=1"></script>
+  <script src="content.js?v=1"></script>
+  <script src="app.js?v=3"></script>
+  <script>
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=1").catch(function () {});
+  </script>
+</body>
+</html>

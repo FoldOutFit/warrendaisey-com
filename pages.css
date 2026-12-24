@@ -53,6 +53,7 @@
   .doc-frame{height:70vh}
 }
 .tile.coral .pill-label,.tile.sun .pill-label{background:var(--navy);color:#fff}
+.tile.coral .tag{border-color:var(--navy);color:var(--navy)}
 .tile.navy .result-list li{border-color:rgba(255,255,255,.2)}
 /* full letters */
 .jump{display:flex;flex-wrap:wrap;gap:.6rem;margin:0 0 2rem}

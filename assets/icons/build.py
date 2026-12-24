@@ -239,6 +239,12 @@ def g_browser(fg, ac, bg):
             circ(148, 160, 9, ac) + circ(182, 160, 9, ac) + circ(216, 160, 9, ac) + rrect(148, 238, 120, 90, 12, ac) + line("M304,246 H360 M304,290 H360 M304,334 H340", fg, 18))
 
 
+def g_charla(fg, ac, bg):
+    return (line("M148,118 H364 A52,52 0 0 1 416,170 V268 A52,52 0 0 1 364,320 H250 L176,392 V320 H148 A52,52 0 0 1 96,268 V170 A52,52 0 0 1 148,118Z", fg) +
+            circ(196, 220, 16, ac) + circ(256, 220, 16, ac) + circ(316, 220, 16, ac) +
+            line("M214,148 C230,128 282,128 298,148", ac, 18))
+
+
 # slug: (glyph, base, fg, accent)
 CREAM = "#f6efe0"
 ICONS = {
@@ -253,6 +259,7 @@ ICONS = {
     "awards":   (g_medal,    "#1D3157", CREAM, "#FFC845"),
     "cards":    (g_cards,    "#5c0013", CREAM, "#E0B04C"),
     "chatbot":  (g_chat,     "#13213C", CREAM, "#2EC4B6"),
+    "charla":   (g_charla,   "#13213C", CREAM, "#FFC845"),
     "contact":  (g_at,       "#13213C", CREAM, "#FF6B5B"),
     "darryl":   (g_monogram("DD", 210), "#0f2a55", CREAM, "#E0B04C"),
     "gallery":  (g_frame,    "#2a2018", "#f4efe6", "#c4a574"),

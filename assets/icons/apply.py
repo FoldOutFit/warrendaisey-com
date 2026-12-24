@@ -20,6 +20,7 @@ P = [
     ("awards", "awards", "Warren's awards", "Awards", "browser", "#13213C", "#FFF7EC", "default"),
     ("cards", "cards", "Pell Card Viewer", "Pell Cards", "standalone", "#f3f4f6", "#f3f4f6", "default"),
     ("chatbot", "chatbot", "Chat about Warren", "Chatbot", "standalone", "#13213C", "#FFF7EC", "default"),
+    ("charla", "charla", "Charla Spanish practice", "Charla", "standalone", "#13213C", "#FFF7EC", "default"),
     ("contact", "contact", "Contact Warren", "Contact", "browser", "#13213C", "#FFF7EC", "default"),
     ("darryl", "darryl", "Darryl B. Daisey", "Darryl", "browser", "#0f2a55", "#ffffff", "default"),
     ("gallery", "gallery", "A Gallery of Accomplishments", "Gallery", "browser", "#0c0a08", "#0c0a08", "black"),

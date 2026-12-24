@@ -1,0 +1,138 @@
+/* Charla only. Shared site styles stay in /styles.css and /pages.css. */
+.charla-page{background:var(--cream)}
+.charla-page main{padding:0}
+.charla-page main section.panel{padding:1.35rem 1.4rem}
+.charla-bar{background:var(--navy);color:#fff;border-bottom:2px solid var(--navy)}
+.charla-bar-inner{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:3.1rem;flex-wrap:wrap;padding:.45rem 0}
+.charla-brand{display:flex;align-items:baseline;gap:.55rem;margin:0}
+.charla-brand .script{color:var(--sun);font-size:1.7rem}
+.charla-brand strong{font-family:var(--label);letter-spacing:.14em;text-transform:uppercase;font-size:.72rem}
+.charla-back{display:flex;gap:.6rem;flex-wrap:wrap}
+.charla-back a{
+  font-family:var(--label);text-transform:uppercase;letter-spacing:.12em;font-size:.7rem;font-weight:700;
+  color:var(--navy);text-decoration:none;background:var(--sun);border:2px solid var(--sun);border-radius:999px;padding:.35rem .8rem
+}
+.charla-back a:hover{background:#fff;border-color:#fff}
+
+.charla-hero{position:relative;overflow:hidden;background:var(--navy);color:#fff;padding:1.35rem 0 1.2rem}
+.charla-hero .wrap{position:relative}
+.charla-hero h1{color:#fff;font-size:clamp(2.1rem,5vw,3.5rem);line-height:1}
+.charla-hero h1 em{font-style:italic;font-weight:500;color:var(--pink)}
+.charla-hero .script{color:var(--sun);font-size:2rem}
+.charla-hero .lead{max-width:40rem;margin-top:.75rem;color:rgba(255,255,255,.88);font-size:1.08rem}
+
+.charla-wrap{padding:1.4rem 0 3.2rem}
+.charla-tabs{display:flex;flex-wrap:wrap;gap:.55rem;margin-bottom:1.2rem}
+.charla-tabs button{
+  font-family:var(--label);text-transform:uppercase;letter-spacing:.1em;font-size:.72rem;font-weight:700;
+  color:var(--navy);background:#fff;border:2px solid var(--navy);border-radius:999px;padding:.55rem 1rem;cursor:pointer
+}
+.charla-tabs button[aria-current="page"],.charla-tabs button:hover{background:var(--sun)}
+
+.charla-app{display:grid;gap:1.1rem}
+.panel{
+  background:#fff;border:2px solid var(--navy);border-radius:22px;padding:1.35rem 1.4rem;
+  box-shadow:8px 8px 0 var(--sun)
+}
+.panel h2{font-size:clamp(1.7rem,3vw,2.3rem);margin:.15rem 0 .7rem}
+.panel h3{font-size:1.35rem;margin:.2rem 0 .45rem}
+.muted{color:var(--muted)}
+.kicker{margin-bottom:.25rem}
+
+.progress-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem}
+.stat-card{border:2px solid var(--navy);border-radius:18px;padding:1.1rem 1.15rem;background:var(--blush)}
+.stat-card:nth-child(2){background:#FFF0C2}
+.stat-card:nth-child(3){background:#D3F4F0}
+.stat-card b{display:block;font-family:var(--serif);font-size:2.2rem;line-height:1;color:var(--navy)}
+.stat-card span{display:block;margin-top:.4rem;font-family:var(--label);font-size:.7rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700}
+.meter{height:.55rem;background:#fff;border:1.5px solid var(--navy);border-radius:999px;margin-top:.75rem;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--coral);width:0}
+
+.home-actions,.row-actions{display:flex;flex-wrap:wrap;gap:.7rem;margin-top:1.1rem}
+.btn, .charla-page button.btn{cursor:pointer}
+.btn-ghost{background:#fff;color:var(--navy)}
+.textish{
+  font-family:var(--label);text-transform:uppercase;letter-spacing:.1em;font-size:.72rem;font-weight:700;
+  background:#fff;border:2px solid var(--navy);border-radius:999px;padding:.5rem .9rem;cursor:pointer;color:var(--navy)
+}
+.textish:hover,.textish[aria-pressed="true"]{background:var(--sun)}
+
+.card-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem}
+.choice{
+  text-align:left;background:#fff;border:2px solid var(--navy);border-radius:18px;padding:1.15rem 1.2rem;cursor:pointer;
+  box-shadow:5px 5px 0 var(--line)
+}
+.choice:hover{transform:translate(-2px,-2px);box-shadow:6px 6px 0 var(--navy)}
+.choice .meta{margin-top:.2rem}
+.choice p{margin-top:.45rem}
+
+.scene-bar{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap;align-items:center}
+.turn-log{display:flex;flex-direction:column;gap:.8rem;margin:1rem 0}
+.bubble-row{display:flex;flex-direction:column;max-width:min(38rem,92%);gap:.2rem}
+.bubble-row.user{align-self:flex-end;align-items:flex-end}
+.bubble-row .who{font-family:var(--label);font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;font-weight:700;color:var(--muted)}
+.bubble{border:2px solid var(--navy);border-radius:16px 16px 16px 6px;padding:.75rem .95rem;background:var(--blush)}
+.bubble-row.user .bubble{background:var(--navy);color:#fff;border-radius:16px 16px 6px 16px}
+.bubble .en{display:block;margin-top:.35rem;font-size:.92rem;color:var(--muted)}
+.bubble-row.user .bubble .en{color:rgba(255,255,255,.78)}
+.hide-en .en{display:none}
+
+.prompt-box{background:var(--cream);border:2px dashed var(--navy);border-radius:16px;padding:1rem 1.05rem}
+.prompt-box strong{display:block;font-family:var(--serif);font-size:1.35rem;color:var(--navy)}
+.hint{margin-top:.45rem;color:var(--navy-2)}
+
+.composer{display:grid;gap:.7rem;margin-top:1rem}
+.composer textarea,.composer input[type="text"]{
+  width:100%;min-height:5.2rem;border:2px solid var(--navy);border-radius:16px;padding:.8rem .95rem;
+  font:inherit;color:var(--ink);background:#fff;resize:vertical
+}
+.accents,.bank{display:flex;flex-wrap:wrap;gap:.4rem}
+.accents button,.bank button{
+  min-width:2.3rem;border:2px solid var(--navy);border-radius:10px;background:#fff;color:var(--navy);
+  font:inherit;font-weight:700;padding:.35rem .55rem;cursor:pointer
+}
+.bank button{border-radius:999px;font-weight:600}
+.accents button:hover,.bank button:hover{background:var(--sun)}
+
+.feedback{border:2px solid var(--navy);border-radius:16px;padding:1rem 1.05rem;margin-top:.9rem}
+.feedback.ok{background:#D3F4F0}
+.feedback.note{background:#FFF0C2}
+.feedback.bad{background:#FFE1DC}
+.feedback h3{margin:0 0 .35rem}
+.feedback ul{margin:.4rem 0 0 1.1rem;list-style:disc}
+.expected{margin-top:.55rem;font-weight:700}
+
+.sentence-meta{display:flex;justify-content:space-between;gap:.8rem;flex-wrap:wrap;align-items:center}
+.level{font-family:var(--label);font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;font-weight:700;background:var(--sun);border-radius:999px;padding:.25rem .65rem}
+
+.phrase-list{display:grid;gap:.8rem}
+.phrase{border:2px solid var(--navy);border-radius:16px;padding:1rem 1.05rem;background:#fff}
+.phrase .es{font-family:var(--serif);font-size:1.45rem;color:var(--navy)}
+.phrase .say{font-family:var(--label);letter-spacing:.04em;font-size:.86rem;color:var(--teal-dk);font-weight:700;margin-top:.2rem}
+.cats{display:flex;flex-wrap:wrap;gap:.45rem;margin:.4rem 0 1rem}
+.quiz-card{background:var(--navy);color:#fff;border-radius:18px;padding:1.2rem 1.25rem}
+.quiz-card h3,.quiz-card p{color:#fff}
+.quiz-card .muted{color:rgba(255,255,255,.78)}
+
+.charla-modal{
+  position:fixed;inset:0;background:rgba(19,33,60,.55);display:grid;place-items:center;padding:1rem;z-index:80
+}
+.charla-modal[hidden]{display:none}
+.charla-dialog{background:var(--cream);border:2px solid var(--navy);border-radius:20px;padding:1.4rem;max-width:28rem;box-shadow:8px 8px 0 var(--sun)}
+.charla-dialog h2{font-size:1.8rem;margin-bottom:.5rem}
+.charla-dialog-actions{display:flex;flex-wrap:wrap;gap:.7rem;margin-top:1.1rem}
+.noscript-note{color:var(--navy);background:var(--sun);border:2px solid var(--navy);border-radius:14px;padding:.8rem 1rem}
+
+@media (max-width:820px){
+  .progress-grid,.card-grid{grid-template-columns:1fr}
+  .charla-page main section.panel{box-shadow:5px 5px 0 var(--sun);padding:1.1rem}
+  .charla-hero{padding:1.4rem 0 1.3rem}
+  .charla-hero .lead{font-size:1rem}
+}
+@media (max-width:420px){
+  .charla-back a{padding:.35rem .65rem}
+  .bubble-row{max-width:100%}
+}
+@media (prefers-reduced-motion:reduce){
+  .choice:hover{transform:none}
+}
