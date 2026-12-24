@@ -198,6 +198,14 @@ dialog {
 @media (prefers-color-scheme: dark) {
   .now-bar, .now-bar .now-dot, .now-bar .now-label { --now: #e08b7a; }
   .now-bar .now-label { color: #1b1916; }
+  .grid, .tick, .canvas { border-color: #5b6578; }
+  .tick { border-top-color: #5b6578; color: #d5d0c6; }
+  .canvas { border-left-color: #5b6578; }
+  .canvas::before {
+    background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--hour) - 1px), #5b6578 calc(var(--hour) - 1px), #5b6578 var(--hour));
+  }
+  input::placeholder, textarea::placeholder { color: #c9c3b8; opacity: 1; }
+  .btn.danger, .reconnect-banner .btn { color: #1b1210; }
 }
 
 /* Cover and other narrow phones: one day across, a little less hour height. */

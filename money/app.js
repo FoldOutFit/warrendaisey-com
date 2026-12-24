@@ -184,6 +184,11 @@
     return data;
   }
 
+  function asRecords(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(function (row) { return row && typeof row === "object"; });
+  }
+
   async function loadBootstrap() {
     var seq = ++bootSeq;
     S.loading = true;
@@ -192,10 +197,10 @@
     try {
       var data = await api("/api/bootstrap");
       if (seq !== bootSeq) return;
-      S.accounts = data.accounts || [];
-      S.transactions = data.transactions || [];
-      S.subscriptions = data.subscriptions || [];
-      S.recurringCandidates = data.recurringCandidates || [];
+      S.accounts = asRecords(data && data.accounts);
+      S.transactions = asRecords(data && data.transactions);
+      S.subscriptions = asRecords(data && data.subscriptions);
+      S.recurringCandidates = asRecords(data && data.recurringCandidates);
       S.loading = false;
       render();
     } catch (err) {

@@ -1,9 +1,9 @@
-var CACHE = "wd-calendar-v26";
+var CACHE = "wd-calendar-v27";
 var SHELL = [
   "./",
   "./index.html",
-  "./app.css?v=22",
-  "./app.js?v=16",
+  "./app.css?v=23",
+  "./app.js?v=17",
   "./layout.js?v=3",
   "./parity.js?v=4",
   "./quick.js?v=2",

@@ -619,6 +619,10 @@ html, body {
   outline: 2px solid var(--m-accent);
   outline-offset: -1px;
 }
+.m-input::placeholder, .m-select::placeholder, .m-search::placeholder {
+  color: var(--m-muted);
+  opacity: 1;
+}
 .m-search { flex: 1 1 220px; min-width: 12.5rem; }
 
 /* Transactions Table / Mobile Cards */

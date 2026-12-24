@@ -90,17 +90,34 @@
   function loadCache() {
     try {
       var c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
-      if (c) { S.items = c.items || {}; S.folders = c.folders || []; S.prefs = c.prefs || S.prefs; S.alerts = c.alerts || []; S.upcoming = c.upcoming || []; S.devices = c.devices || 0; S.lastCheck = c.lastCheck || 0; }
+      if (c) {
+        S.items = c.items && typeof c.items === "object" && !Array.isArray(c.items) ? c.items : {};
+        S.folders = Array.isArray(c.folders) ? c.folders.filter(function (f) { return f && typeof f === "object" && f.id; }) : [];
+        S.prefs = c.prefs && typeof c.prefs === "object" ? c.prefs : S.prefs;
+        S.alerts = Array.isArray(c.alerts) ? c.alerts.filter(function (a) { return a && typeof a === "object"; }) : [];
+        S.upcoming = Array.isArray(c.upcoming) ? c.upcoming.filter(function (u) { return u && typeof u === "object"; }) : [];
+        S.devices = c.devices || 0; S.lastCheck = c.lastCheck || 0;
+      }
     } catch (e) {}
   }
+  function asRecords(value) {
+    if (!Array.isArray(value)) return [];
+    return value.filter(function (row) { return row && typeof row === "object"; });
+  }
   function applyState(st) {
+    st = st && typeof st === "object" ? st : {};
     var map = {};
-    (st.items || []).forEach(function (it) {
+    asRecords(st.items).forEach(function (it) {
+      if (!it.id) return;
       var local = S.items[it.id];
       if (local && pending[it.id]) map[it.id] = local; else map[it.id] = it;
     });
     Object.keys(pending).forEach(function (id) { if (S.items[id] && !map[id]) map[id] = S.items[id]; });
-    S.items = map; S.folders = st.folders || []; S.prefs = st.prefs || S.prefs; S.alerts = st.alerts || []; S.upcoming = st.upcoming || [];
+    S.items = map;
+    S.folders = asRecords(st.folders).filter(function (f) { return f.id; });
+    S.prefs = st.prefs && typeof st.prefs === "object" ? st.prefs : S.prefs;
+    S.alerts = asRecords(st.alerts);
+    S.upcoming = asRecords(st.upcoming);
     S.devices = st.devices || 0; S.lastCheck = st.lastCheck || 0; S.loaded = true; S.loadError = "";
     persist();
   }
@@ -157,7 +174,12 @@
   function removeItem(id, quiet) {
     var it = S.items[id]; if (!it) return;
     delete S.items[id]; delete pending[id]; persist();
-    api("/api/item?id=" + encodeURIComponent(id), { method: "DELETE" }).catch(function (e) { toast(e.message); });
+    api("/api/item?id=" + encodeURIComponent(id), { method: "DELETE" }).catch(function (e) {
+      S.items[id] = it;
+      persist();
+      render();
+      toast("Couldn’t remove " + (it.title || "that title") + ": " + e.message, "Retry", function () { removeItem(id, quiet); });
+    });
     if (!quiet) toast("Removed " + it.title, "Undo", function () { save(it); render(); });
     render();
   }

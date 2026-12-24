@@ -10,6 +10,7 @@
   var timer = 0;
   var draft = null;
   var pending = null;
+  var failedCommit = null;
   var committing = false;
   var painted = "";
   var nowTimer = 0;
@@ -126,6 +127,7 @@
   }
   function eventsOn(ymd) {
     return sourceEvents().filter(function (event) {
+      if (!event || typeof event !== "object") return false;
       if (hiddenCals[event.calendarId]) return false;
       return onDay(event, ymd);
     })
@@ -388,7 +390,7 @@
     document.getElementById("prev").addEventListener("click", function () { shift(-1); });
     document.getElementById("next").addEventListener("click", function () { shift(1); });
     var retryBtn = document.getElementById("cal-retry");
-    if (retryBtn) retryBtn.addEventListener("click", function () { refresh(); });
+    if (retryBtn) retryBtn.addEventListener("click", function () { retryStatus(); });
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
     var quick = document.getElementById("quick-add");
     if (quick) quick.addEventListener("submit", onQuickAdd);
@@ -864,11 +866,10 @@
     calendarRequest("/api/events", { method: method, body: payload(item) }).then(function (res) {
       committing = false;
       if (!res.ok) {
-        statusText = (res.json && res.json.error) || "Google Calendar didn’t accept that.";
-        statusBad = true;
-        render();
+        failCommit(action, item, (res.json && res.json.error) || "Google Calendar didn’t accept that.");
         return;
       }
+      failedCommit = null;
       var queued = action !== "delete" && workerGeneration === "old" && rememberExtra((res.json && res.json.id) || item.id, item);
       statusText = action === "delete" ? "Removed from Google Calendar."
         : queued ? "Saved to Google Calendar. Guests, Meet, repeat, color, and reminders are saved on this device and will sync when the calendar worker is updated."
@@ -877,10 +878,30 @@
       refresh();
     }, function () {
       committing = false;
-      statusText = "Couldn’t reach the calendar worker.";
-      statusBad = true;
-      render();
+      failCommit(action, item, "Couldn’t reach the calendar worker.");
     });
+  }
+  function failCommit(action, item, message) {
+    failedCommit = { action: action, item: item };
+    draft = item;
+    statusText = message;
+    statusBad = true;
+    render();
+    if (item && item.quickText) {
+      var box = document.getElementById("quick-text");
+      if (box) box.value = item.quickText;
+    } else if (action !== "delete" && item) {
+      openEditor(item);
+    }
+  }
+  function retryStatus() {
+    if (failedCommit && !committing) {
+      pending = failedCommit;
+      failedCommit = null;
+      commit();
+      return;
+    }
+    refresh();
   }
   function showStatus() {
     var node = document.getElementById("cal-status");
@@ -894,7 +915,7 @@
       retry.className = "text-btn";
       retry.id = "cal-retry";
       retry.textContent = "Retry";
-      retry.addEventListener("click", function () { refresh(); });
+      retry.addEventListener("click", function () { retryStatus(); });
       node.appendChild(retry);
     }
     return true;
@@ -960,9 +981,9 @@
         paint();
         return;
       }
-      events = Array.isArray(res.json.events) ? res.json.events : [];
-      if (Array.isArray(res.json.calendars)) {
-        calendars = res.json.calendars;
+      events = Array.isArray(res.json && res.json.events) ? res.json.events.filter(function (event) { return event && typeof event === "object"; }) : [];
+      if (Array.isArray(res.json && res.json.calendars)) {
+        calendars = res.json.calendars.filter(function (cal) { return cal && typeof cal === "object" && cal.id; });
         if (!hiddenReady) {
           hiddenReady = true;
           calendars.forEach(function (cal) { if (cal.hidden) hiddenCals[cal.id] = true; });
@@ -1195,7 +1216,14 @@
           if (node) node.textContent = (res.json && res.json.error) || "Couldn’t create that link.";
           if (standing) { standing.disabled = false; standing.textContent = "Create standing link"; }
           if (once) { once.disabled = false; once.textContent = "Create a link for the checked slots"; }
-        }, function () { keepLocal(); });
+        }, function () {
+          done();
+          if (standing) { standing.disabled = false; standing.textContent = "Create standing link"; }
+          if (once) { once.disabled = false; once.textContent = "Create a link for the checked slots"; }
+          var node = document.getElementById("sched-status");
+          if (node) node.textContent = "Couldn’t reach the calendar worker. The link is saved on this device and will retry.";
+          keepLocal();
+        });
       },
       findSlots: function (body) {
         body.calendarIds = calendars.filter(function (cal) { return !hiddenCals[cal.id]; }).map(function (cal) { return cal.id; });
@@ -1239,6 +1267,7 @@
       made.start = L.instant(parsed.startYmd, Math.floor(parsed.startMin / 60), parsed.startMin % 60);
       made.end = L.instant(parsed.endYmd, Math.floor(parsed.endMin / 60), parsed.endMin % 60);
     }
+    made.quickText = input.value;
     input.value = "";
     askConfirm("create", made);
   }
@@ -1307,7 +1336,7 @@
           saved.url = res.json.url || saved.url || "";
           schedLinks = schedLinks.filter(function (item) { return item.id !== link.id; });
           schedLinks = [saved].concat(schedLinks);
-        });
+        }, function () { /* keep the local copy and try again later */ });
       });
     }, Promise.resolve()).then(function () { saveLocalSched(); });
   }
@@ -1347,6 +1376,9 @@
           schedLinks = remote.concat(kept);
           schedBookings = pair[1].ok && pair[1].json && pair[1].json.bookings ? pair[1].json.bookings : schedBookings;
           saveLocalSched();
+          show();
+          notePending();
+        }, function () {
           show();
           notePending();
         });

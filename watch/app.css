@@ -2,7 +2,7 @@
 :root {
   color-scheme: dark;
   --bg: #0b0d12; --bg-2: #12151d; --card: #161a24; --card-2: #1d2230; --line: #262c3b;
-  --ink: #f4f2ee; --muted: #a3a8b6; --dim: #6f7586;
+  --ink: #f4f2ee; --muted: #a3a8b6; --dim: #b7bcc8;
   --accent: #ff5470; --accent-2: #ffb547; --accent-ink: #fff; --ok: #4ade9b; --danger: #ff8a8a;
   --radius: 16px; --shadow: 0 18px 40px rgba(0,0,0,.45);
   --font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
@@ -15,6 +15,7 @@
 html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font); }
 body { min-height: 100dvh; font-size: 16px; line-height: 1.4; -webkit-font-smoothing: antialiased; overscroll-behavior-y: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 button { cursor: pointer; }
 a { color: inherit; }
 img { display: block; }
