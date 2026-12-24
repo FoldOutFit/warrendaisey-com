@@ -347,7 +347,7 @@
       '<button type="button" class="icon-btn" id="next" aria-label="Next">›</button></div>' +
       '<div class="reconnect-banner"' + (reconnecting ? "" : " hidden") + ' id="reconnect-banner"><p>Google Calendar is disconnected</p>' +
       '<button type="button" class="btn" id="reconnect-google">Reconnect Google</button></div>' +
-      (statusBad ? '<p class="status bad" id="cal-status" role="status">' + esc(statusText) +
+      (statusBad ? '<p class="status bad" id="cal-status" role="alert">' + esc(statusText) +
         ' <button type="button" class="text-btn" id="cal-retry">Retry</button></p>' : "") +
       '<div id="cal-body">' + paintBody() + "</div>" +
       '<p class="zone-note">Times are Eastern. <label>Second zone <select id="zone2">' + zoneOptions() + "</select></label></p>" +
@@ -907,6 +907,7 @@
     var node = document.getElementById("cal-status");
     if (!node) return false;
     if (statusBad !== node.classList.contains("bad")) return false;
+    node.setAttribute("role", statusBad ? "alert" : "status");
     node.textContent = statusText;
     if (statusBad) {
       node.appendChild(document.createTextNode(" "));

@@ -639,7 +639,7 @@
   var EMOJI = ["👨‍👩‍👧", "💛", "💑", "🍿", "🧒", "🎉", "😱", "😂", "🏈", "🌙", "✈️", "📁"];
   function folderDialog(title, f, done) {
     var emo = (f && f.emoji) || "🍿";
-    var input = h("input", { value: (f && f.name) || "", placeholder: "Watch with family", maxlength: "60" });
+    var input = h("input", { value: (f && f.name) || "", placeholder: "Watch with family", maxlength: "120" });
     var row = h("div", { cls: "emojis" });
     EMOJI.forEach(function (e) { add(row, h("button", { type: "button", cls: e === emo ? "on" : "", text: e, on: { click: function () { emo = e; row.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.textContent === e); }); } } })); });
     var dlg = h("div", { cls: "dialog" });

@@ -396,10 +396,14 @@ html, body {
 /* Overview Charts Grid */
 .m-two-col {
   display: grid;
-  grid-template-columns: 1.15fr 1fr;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 14px;
   margin-bottom: 16px;
 }
+.m-card, .m-sub-card, .m-tx-mcard, .m-banner { min-width: 0; overflow-wrap: anywhere; }
+.m-sub-top > div, .m-tx-mcard-top > div, .m-bar-item-top > span { min-width: 0; }
+.m-sub-merchant, .m-tx-mcard strong, .m-bar-item-top strong, .m-pill { overflow-wrap: anywhere; }
+.m-pill { white-space: normal; max-width: 100%; }
 @media (max-width: 760px) {
   .m-two-col { grid-template-columns: 1fr; }
 }
@@ -522,7 +526,7 @@ html, body {
 /* Subscriptions List */
 .m-sub-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 12px;
 }
 @media (max-width: 440px) {
@@ -855,6 +859,9 @@ html, body {
   font-size: 14px;
 }
 .m-error { display: grid; gap: 10px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
 .m-error p { margin: 0; }
 .money-toast {
   position: fixed;

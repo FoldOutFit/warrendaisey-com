@@ -1909,7 +1909,7 @@
         h("span", { cls: "sync-txt", text: S.syncState === "syncing" ? "Syncing…" : S.syncState === "offline" ? "Retry" : "Synced" })
       ),
       !preview() && window.WdGate && typeof WdGate.lock === "function"
-        ? h("button", { type: "button", cls: "chrome-btn", title: "Lock journal", on: { click: function () { WdGate.lock(); } } }, "🔒")
+        ? h("button", { type: "button", cls: "chrome-btn", title: "Lock journal", "aria-label": "Lock journal", on: { click: function () { WdGate.lock(); } } }, "🔒")
         : null
     );
 
@@ -3205,6 +3205,7 @@
 
       layer.appendChild(node);
     });
+    labelIconButtons(layer);
   }
 
   function renderMediaInto(layer, pg) {
@@ -3372,6 +3373,7 @@
 
       layer.appendChild(node);
     });
+    labelIconButtons(layer);
   }
 
   function renderTextBoxesInto(layer, pg) {
@@ -3530,6 +3532,7 @@
 
       layer.appendChild(node);
     });
+    labelIconButtons(layer);
   }
 
   function buildJournalLeaf(pg, pageNum, side) {
@@ -3573,6 +3576,7 @@
             type: "button",
             cls: "mood-btn" + (pg.mood === m.id ? " is-on" : ""),
             title: m.label,
+            "aria-label": m.label,
             text: m.emoji,
             on: { click: function () { pg.mood = m.id; touchPage(pg); render(); } }
           });
@@ -3584,6 +3588,7 @@
           return h("button", {
             type: "button",
             cls: "energy-pip" + ((pg.energy || 0) >= n ? " is-on" : ""),
+            "aria-label": "Energy " + n,
             on: { click: function () { pg.energy = n; touchPage(pg); render(); } }
           });
         })
@@ -3953,6 +3958,23 @@
 
     root.innerHTML = "";
     root.appendChild(wrap);
+    labelIconButtons(root);
+  }
+
+  function labelIconButtons(root) {
+    root.querySelectorAll("button").forEach(function (btn) {
+      if (btn.getAttribute("aria-label")) return;
+      var text = (btn.textContent || "").replace(/\s+/g, " ").trim();
+      var title = btn.getAttribute("title") || "";
+      var iconOnly = text.length > 0 && text.length <= 2 && !/[A-Za-z0-9]/.test(text);
+      if (!iconOnly && text !== "✕" && text !== "×") return;
+      if (btn.classList.contains("modal-close")) btn.setAttribute("aria-label", "Close");
+      else if (title) btn.setAttribute("aria-label", title);
+      else if (text === "✕" || text === "×") btn.setAttribute("aria-label", "Delete");
+      else if (text === "+" || text === "＋") btn.setAttribute("aria-label", "Add");
+      else if (text === "−") btn.setAttribute("aria-label", "Smaller");
+      else btn.setAttribute("aria-label", title || text);
+    });
   }
 
   /* ---------- Swipe & Keyboard Page Turning ---------- */

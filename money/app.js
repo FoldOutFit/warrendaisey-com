@@ -998,7 +998,7 @@
 
     var activeSubsCount = S.subscriptions.filter(function (s) { return s.status === "active"; }).length;
     var tabContent = S.bootError
-      ? '<div class="m-card m-error"><p><strong>Couldn’t load Money.</strong></p><p>' + esc(S.bootError) + '</p><button type="button" class="m-btn m-btn-primary" id="m-retry-boot">Retry</button></div>'
+      ? '<div class="m-card m-error" role="alert"><p><strong>Couldn’t load Money.</strong></p><p>' + esc(S.bootError) + '</p><button type="button" class="m-btn m-btn-primary" id="m-retry-boot">Retry</button></div>'
       : S.loading && !S.accounts.length && !S.transactions.length
         ? '<div class="m-empty">Loading spending and subscriptions…</div>'
         : S.tab === "overview" ? renderOverview()

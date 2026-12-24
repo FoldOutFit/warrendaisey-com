@@ -333,8 +333,11 @@ button, input, textarea, select {
   to { opacity: 1; transform: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .spread.opening, .spread.turning-next, .spread.turning-prev { animation: none; }
+  .spread.opening, .spread.turning-next, .spread.turning-prev, .chrome-btn.speak-live { animation: none; }
+  .mood-btn, .chrome-btn, .nav-btn { transition: none; }
 }
+.pg-title, .pg-subtitle, .toc-title, .sec-title, .textbox-display, .li-text { overflow-wrap: anywhere; }
+.pg-mood-row, .energy-bar { max-width: 100%; min-width: 0; }
 
 /* Dual-Screen / iPhone Duo Fold Viewport Segments Support */
 @media (horizontal-viewport-segments: 2) {
