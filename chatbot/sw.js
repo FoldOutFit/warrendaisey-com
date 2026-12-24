@@ -1,5 +1,5 @@
-var CACHE = "wd-chatbot-v4";
-var SHELL = ["./", "./index.html", "./chat.css?v=6", "./chat.js?v=4", "./manifest.webmanifest", "./favicon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png"];
+var CACHE = "wd-chatbot-v5";
+var SHELL = ["./", "./index.html", "./chat.css?v=7", "./chat.js?v=4", "./manifest.webmanifest", "./favicon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png"];
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });

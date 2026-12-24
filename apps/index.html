@@ -261,6 +261,15 @@
       .card .flourish{margin:.45rem auto .4rem}
       .card .store{padding-top:.45rem}
     }
+    @media (orientation: landscape) and (max-height: 500px) {
+      .stack{min-height:0}
+      .card{overflow:auto;justify-content:flex-start;padding:.7rem .8rem .6rem}
+      .card .icon{width:3.1rem;height:3.1rem;margin:.15rem 0 .3rem}
+      .card .flourish{display:none}
+      .actions{padding:.25rem 0 0}
+      .act{width:2.85rem;height:2.85rem}
+      .act.undo-fab{width:2.35rem;height:2.35rem}
+    }
   </style>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -337,6 +346,13 @@
     function escapeHtml(s) {
       return String(s == null ? "" : s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     }
+    function safeHttp(value) {
+      const raw = String(value == null ? "" : value).trim();
+      if (!raw) return "";
+      if (/^https?:\/\//i.test(raw)) return raw;
+      if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return "";
+      return raw;
+    }
     function initial(name) { return escapeHtml((String(name).trim()[0] || "?").toUpperCase()); }
 
     function emptyState() { return { left: [], right: [], history: [] }; }
@@ -385,7 +401,8 @@
     }
 
     function iconHTML(a, cls) {
-      if (a.icon) return '<img class="' + cls + '" src="' + escapeHtml(a.icon) + '" alt="" loading="lazy" draggable="false">';
+      const icon = safeHttp(a.icon);
+      if (icon) return '<img class="' + cls + '" src="' + escapeHtml(icon) + '" alt="" loading="lazy" draggable="false">';
       return '<div class="' + cls + ' ph" aria-hidden="true">' + initial(a.name) + "</div>";
     }
 
@@ -403,7 +420,7 @@
           '<div class="flourish" aria-hidden="true"></div>' +
           '<p class="desc' + (a.verified ? "" : " unv") + '">' + escapeHtml(a.desc) + "</p>" +
           (a.verified ? '<span class="badge ok">Checked on the App Store</span>' : '<span class="badge no">Couldn’t verify</span>') +
-          (a.url ? '<p class="store"><a href="' + escapeHtml(a.url) + '" target="_blank" rel="noopener">View on App Store ↗</a></p>' : "") +
+          (safeHttp(a.url) ? '<p class="store"><a href="' + escapeHtml(safeHttp(a.url)) + '" target="_blank" rel="noopener">View on App Store ↗</a></p>' : "") +
         "</article>"
       );
     }
@@ -576,7 +593,7 @@
         ? ids.map((x) => {
             const a = BY_ID[x];
             return '<div class="app-row">' +
-              (a.icon ? '<img src="' + escapeHtml(a.icon) + '" alt="" loading="lazy">' : '<div class="mini-ph" aria-hidden="true">' + initial(a.name) + "</div>") +
+              (safeHttp(a.icon) ? '<img src="' + escapeHtml(safeHttp(a.icon)) + '" alt="" loading="lazy">' : '<div class="mini-ph" aria-hidden="true">' + initial(a.name) + "</div>") +
               '<div class="t"><b>' + escapeHtml(a.name) + '</b><span class="sz">' + escapeHtml(a.size) + (a.offloaded ? " · Offloaded" : "") + "</span><span>" + escapeHtml(a.desc) + "</span></div>" +
               '<button type="button" class="flip" data-flip="' + escapeHtml(a.id) + '">' + (id === "left" ? "Keep instead" : "Delete instead") + "</button>" +
             "</div>";
@@ -619,7 +636,7 @@
         .then((r) => { if (!r.ok) throw new Error("apps"); return r.json(); })
         .then((data) => {
           if (!data || !Array.isArray(data.apps)) throw new Error("apps");
-          ORIGINAL = data.apps;
+          ORIGINAL = data.apps.filter((a) => a && a.id);
           APPS = ORIGINAL.slice();
           APPS.forEach((a) => { BY_ID[a.id] = a; });
           state = load();
@@ -635,7 +652,7 @@
   })();
   </script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=2").catch(function () {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=3").catch(function () {});
   </script>
 </body>
 </html>

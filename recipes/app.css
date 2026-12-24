@@ -586,9 +586,9 @@ ul.chapters button span:last-child { color: #8a6a45; font-family: var(--font); f
 }
 /* Phone on its side: the search bar shares the top row so the page keeps its height. */
 @media (max-height: 520px) and (orientation: landscape) {
-  .book-find { top: 0.4rem; left: 7.4rem; right: 4.6rem; flex-wrap: nowrap; }
+  .book-find { top: 0.4rem; left: 7.4rem; right: 4.6rem; flex-wrap: wrap; }
   .book.ai-open .book-find { right: 7.2rem; }
-  .book-find input[type="search"] { flex: 1 1 9rem; min-width: 7rem; }
+  .book-find input[type="search"] { flex: 1 1 12rem; min-width: 11rem; }
   .book-find .search-modes, .book-find .search-tools { margin-top: 0; flex: none; flex-wrap: nowrap; }
   .search-tools .ink-link { white-space: nowrap; }
 }

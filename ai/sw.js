@@ -1,4 +1,4 @@
-var CACHE = "wd-ai-news-v7";
+var CACHE = "wd-ai-news-v8";
 var SHELL = [
   "./",
   "./index.html",

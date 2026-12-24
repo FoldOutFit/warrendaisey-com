@@ -34,7 +34,7 @@
   }
 
   function openCount() {
-    var own = tasks.filter(function (task) { return !task.done && !forbidden(task.title) && !forbidden(task.notes); }).length;
+    var own = tasks.filter(function (task) { return task && !task.done && !forbidden(task.title) && !forbidden(task.notes); }).length;
     var brief = 0;
     if (window.AssistantBriefing) {
       var counts = window.AssistantBriefing.counts();
@@ -140,7 +140,7 @@
 
   function ownList() {
     return tasks.filter(function (task) {
-      return !forbidden(task.title) && !forbidden(task.notes);
+      return task && !forbidden(task.title) && !forbidden(task.notes);
     }).map(function (task) {
       return '<article class="card task' + (task.done ? " done" : "") + '" data-own="1" data-id="' + esc(task.id) + '">' +
         '<button type="button" class="check" data-act="toggle" aria-label="Check off">' + (task.done ? "✓" : "") + "</button>" +
@@ -483,7 +483,7 @@
   function load() {
     return WdApi.request("jarvis", "/api/tasks").then(function (res) {
       if (!res.ok) throw new Error((res.json && res.json.error) || "Couldn’t load the list.");
-      tasks = Array.isArray(res.json.tasks) ? res.json.tasks : [];
+      tasks = (Array.isArray(res.json.tasks) ? res.json.tasks : []).filter(function (task) { return task && task.id; });
       bad = false;
       listRetry = false;
       status = "";

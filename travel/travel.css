@@ -226,6 +226,15 @@ body.is-results .filters{display:none}
   .card .body{overflow-y:auto;-webkit-overflow-scrolling:touch}
   .card .desc{font-size:.92rem}
 }
+@media (orientation: landscape) and (max-height: 500px) {
+  .stack{min-height:0}
+  .photo-wrap{height:clamp(4.4rem,26vh,6.4rem)}
+  .actions{padding:.2rem 0 0;gap:.45rem .7rem}
+  .act{width:2.85rem;height:2.85rem}
+  .act.undo-fab{width:2.35rem;height:2.35rem}
+  .skip-btn{flex:0 1 12rem;padding:.35rem .8rem}
+  .hints{padding-top:.15rem}
+}
 @media (prefers-reduced-motion:reduce){
   .card,.card.fly,.progress-bar > span,.act{transition:none}
 }

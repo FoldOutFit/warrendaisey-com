@@ -772,6 +772,17 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
   .tabbar button svg { width: 18px; height: 18px; }
   .hud-controls { left: 4px; right: 4px; bottom: 4px; padding: 4px; gap: 4px; grid-template-columns: 1fr 1fr; }
   .hud-controls button { min-height: 30px; font-size: 11px; }
+  .toast,
+  body:has(#shell[data-open="places"]) .toast,
+  body:has(#shell[data-open="contacts"]) .toast,
+  body:has(#shell[data-open="itinerary"]) .toast {
+    top: calc(52px + var(--safe-t));
+    bottom: auto;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: min(420px, calc(100% - 24px));
+  }
   .hud-credit { font-size: 8px; }
   .shell[data-open="recap"] .hud-km { bottom: max(92px, 34cqh); }
   .now-grid { grid-template-columns: 1fr 1fr; }

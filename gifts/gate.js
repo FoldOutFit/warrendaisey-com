@@ -36,7 +36,7 @@ async function onReady(ctx) {
     lock.hidden = false;
     lock.addEventListener("click", () => window.WdGate.lock());
   }
-  const { init } = await import("./gifts.js?v=3");
+  const { init } = await import("./gifts.js?v=4");
   init(data);
 }
 

@@ -11,6 +11,20 @@ function el(tag, cls, text) {
 
 function pad(n) { return String(n).padStart(2, "0"); }
 
+function safeImg(value) {
+  const raw = String(value == null ? "" : value).trim();
+  if (/^data:image\/(?:jpeg|png|webp|gif)[;,]/i.test(raw)) return raw;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw && !/^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+  return "";
+}
+function safeLink(value) {
+  const raw = String(value == null ? "" : value).trim();
+  if (/^https?:\/\//i.test(raw) || raw.charAt(0) === "#" || raw.charAt(0) === "/") return raw;
+  if (raw && !/^[a-z][a-z0-9+.-]*:/i.test(raw)) return raw;
+  return "";
+}
+
 function buildIdea(g, index) {
   const id = `idea-${g.id}`;
   const d = el("details", "card idea");
@@ -32,11 +46,12 @@ function buildIdea(g, index) {
   const figs = el("div", "idea-figs");
   const samples = (Array.isArray(g.samples) && g.samples.length) ? g.samples : (g.sample ? [g.sample] : []);
   for (const sample of samples) {
-    if (!sample || !sample.img) continue;
+    const src = sample && safeImg(sample.img);
+    if (!src) continue;
     const fig = el("figure", "idea-figure");
     const frame = el("div", "idea-img");
     const img = el("img");
-    img.src = sample.img;
+    img.src = src;
     img.alt = sample.alt || "";
     img.loading = "lazy";
     img.decoding = "async";
@@ -59,10 +74,13 @@ function buildIdea(g, index) {
   text.appendChild(el("h3", "subgroup-title", "Helpful links"));
   const ul = el("ul", "links");
   for (const l of (Array.isArray(g.links) ? g.links : [])) {
+    if (!l) continue;
+    const href = safeLink(l.url);
+    if (!href) continue;
     const li = el("li");
     const a = el("a", null, l.label);
-    a.href = l.url;
-    if (/^https?:/.test(l.url)) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    a.href = href;
+    if (/^https?:/.test(href)) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
     li.appendChild(a);
     if (l.note) li.appendChild(el("span", "link-note", " " + l.note));
     ul.appendChild(li);
@@ -77,8 +95,8 @@ function buildIdea(g, index) {
 let teardown = null;
 
 export function init(data) {
-  const gifts = data.gifts || [];
-  document.getElementById("lede").textContent = data.intro || "";
+  const gifts = (data && Array.isArray(data.gifts) ? data.gifts : []).filter((g) => g && g.id);
+  document.getElementById("lede").textContent = (data && data.intro) || "";
   const root = document.getElementById("gallery");
   root.textContent = "";
   const ideas = gifts.map((g, i) => buildIdea(g, i));

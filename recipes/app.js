@@ -204,6 +204,10 @@
     if (/^https:\/\//.test(image.url)) return image;
     return null;
   }
+  function safePage(value) {
+    var page = String(value || "").trim();
+    return /^https?:\/\//i.test(page) ? page : "";
+  }
   function wideScreen() {
     return !!(window.matchMedia && window.matchMedia("(min-width: 900px)").matches);
   }
@@ -543,7 +547,7 @@
     }
     var credit = image && (image.credit || image.page)
       ? '<p class="credit">' + (image.credit ? "From " + esc(image.credit) + ". " : "") +
-        (image.page ? '<a href="' + esc(image.page) + '" target="_blank" rel="noopener noreferrer">Source</a>' : "") + "</p>"
+        (safePage(image.page) ? '<a href="' + esc(safePage(image.page)) + '" target="_blank" rel="noopener noreferrer">Source</a>' : "") + "</p>"
       : "";
     var remove = opts.saved
       ? '<p><button type="button" class="ink-link remove-page" data-id="' + esc(recipe.id) + '">' +

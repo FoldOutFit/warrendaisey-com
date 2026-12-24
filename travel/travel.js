@@ -45,6 +45,13 @@
     return String(s == null ? "" : s)
       .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
+  function safeHttp(value) {
+    var raw = String(value == null ? "" : value).trim();
+    if (!raw) return "";
+    if (/^https?:\/\//i.test(raw)) return raw;
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return "";
+    return raw;
+  }
   function readUrl() { return REMOTE + "/" + WHO.key; }
 
   function emptyState() { return { generation: 0, items: {}, history: [] }; }
@@ -171,11 +178,13 @@
 
   function cardHTML(a, pos) {
     var cls = pos === 0 ? "card top" : pos === 1 ? "card behind" : "card behind2";
-    var img = a.image
-      ? '<img class="photo" src="' + escapeHtml(a.image) + '" alt="" draggable="false">'
-      : '<div class="photo-fallback" aria-hidden="true">' + escapeHtml((a.name || "?").trim().charAt(0)) + "</div>";
+    var image = safeHttp(a.image);
+    var creditHref = safeHttp(a.creditUrl || a.image);
+    var img = image
+      ? '<img class="photo" src="' + escapeHtml(image) + '" alt="" draggable="false">'
+      : '<div class="photo-fallback" aria-hidden="true">' + escapeHtml((a.name || "?").trim().charAt(0) || "?") + "</div>";
     var credit = a.credit
-      ? '<p class="credit"><a href="' + escapeHtml(a.creditUrl || a.image) + '" target="_blank" rel="noopener">' + escapeHtml(a.credit) + "</a></p>"
+      ? '<p class="credit">' + (creditHref ? '<a href="' + escapeHtml(creditHref) + '" target="_blank" rel="noopener">' + escapeHtml(a.credit) + "</a>" : escapeHtml(a.credit)) + "</p>"
       : "";
     return (
       '<article class="' + cls + '" data-id="' + escapeHtml(a.id) + '">' +
@@ -439,7 +448,7 @@
       return '<p class="place-label">' + escapeHtml(p) + "</p>" + byPlace[p].map(function (rec) {
         var a = BY_ID[rec.id] || {};
         return '<div class="row">' +
-          (a.image ? '<img src="' + escapeHtml(a.image) + '" alt="">' : "") +
+          (safeHttp(a.image) ? '<img src="' + escapeHtml(safeHttp(a.image)) + '" alt="">' : "") +
           '<div class="t"><b>' + escapeHtml(rec.name) + "</b><span>" + escapeHtml(rec.location) + " · " + escapeHtml(rec.decision) + "</span></div>" +
           (decision === "skip" ? "" : '<button type="button" class="flip" data-flip="' + escapeHtml(rec.id) + '">' +
             (decision === "yes" ? "Pass instead" : "Want instead") + "</button>") + "</div>";
@@ -495,11 +504,11 @@
   }
 
   function start(data) {
-    DECK = data.activities || [];
+    DECK = (data && Array.isArray(data.activities) ? data.activities : []).filter(function (a) { return a && a.id; });
     PLACES = [];
     DECK.forEach(function (a) {
       BY_ID[a.id] = a;
-      if (PLACES.indexOf(a.place) === -1) PLACES.push(a.place);
+      if (a.place && PLACES.indexOf(a.place) === -1) PLACES.push(a.place);
     });
     renderFilters();
     var local = loadLocal();

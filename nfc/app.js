@@ -93,6 +93,25 @@
     }
   };
 
+  function safeHttp(value) {
+    var raw = String(value == null ? "" : value).trim();
+    if (!raw) return "";
+    try {
+      var url = new URL(raw, window.location.origin);
+      if (url.protocol === "https:" || url.protocol === "http:") return url.href;
+    } catch (e) {}
+    return "";
+  }
+  function safeMedia(value) {
+    var raw = String(value == null ? "" : value).trim();
+    if (/^blob:/i.test(raw) || /^data:(?:image|audio)\//i.test(raw)) return raw;
+    return safeHttp(raw);
+  }
+  function tagHref(tag) {
+    var url = safeHttp(tag && tag.shortUrl);
+    return url ? url + (url.indexOf("?") === -1 ? "?preview=1" : "&preview=1") : "";
+  }
+
   function h(tag, attrs) {
     var el = document.createElement(tag);
     attrs = attrs || {};
@@ -913,7 +932,7 @@
     render();
     return api("/api/tags").then(function (data) {
       if (seq !== S.loadSeq) return;
-      S.tags = Array.isArray(data.tags) ? data.tags : [];
+      S.tags = (data && Array.isArray(data.tags) ? data.tags : []).filter(function (t) { return t && t.id; });
       var existing = {};
       S.tags.forEach(function (t) { existing[t.id] = true; });
       Object.keys(S.selectedIds).forEach(function (id) { if (!existing[id]) delete S.selectedIds[id]; });
@@ -1827,7 +1846,7 @@
             h("p", { text: "Print or share this QR code so even phones without NFC can scan the exact same dynamic tag." }),
             h("div", { cls: "tag-actions" },
               h("button", { cls: "btn btn-sm", type: "button", text: "⬇ Download SVG", on: { click: function () { downloadQrSvg(tag); } } }),
-              h("a", { cls: "btn btn-sm", href: tag.shortUrl + "?preview=1", target: "_blank", rel: "noopener noreferrer", text: "Open Tag Page ↗" })
+              tagHref(tag) ? h("a", { cls: "btn btn-sm", href: tagHref(tag), target: "_blank", rel: "noopener noreferrer", text: "Open Tag Page ↗" }) : null
             )
           )
         )
@@ -2097,8 +2116,8 @@
 
     var labels = Array.isArray(tag.labels) ? tag.labels : [];
     return h("article", { cls: "tag-card" + (selected ? " is-selected" : "") },
-      tag.photoUrl ? h("a", { cls: "tag-thumb-link", href: tag.shortUrl + "?preview=1", target: "_blank", rel: "noopener noreferrer", "aria-label": "Preview " + displayName(tag) },
-        h("img", { cls: "tag-thumb", src: tag.photoUrl, alt: "Photo of " + displayName(tag), loading: "lazy", decoding: "async" })
+      safeMedia(tag.photoUrl) && tagHref(tag) ? h("a", { cls: "tag-thumb-link", href: tagHref(tag), target: "_blank", rel: "noopener noreferrer", "aria-label": "Preview " + displayName(tag) },
+        h("img", { cls: "tag-thumb", src: safeMedia(tag.photoUrl), alt: "Photo of " + displayName(tag), loading: "lazy", decoding: "async" })
       ) : null,
       h("div", { cls: "tag-top" },
         h("div", { cls: "tag-title-head" },
@@ -2134,12 +2153,12 @@
       })) : null,
       excerpt ? h("p", { cls: "tag-excerpt", text: excerpt.length > 200 ? excerpt.slice(0, 197) + "…" : excerpt }) : null,
       tag.type === "voice" && tag.audioUrl
-        ? h("audio", { cls: "tag-audio-mini", controls: true, preload: "none", src: tag.audioUrl })
+        ? h("audio", { cls: "tag-audio-mini", controls: true, preload: "none", src: safeMedia(tag.audioUrl) })
         : null,
       h("div", { cls: "tag-actions" },
         h("button", { cls: "btn btn-sm btn-primary", type: "button", text: "📡 Write to NFC", on: { click: function () { openWriteModal(tag); } } }),
         h("button", { cls: "btn btn-sm", type: "button", text: tag.type === "voice" ? "🎙 Re-record / Edit" : "✏️ Edit Live", on: { click: function () { loadTagIntoEditor(tag); } } }),
-        h("a", { cls: "btn btn-sm", href: tag.shortUrl + "?preview=1", target: "_blank", rel: "noopener noreferrer", text: "👁 Preview" }),
+        tagHref(tag) ? h("a", { cls: "btn btn-sm", href: tagHref(tag), target: "_blank", rel: "noopener noreferrer", text: "👁 Preview" }) : null,
         h("button", { cls: "btn btn-sm btn-danger", type: "button", text: "Delete", on: { click: function () { deleteTag(tag); } } })
       )
     );
@@ -2488,13 +2507,13 @@
       sheet = h("div", { cls: "modal-sheet quick-sheet", role: "dialog", "aria-modal": "true", "aria-label": "Tag saved" },
         h("div", { cls: "quick-done" },
           h("div", { cls: "quick-done-emoji", "aria-hidden": "true", text: "✅" }),
-          saved.photoUrl ? h("img", { cls: "quick-done-photo", src: saved.photoUrl, alt: "Saved photo" }) : null,
+          safeMedia(saved.photoUrl) ? h("img", { cls: "quick-done-photo", src: safeMedia(saved.photoUrl), alt: "Saved photo" }) : null,
           h("h2", { text: hasRealTitle(saved) ? "Saved to “" + saved.title.trim() + "”" : "Saved to this tag" }),
           (saved.labels && saved.labels.length) ? h("div", { cls: "tag-label-pills quick-done-labels" }, saved.labels.map(function (l) { return h("span", { cls: "tag-label-pill", text: l }); })) : null,
           h("p", { cls: "quick-sub", text: Q.done.transcribed ? "Voice saved and auto-transcribed. Anyone who taps this sticker hears it right away — no rewrite needed." : "This sticker now shows the new content — no rewrite needed." }),
           saved.type === "voice" && saved.transcript && /[\p{L}\p{N}]/u.test(saved.transcript) ? h("div", { cls: "quick-transcript" }, h("span", { cls: "quick-label", text: "Transcript" }), h("p", { text: saved.transcript })) : null,
           h("div", { cls: "quick-actions" },
-            h("a", { cls: "btn btn-lg", href: tag.shortUrl + "?preview=1", target: "_blank", rel: "noopener noreferrer", text: "👁 Preview Public Page" }),
+            tagHref(tag) ? h("a", { cls: "btn btn-lg", href: tagHref(tag), target: "_blank", rel: "noopener noreferrer", text: "👁 Preview Public Page" }) : null,
             h("button", { cls: "btn btn-lg btn-primary", type: "button", text: "Done", on: { click: closeModal } })
           )
         )

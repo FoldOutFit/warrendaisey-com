@@ -107,12 +107,23 @@ function appendText(node, text) {
   node.appendChild(document.createTextNode(text));
 }
 
+function safeHref(value) {
+  const raw = String(value == null ? "" : value).trim();
+  if (!raw) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return "";
+  return raw;
+}
+
 function creditLink(href, label) {
   const a = document.createElement("a");
-  a.href = href;
+  const safe = safeHref(href);
+  if (safe) a.href = safe;
   a.textContent = label;
-  a.target = "_blank";
-  a.rel = "noopener noreferrer";
+  if (safe && /^https?:\/\//i.test(safe)) {
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+  }
   return a;
 }
 
@@ -379,7 +390,7 @@ function renderKit(kit) {
       const tdDl = document.createElement("td");
       const a = document.createElement("a");
       a.className = "kit-dl";
-      a.href = part.file;
+      a.href = safeHref(part.file) || "#";
       a.setAttribute("download", filenameFromPath(part.file));
       a.textContent = "Download STL";
       tdDl.appendChild(a);
@@ -394,7 +405,7 @@ function renderKit(kit) {
       dw.className = "group-extras kit-bottom-download";
       const all = document.createElement("a");
       all.className = "group-extra kit-download-all";
-      all.href = kit.downloadAll.file;
+      all.href = safeHref(kit.downloadAll.file) || "#";
       all.setAttribute("download", filenameFromPath(kit.downloadAll.file));
       all.textContent = kit.downloadAll.label || "Download all";
       dw.appendChild(all);
@@ -461,6 +472,7 @@ function renderKit(kit) {
 function renderGallery(models) {
   const root = document.getElementById("gallery");
   root.innerHTML = "";
+  models = (Array.isArray(models) ? models : []).filter((model) => model && typeof model === "object");
 
   if (!models.length) {
     root.innerHTML = '<p class="status">No models listed yet.</p>';
@@ -499,7 +511,7 @@ function renderGallery(models) {
       wrap.className = "group-extras kit-top-download";
       const link = document.createElement("a");
       link.className = "group-extra kit-download-all";
-      link.href = kitTop.downloadAll.file;
+      link.href = safeHref(kitTop.downloadAll.file) || "#";
       link.setAttribute("download", filenameFromPath(kitTop.downloadAll.file));
       link.textContent = kitTop.downloadAll.label || "Download all";
       wrap.appendChild(link);
@@ -512,7 +524,7 @@ function renderGallery(models) {
         if (!extra || !extra.file) continue;
         const link = document.createElement("a");
         link.className = "group-extra";
-        link.href = extra.file;
+        link.href = safeHref(extra.file) || "#";
         link.setAttribute("download", filenameFromPath(extra.file));
         link.textContent = extra.label || "Download";
         extrasWrap.appendChild(link);
@@ -577,7 +589,7 @@ function renderGallery(models) {
 
       const preview = document.createElement("div");
       preview.className = "preview";
-      preview.dataset.src = model.preview || model.file;
+      preview.dataset.src = safeHref(model.preview || model.file);
       preview.setAttribute("role", "img");
       preview.setAttribute("aria-label", `Interactive 3D preview of ${model.name}`);
       const status = document.createElement("div");
@@ -589,7 +601,7 @@ function renderGallery(models) {
       actions.className = "card-actions";
       const download = document.createElement("a");
       download.className = "download";
-      download.href = model.file;
+      download.href = safeHref(model.file) || "#";
       download.setAttribute("download", filenameFromPath(model.file));
       const mainLabel = model.downloadLabel || (String(model.file).toLowerCase().endsWith(".stl") ? "Download STL" : "Download");
       download.textContent = mainLabel;
@@ -599,7 +611,7 @@ function renderGallery(models) {
         if (!extra || !extra.file) continue;
         const link = document.createElement("a");
         link.className = "download secondary";
-        link.href = extra.file;
+        link.href = safeHref(extra.file) || "#";
         link.setAttribute("download", filenameFromPath(extra.file));
         link.textContent = extra.label || "Download";
         actions.appendChild(link);

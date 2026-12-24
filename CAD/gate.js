@@ -38,7 +38,7 @@ async function onReady(ctx) {
     lock.hidden = false;
     lock.addEventListener("click", () => window.WdGate.lock());
   }
-  const { init } = await import("./gallery.js?v=4");
+  const { init } = await import("./gallery.js?v=5");
   init(models);
 }
 

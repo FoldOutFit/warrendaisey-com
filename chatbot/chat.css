@@ -221,6 +221,15 @@
 @media (max-width:420px){
   .composer-note{font-size:.78rem}
 }
+@media (orientation:landscape) and (max-height:500px){
+  .chat-hero{padding:.28rem 0 .22rem}
+  .chat-hero .script{display:none}
+  .chat-hero h1{font-size:1.15rem}
+  .suggestions{flex-wrap:nowrap;overflow-x:auto;padding-top:.35rem}
+  .suggestions button{white-space:nowrap;max-width:none}
+  .composer-note{display:none}
+  .log{min-height:4.5rem}
+}
 @media (max-height:720px){
   .chat-hero{padding:.5rem 0 .45rem}
   .chat-hero .script{font-size:1.2rem}

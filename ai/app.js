@@ -54,7 +54,7 @@
   function stories() {
     var list = feed && feed.categories && feed.categories[tab] ? feed.categories[tab] : [];
     list = list.filter(function (item) {
-      return hit([item.title, item.summary, item.why, item.source, item.domain, item.price].join(" "));
+      return item && hit([item.title, item.summary, item.why, item.source, item.domain, item.price].join(" "));
     });
     if (!list.length) return '<p class="status">Nothing matches.</p>';
     return list.map(function (item) {
@@ -73,12 +73,12 @@
   }
   function features() {
     if (!catalog || !Array.isArray(catalog.categories) || !Array.isArray(catalog.tools)) return '<p class="status bad">The feature list didn’t load.</p><button type="button" class="text-btn" id="retry-catalog">Retry</button>';
-    var chips = catalog.categories.map(function (cat) {
+    var chips = catalog.categories.filter(function (cat) { return cat && cat.id; }).map(function (cat) {
       return '<button type="button" data-feature="' + esc(cat.id) + '" aria-pressed="' + (feature === cat.id ? "true" : "false") + '">' + esc(cat.title) + "</button>";
     }).join("");
-    var current = catalog.categories.filter(function (cat) { return cat.id === feature; })[0];
+    var current = catalog.categories.filter(function (cat) { return cat && cat.id === feature; })[0];
     var tools = catalog.tools.filter(function (tool) {
-      return Array.isArray(tool.features) && tool.features.indexOf(feature) !== -1 && hit([tool.name, tool.summary, tool.different, tool.price, tool.price_note].join(" "));
+      return tool && Array.isArray(tool.features) && tool.features.indexOf(feature) !== -1 && hit([tool.name, tool.summary, tool.different, tool.price, tool.price_note].join(" "));
     });
     var cards = tools.map(function (tool) {
       var home = safeUrl(tool.url);

@@ -229,6 +229,12 @@
       padding-bottom: env(safe-area-inset-bottom, 4px);
     }
 
+    @media (orientation: landscape) and (max-height: 500px) {
+      .app { gap: 8px; padding-top: 8px; padding-bottom: 8px; }
+      .card { padding: 14px 16px; }
+      .controls button, .controls .btn { padding-top: 10px; padding-bottom: 10px; }
+    }
+
     button {
       appearance: none;
       border: none;
@@ -1008,7 +1014,7 @@
     render();
   </script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=2").catch(function () {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=3").catch(function () {});
   </script>
 </body>
 </html>

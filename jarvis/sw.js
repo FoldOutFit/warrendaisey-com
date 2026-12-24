@@ -1,4 +1,4 @@
-var CACHE = "wd-jarvis-v8";
+var CACHE = "wd-jarvis-v9";
 var SHELL = [
   "./",
   "./index.html",
