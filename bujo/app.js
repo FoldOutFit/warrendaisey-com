@@ -774,7 +774,9 @@
   var syncTimer = null;
   var recognition = null;
   var mediaRecorder = null;
+  var audioStream = null;
   var audioChunks = [];
+  var modalReturnFocus = null;
   var lastPenTime = 0;
   var canvasControllers = {};
   var resizeObservers = [];
@@ -1487,20 +1489,39 @@
     render();
   }
 
+  function stopAudioTracks() {
+    if (!audioStream) return;
+    audioStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+    audioStream = null;
+  }
+
   function startAudioRecord() {
+    if (S.recording || mediaRecorder) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast("Mic isn't available here — type your journal prompt instead!");
       return;
     }
     navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      if (S.modal !== "voice") {
+        stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+        return;
+      }
+      audioStream = stream;
       audioChunks = [];
-      mediaRecorder = new MediaRecorder(stream);
+      try {
+        mediaRecorder = new MediaRecorder(stream);
+      } catch (e) {
+        stopAudioTracks();
+        toast("Mic isn't available here — type your journal prompt instead!");
+        return;
+      }
       S.recording = true;
       render();
       mediaRecorder.ondataavailable = function (e) { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
       mediaRecorder.onstop = function () {
-        stream.getTracks().forEach(function (t) { t.stop(); });
-        var blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+        stopAudioTracks();
+        var blob = new Blob(audioChunks, { type: (mediaRecorder && mediaRecorder.mimeType) || "audio/webm" });
+        mediaRecorder = null;
         S.recording = false;
         render();
         transcribeBlob(blob);
@@ -1513,7 +1534,11 @@
   }
 
   function stopAudioRecord() {
-    try { if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop(); } catch (e) {}
+    try { if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop(); } catch (e) {
+      stopAudioTracks();
+      mediaRecorder = null;
+      S.recording = false;
+    }
   }
 
   function transcribeBlob(blob) {
@@ -1801,13 +1826,13 @@
         type: "button",
         cls: "chrome-btn accent",
         title: "New page or 2-page spread from templates",
-        on: { click: function () { S.modal = "templates"; render(); } }
+        on: { click: function () { rememberModalFocus(); S.modal = "templates"; render(); } }
       }, "＋ New"),
       h("button", {
         type: "button",
         cls: "chrome-btn" + (S.listening || S.recording ? " speak-live" : ""),
         title: "Speak or describe 1 or more pages to generate",
-        on: { click: function () { S.modal = "voice"; render(); } }
+        on: { click: function () { rememberModalFocus(); S.modal = "voice"; render(); } }
       }, S.listening || S.recording ? "● Listening…" : "🎙️ Speak"),
       h("button", {
         type: "button",
@@ -1823,6 +1848,7 @@
           click: function () {
             var curPg = primaryVisiblePage();
             S.stickerTargetPageId = curPg ? curPg.id : "";
+            rememberModalFocus();
             S.modal = "stickers";
             render();
           }
@@ -2215,8 +2241,8 @@
             : [h("li", { style: "padding:0.8rem 0.4rem;color:var(--bj-ink-soft);font-size:0.86rem" }, "No pages match your search.")]
         ),
         h("div", { cls: "toc-cta-row" },
-          h("button", { type: "button", cls: "chrome-btn accent", on: { click: function () { S.modal = "templates"; render(); } } }, "＋ Add New Page"),
-          h("button", { type: "button", cls: "chrome-btn", on: { click: function () { S.modal = "voice"; render(); } } }, "🎙️ Speak a Spread"),
+          h("button", { type: "button", cls: "chrome-btn accent", on: { click: function () { rememberModalFocus(); S.modal = "templates"; render(); } } }, "＋ Add New Page"),
+          h("button", { type: "button", cls: "chrome-btn", on: { click: function () { rememberModalFocus(); S.modal = "voice"; render(); } } }, "🎙️ Speak a Spread"),
           h("button", { type: "button", cls: "chrome-btn", on: { click: function () { S.view = "cover"; render(); } } }, "📕 View Cover")
         )
       )
@@ -2238,8 +2264,8 @@
           h("h3", { text: "Next Blank Page" }),
           h("p", { text: "Pick a template or speak out loud to fill this facing page." }),
           h("div", { cls: "toc-cta-row", style: "justify-content:center" },
-            h("button", { type: "button", cls: "chrome-btn accent", on: { click: function () { S.modal = "templates"; render(); } } }, "＋ Choose Template"),
-            h("button", { type: "button", cls: "chrome-btn", on: { click: function () { S.modal = "voice"; render(); } } }, "🎙️ Speak a Page")
+            h("button", { type: "button", cls: "chrome-btn accent", on: { click: function () { rememberModalFocus(); S.modal = "templates"; render(); } } }, "＋ Choose Template"),
+            h("button", { type: "button", cls: "chrome-btn", on: { click: function () { rememberModalFocus(); S.modal = "voice"; render(); } } }, "🎙️ Speak a Page")
           )
         )
       ),
@@ -3588,7 +3614,7 @@
         type: "button",
         cls: "pg-chip-btn",
         text: "✨ Sticker",
-        on: { click: function () { S.stickerTargetPageId = pg.id; S.modal = "stickers"; render(); } }
+        on: { click: function () { rememberModalFocus(); S.stickerTargetPageId = pg.id; S.modal = "stickers"; render(); } }
       }),
       h("button", {
         type: "button",
@@ -3676,6 +3702,25 @@
     );
   }
 
+  function rememberModalFocus() {
+    var node = document.activeElement;
+    modalReturnFocus = node ? { title: node.getAttribute("title") || "", text: (node.textContent || "").trim() } : null;
+  }
+
+  function restoreModalFocus() {
+    var saved = modalReturnFocus;
+    modalReturnFocus = null;
+    if (!saved) return;
+    var nodes = document.querySelectorAll("button, [href], input, select, textarea");
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if ((saved.title && node.getAttribute("title") === saved.title) || (!saved.title && saved.text && (node.textContent || "").trim() === saved.text)) {
+        try { node.focus(); } catch (e) {}
+        return;
+      }
+    }
+  }
+
   function buildModal() {
     if (!S.modal) return null;
 
@@ -3684,6 +3729,7 @@
       if (S.recording) stopAudioRecord();
       S.modal = "";
       render();
+      restoreModalFocus();
     };
 
     var cardContent;
@@ -3950,6 +3996,7 @@
         if (S.recording) stopAudioRecord();
         S.modal = "";
         render();
+        restoreModalFocus();
       }
       return;
     }
@@ -4001,6 +4048,11 @@
       toast((err && err.message) || "Couldn’t unlock journal media.", "Retry", syncNow);
     });
 
+    window.addEventListener("pagehide", function () {
+      if (S.listening) stopSpeech();
+      stopAudioRecord();
+      stopAudioTracks();
+    });
     window.addEventListener("online", function () { syncNow(); });
     document.addEventListener("visibilitychange", function () {
       if (document.visibilityState === "visible") syncNow();

@@ -64,6 +64,29 @@
     saving: false
   };
   var bootSeq = 0;
+  var modalReturnFocus = null;
+
+  function rememberModalFocus(btn) {
+    if (!btn) { modalReturnFocus = null; return; }
+    modalReturnFocus = {
+      open: btn.getAttribute("data-open-modal") || "",
+      editTx: btn.getAttribute("data-edit-tx") || "",
+      editSub: btn.getAttribute("data-edit-sub") || ""
+    };
+  }
+
+  function restoreModalFocus() {
+    var saved = modalReturnFocus;
+    modalReturnFocus = null;
+    if (!saved) return;
+    var sel = saved.open ? '[data-open-modal="' + saved.open + '"]'
+      : saved.editTx ? '[data-edit-tx="' + saved.editTx + '"]'
+      : saved.editSub ? '[data-edit-sub="' + saved.editSub + '"]' : "";
+    var node = sel ? document.querySelector(sel) : null;
+    if (node && typeof node.focus === "function") {
+      try { node.focus(); } catch (e) {}
+    }
+  }
 
   /* ---------- Utilities ---------- */
   function esc(str) {
@@ -878,7 +901,11 @@
   function renderModal() {
     var root = document.getElementById("money-modal-root");
     if (!root) return;
-    if (!S.modal) { root.innerHTML = ""; return; }
+    if (!S.modal) {
+      root.innerHTML = "";
+      if (modalReturnFocus) restoreModalFocus();
+      return;
+    }
 
     var acctOpts = function (selected) {
       return ['<option value="">Unassigned</option>'].concat(
@@ -1053,6 +1080,7 @@
         if (m === "add-tx") S.modal = { kind: "tx", item: null };
         else if (m === "add-sub") S.modal = { kind: "sub", item: null };
         else if (m === "manage-accounts") S.modal = { kind: "accounts", color: "#059669" };
+        rememberModalFocus(btn);
         renderModal();
       });
     });
@@ -1062,7 +1090,7 @@
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-edit-sub");
         var item = S.subscriptions.find(function (s) { return s.id === id; });
-        if (item) { S.modal = { kind: "sub", item: item }; renderModal(); }
+        if (item) { rememberModalFocus(btn); S.modal = { kind: "sub", item: item }; renderModal(); }
       });
     });
 
@@ -1159,7 +1187,7 @@
       btn.addEventListener("click", function () {
         var id = btn.getAttribute("data-edit-tx");
         var item = S.transactions.find(function (t) { return t.id === id; });
-        if (item) { S.modal = { kind: "tx", item: item }; renderModal(); }
+        if (item) { rememberModalFocus(btn); S.modal = { kind: "tx", item: item }; renderModal(); }
       });
     });
 
@@ -1189,7 +1217,7 @@
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
         toast("Exported transactions CSV.");
       } catch (err) { toast(err.message); }
     });

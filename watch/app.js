@@ -1064,6 +1064,8 @@
 
   /* ---------- detail sheet (saved items and previews of anything you tap) ---------- */
   var sheetId = null, preview = null, sheetStack = [];
+  var sheetReturnFocus = null;
+  var sheetReturnLabel = "";
   function mountSheet() {
     var bg = $(".sheet-bg") || document.body.appendChild(h("div", { cls: "sheet-bg", on: { click: function () { closeSheet(); } } }));
     var sh = $(".sheet") || document.body.appendChild(h("div", { cls: "sheet", role: "dialog", "aria-modal": "true" }));
@@ -1076,7 +1078,7 @@
   function openItem(id, nested) {
     var it = S.items[id];
     if (!it) { toast("That title isn’t on your list anymore."); return; }
-    if (nested) pushCurrent(); else sheetStack = [];
+    if (nested) pushCurrent(); else { sheetStack = []; sheetReturnFocus = document.activeElement; sheetReturnLabel = (document.activeElement && document.activeElement.getAttribute("aria-label")) || ""; }
     sheetId = id; preview = null;
     if (location.hash !== "#item=" + encodeURIComponent(id)) history.pushState({ sheet: id }, "", "#item=" + encodeURIComponent(id));
     mountSheet();
@@ -1086,7 +1088,7 @@
     if (card.kind === "youtube" && !has(card.id) && card.url && !card.title) { window.open(card.url, "_blank", "noopener"); return; }
     var saved = savedFor(card);
     if (saved) { openItem(saved.id, nested); return; }
-    if (nested) pushCurrent(); else sheetStack = [];
+    if (nested) pushCurrent(); else { sheetStack = []; sheetReturnFocus = document.activeElement; sheetReturnLabel = (document.activeElement && document.activeElement.getAttribute("aria-label")) || card.title || ""; }
     preview = card; sheetId = card.id;
     if (!/^#(item|view)=/.test(location.hash)) history.pushState({ sheet: card.id }, "", "#view=" + encodeURIComponent(card.id));
     mountSheet();
@@ -1105,6 +1107,10 @@
     setTimeout(function () { if (!sheetId) { if (bg) bg.remove(); if (sh) sh.remove(); } }, 260);
     if (fromPop !== true && /^#(item|view)=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search + (S.tab === "home" ? "" : "#" + S.tab));
     render();
+    var back = sheetReturnFocus && document.contains(sheetReturnFocus) ? sheetReturnFocus : (sheetReturnLabel ? document.querySelector('[aria-label="' + sheetReturnLabel.replace(/"/g, "") + '"]') : null);
+    sheetReturnFocus = null;
+    sheetReturnLabel = "";
+    if (back && typeof back.focus === "function") { try { back.focus(); } catch (e) {} }
   }
   function savedFor(c) {
     if (!c) return null;

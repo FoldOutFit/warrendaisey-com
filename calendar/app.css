@@ -132,7 +132,7 @@ html.standalone body { overscroll-behavior: none; }
 .help-list kbd, .request-list code { font-size: 0.82rem; }
 .slot-picks { display: grid; gap: 0.35rem; margin-top: 0.6rem; }
 .zone-note select { margin-left: 0.35rem; min-height: 2.75rem; border-radius: 0.6rem; border: 1px solid var(--line); background: var(--card); color: inherit; }
-@media (min-width: 52rem) {
+@media (min-width: 800px) {
   .cal-list { max-width: 36rem; }
 }
 .zone-note { margin: 0; color: var(--muted); font-size: 0.82rem; }
@@ -155,6 +155,12 @@ dialog input[type="email"] {
   min-height: 44px;
 }
 #cal-body { padding-bottom: 4.8rem; }
+@media (max-width: 799px) {
+  .app.is-month .month { padding-right: 4.4rem; }
+  .app.is-month .day-side,
+  .app.is-month .month-layout > :last-child { padding-right: 4.4rem; }
+  .agenda { padding-right: 4.4rem; }
+}
 @media (max-height: 720px) {
   .sheet-card { padding: 12px 14px calc(12px + var(--safe-b)); }
   label.stack { margin-top: 6px; }
@@ -225,18 +231,26 @@ dialog {
 }
 @media (max-height: 520px) {
   :root { --hour: 1.9rem; }
-  .top p, .zone-note { display: none; }
+  .top { margin-bottom: 4px; }
+  .top h1 { font-size: 1.35rem; }
+  .top p, .zone-note, .next-up { display: none; }
+  .month { gap: 0.08rem; padding-right: 3.6rem; padding-bottom: 3.8rem; }
+  .month .dow { padding: 0.04rem 0; }
+  .month button.day { min-height: 1.38rem; padding: 0.06rem 0; }
+  .week-one, .day-layout, #cal-body .grid { padding-right: 0; }
+  .grid { margin-right: 3.4rem; }
+  #cal-body { padding-bottom: 4.6rem; }
 }
 
 /* iPhone Duo inner screen is 951px wide and short. Split lists off the center crease.
    A desktop that is both wide and tall still gets the seven-day board. */
-@media (min-width: 52rem) {
+@media (min-width: 800px) {
   .day-layout, .month-layout {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 1.35rem; align-items: start;
   }
   .day-side { display: flex; position: sticky; top: calc(0.5rem + var(--safe-t)); }
-  .agenda { columns: 2; column-gap: 1.5rem; }
+  .agenda { display: block; columns: 2; column-gap: 1.5rem; }
   .agenda .day-block, .agenda .quiet-day { break-inside: avoid; }
   .week-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); overflow: visible; }
   .week-strip button { flex: none; min-width: 0; }
