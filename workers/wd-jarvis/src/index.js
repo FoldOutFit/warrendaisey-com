@@ -1,4 +1,18 @@
-import { allowedOrigin, guard, json } from "../../lib/http.js";
+import { allowedOrigin, guard, json as libJson } from "../../lib/http.js";
+
+function json(data, status, origin) {
+  const res = libJson(data, status, origin);
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  return res;
+}
+
+async function readObject(request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 200000) return { tooLarge: true };
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== "object" || Array.isArray(body)) return null;
+  return body;
+}
 import { deletePush, notifyAll, savePush } from "../../lib/pushstore.js";
 import { vapidFromEnv } from "../../lib/webpush.js";
 
@@ -64,13 +78,17 @@ async function pushApi(request, env, origin) {
     return json({ publicKey: vapid.publicKey }, 200, origin);
   }
   if (url.pathname === "/api/push" && request.method === "POST") {
-    const body = await request.json().catch(() => null);
-    const saved = await savePush(env.JARVIS, body && body.subscription, body && body.prefs);
+    const body = await readObject(request);
+    if (body && body.tooLarge) return json({ error: "That request is too large." }, 413, origin);
+    if (!body) return json({ error: "Send the push subscription as JSON." }, 400, origin);
+    const saved = await savePush(env.JARVIS, body.subscription, body.prefs);
     if (saved.error) return json(saved, 400, origin);
     return json({ ok: true }, 200, origin);
   }
   if (url.pathname === "/api/push" && request.method === "DELETE") {
-    const body = await request.json().catch(() => ({}));
+    const body = await readObject(request);
+    if (body && body.tooLarge) return json({ error: "That request is too large." }, 413, origin);
+    if (!body) return json({ error: "Send the push endpoint as JSON." }, 400, origin);
     await deletePush(env.JARVIS, body.endpoint || "");
     return json({ ok: true }, 200, origin);
   }
@@ -115,20 +133,27 @@ async function remind(env) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/health") return json({ ok: true, service: "wd-jarvis" }, 200, allowedOrigin(request, env));
-    const gated = guard(request, env);
-    if (gated.response) return gated.response;
-    const origin = gated.origin;
-    if (!env.JARVIS) return json({ error: "Set the JARVIS KV namespace id in wrangler.jsonc." }, 503, origin);
+    let origin = allowedOrigin(request, env);
     try {
+      const url = new URL(request.url);
+      if (url.pathname === "/health") return json({ ok: true, service: "wd-jarvis" }, 200, origin);
+      const gated = guard(request, env);
+      if (gated.response) {
+        const res = gated.response;
+        res.headers.set("X-Content-Type-Options", "nosniff");
+        return res;
+      }
+      origin = gated.origin;
+      if (!env.JARVIS) return json({ error: "Set the JARVIS KV namespace id in wrangler.jsonc." }, 503, origin);
       const pushed = await pushApi(request, env, origin);
       if (pushed) return pushed;
       if (url.pathname === "/api/tasks" && request.method === "GET") {
         return json({ tasks: await readTasks(env) }, 200, origin);
       }
       if (url.pathname === "/api/tasks" && request.method === "POST") {
-        const body = await request.json().catch(() => ({}));
+        const body = await readObject(request);
+        if (body && body.tooLarge) return json({ error: "That request is too large." }, 413, origin);
+        if (!body) return json({ error: "Send the task as JSON." }, 400, origin);
         const task = cleanTask(body);
         if (task.error) return json(task, 400, origin);
         const list = await readTasks(env);
@@ -137,7 +162,9 @@ export default {
         return json({ task }, 200, origin);
       }
       if (url.pathname === "/api/tasks" && request.method === "PATCH") {
-        const body = await request.json().catch(() => ({}));
+        const body = await readObject(request);
+        if (body && body.tooLarge) return json({ error: "That request is too large." }, 413, origin);
+        if (!body) return json({ error: "Send the task as JSON." }, 400, origin);
         const list = await readTasks(env);
         const index = list.findIndex((task) => task.id === body.id);
         if (index < 0) return json({ error: "That task is gone." }, 404, origin);
@@ -148,19 +175,24 @@ export default {
         return json({ task }, 200, origin);
       }
       if (url.pathname === "/api/tasks" && request.method === "DELETE") {
-        const body = await request.json().catch(() => ({}));
+        const body = await readObject(request);
+        if (body && body.tooLarge) return json({ error: "That request is too large." }, 413, origin);
+        if (!body) return json({ error: "Send the task id as JSON." }, 400, origin);
         await writeTasks(env, (await readTasks(env)).filter((task) => task.id !== body.id));
         return json({ ok: true }, 200, origin);
       }
       if (url.pathname === "/api/summary" && request.method === "POST") {
-        const body = await request.json().catch(() => ({}));
+        const body = await readObject(request);
+        if (body && body.tooLarge) return json({ error: "That request is too large." }, 413, origin);
+        if (!body) return json({ error: "Send the summary request as JSON." }, 400, origin);
         const events = Array.isArray(body.events) ? body.events : [];
         const summary = await summarize(env, await readTasks(env), events);
         return json({ summary }, 200, origin);
       }
       return json({ error: "Not found." }, 404, origin);
     } catch (err) {
-      return json({ error: err.message || "Jarvis failed." }, 502, origin);
+      const badUrl = err instanceof URIError || /invalid url|uri malformed/i.test(String(err && err.message || ""));
+      return json({ error: badUrl ? "That address isn’t valid." : (err.message || "Jarvis failed.") }, badUrl ? 400 : 502, origin);
     }
   },
   async scheduled(controller, env, ctx) {

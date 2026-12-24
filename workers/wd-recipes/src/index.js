@@ -1,4 +1,14 @@
-import { guard, json } from "../../lib/http.js";
+import { allowedOrigin, guard, json as libJson } from "../../lib/http.js";
+
+function json(data, status, origin) {
+  const res = libJson(data, status, origin);
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  return res;
+}
+
+function plainObject(input) {
+  return !!input && typeof input === "object" && !Array.isArray(input);
+}
 import { asRecipeDrafts, extractJson } from "../../lib/jsontext.js";
 import { mergeBooks, sanitizeBook, sanitizeRecipe, sanitizeTombstones, packBook, photoRecipe, recipeFingerprint, unpackBook } from "../../lib/recipesbook.js";
 import { applyModelFill, completeLocally, normalizeDraft, sectionGaps } from "../../lib/recipeparts.js";
@@ -895,13 +905,19 @@ async function foodFocus(env, input) {
 
 export default {
   async fetch(request, env) {
+    let origin = allowedOrigin(request, env);
+    try {
     const url = new URL(request.url);
     if (url.pathname === "/health") {
-      return json({ ok: true, service: "wd-recipes" }, 200, "");
+      return json({ ok: true, service: "wd-recipes" }, 200, origin);
     }
     const gated = guard(request, env);
-    if (gated.response) return gated.response;
-    const origin = gated.origin;
+    if (gated.response) {
+      const res = gated.response;
+      res.headers.set("X-Content-Type-Options", "nosniff");
+      return res;
+    }
+    origin = gated.origin;
     if (url.pathname === "/api/book" && request.method === "GET") {
       if (!env.RECIPES) return json({ error: "Bind a KV namespace as RECIPES on wd-recipes." }, 503, origin);
       try {
@@ -917,7 +933,7 @@ export default {
       const length = Number(request.headers.get("content-length") || 0);
       if (length > 9000000) return json({ error: "That cookbook is too large to store." }, 413, origin);
       const input = await request.json().catch(() => null);
-      if (!input || typeof input !== "object") return json({ error: "Send the cookbook as JSON." }, 400, origin);
+      if (!plainObject(input)) return json({ error: "Send the cookbook as JSON." }, 400, origin);
       try {
         const viaDo = await viaBook(env, new Request("https://book/book", { method: "PUT", body: JSON.stringify(input) }), origin);
         if (viaDo) return viaDo;
@@ -1010,7 +1026,7 @@ export default {
     if (url.pathname === "/api/summarize" && request.method === "POST") {
       if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
       const input = await request.json().catch(() => null);
-      if (!input || typeof input !== "object") return json({ error: "Send the recipes to summarize." }, 400, origin);
+      if (!plainObject(input)) return json({ error: "Send the recipes to summarize." }, 400, origin);
       if (limited(summarizeHits, 30)) return json({ error: "Summary limit for this hour. Try again later." }, 429, origin);
       try {
         if (typeof input.query === "string" && input.query.trim() && Array.isArray(input.catalog)) {
@@ -1061,8 +1077,10 @@ export default {
     }
     if (url.pathname === "/api/travel/parse" && request.method === "POST") {
       if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 80000) return json({ error: "That text is too long to parse." }, 413, origin);
       const input = await request.json().catch(() => null);
-      const text = input && typeof input.text === "string" ? input.text.trim() : "";
+      const text = plainObject(input) && typeof input.text === "string" ? input.text.trim() : "";
       if (text.length < 20) return json({ error: "Paste a confirmation or a longer message." }, 400, origin);
       if (text.length > 24000) return json({ error: "That text is too long to parse." }, 400, origin);
       if (limited(travelHits, 20)) return json({ error: "Import limit for this hour. Try again later." }, 429, origin);
@@ -1075,8 +1093,10 @@ export default {
     }
     if (url.pathname === "/api/travel/scan" && request.method === "POST") {
       if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 1800000) return json({ error: "Those screenshots are too large." }, 413, origin);
       const input = await request.json().catch(() => null);
-      const images = input && Array.isArray(input.images) ? input.images : [];
+      const images = plainObject(input) && Array.isArray(input.images) ? input.images : [];
       if (!images.length || images.length > 4) return json({ error: "Send 1 to 4 screenshots." }, 400, origin);
       const clean = [];
       for (const item of images) {
@@ -1181,6 +1201,10 @@ export default {
       return json({ mode, heat, recipes: withPhotos }, 200, origin);
     } catch (err) {
       return json({ error: err.message || "Couldn’t write recipes." }, 502, origin);
+    }
+    } catch (err) {
+      const badUrl = err instanceof URIError || /invalid url|uri malformed/i.test(String(err && err.message || ""));
+      return json({ error: badUrl ? "That address isn’t valid." : "The recipe worker failed." }, badUrl ? 400 : 500, origin);
     }
   }
 };

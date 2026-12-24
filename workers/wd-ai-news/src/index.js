@@ -1,4 +1,10 @@
-import { allowedOrigin, guard, json } from "../../lib/http.js";
+import { allowedOrigin, guard, json as libJson } from "../../lib/http.js";
+
+function json(data, status, origin) {
+  const res = libJson(data, status, origin);
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  return res;
+}
 import { extractJson } from "../../lib/jsontext.js";
 import { parseFeed } from "../../lib/rss.js";
 import { knownUrls, mergeFeed } from "./merge.js";
@@ -29,7 +35,10 @@ async function gather(skip) {
   const errors = [];
   await Promise.all(FEEDS.map(async (feed) => {
     try {
-      const res = await fetch(feed.url, { headers: { "User-Agent": "wd-ai-news/1.0 (https://warrendaisey.com)" } });
+      const res = await fetch(feed.url, {
+        headers: { "User-Agent": "wd-ai-news/1.0 (https://warrendaisey.com)" },
+        signal: AbortSignal.timeout(8000)
+      });
       if (!res.ok) {
         errors.push(feed.name + " " + res.status);
         return;
@@ -173,8 +182,11 @@ async function modelText(env, system, user) {
 }
 
 async function chat(env, request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 20000) return { error: "That question is too long.", status: 413 };
   const input = await request.json().catch(() => null);
-  const question = input && typeof input.question === "string" ? input.question.trim() : "";
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { error: "Ask a short question.", status: 400 };
+  const question = typeof input.question === "string" ? input.question.trim() : "";
   if (question.length < 2 || question.length > 500) return { error: "Ask a short question.", status: 400 };
   const feed = await current(env);
   const lines = [];
@@ -199,12 +211,17 @@ async function chat(env, request) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/health") return json({ ok: true, service: "wd-ai-news" }, 200, allowedOrigin(request, env));
-    const gated = guard(request, env);
-    if (gated.response) return gated.response;
-    const origin = gated.origin;
+    let origin = allowedOrigin(request, env);
     try {
+      const url = new URL(request.url);
+      if (url.pathname === "/health") return json({ ok: true, service: "wd-ai-news" }, 200, origin);
+      const gated = guard(request, env);
+      if (gated.response) {
+        const res = gated.response;
+        res.headers.set("X-Content-Type-Options", "nosniff");
+        return res;
+      }
+      origin = gated.origin;
       if (url.pathname === "/api/feed" && request.method === "GET") {
         const feed = await current(env);
         return json(feed, 200, origin);
@@ -219,7 +236,8 @@ export default {
       }
       return json({ error: "Not found." }, 404, origin);
     } catch (err) {
-      return json({ error: err.message || "The news worker failed." }, 502, origin);
+      const badUrl = err instanceof URIError || /invalid url|uri malformed/i.test(String(err && err.message || ""));
+      return json({ error: badUrl ? "That address isn’t valid." : (err.message || "The news worker failed.") }, badUrl ? 400 : 502, origin);
     }
   },
   async scheduled(controller, env, ctx) {

@@ -108,7 +108,8 @@ function extractObject(html, marker) {
 async function getText(url) {
   const res = await fetch(url, {
     redirect: "follow",
-    headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9", Accept: "text/html" }
+    headers: { "User-Agent": UA, "Accept-Language": "en-US,en;q=0.9", Accept: "text/html" },
+    signal: AbortSignal.timeout(10000)
   });
   const text = await res.text();
   return { ok: res.ok, status: res.status, url: res.url, text };
@@ -149,7 +150,7 @@ async function youtube(parsed) {
   let oembed = {};
   try {
     const res = await fetch("https://www.youtube.com/oembed?format=json&url=" + encodeURIComponent(parsed.canonical), { headers: { "User-Agent": UA } });
-    if (res.ok) oembed = await res.json();
+    if (res.ok) oembed = await res.json().catch(() => ({}));
   } catch { /* the watch page title still stands */ }
   const frames = [];
   for (const name of ["sd1", "sd2", "sd3"]) {

@@ -24,8 +24,13 @@ function corsHeaders(origin) {
 
 function json(data, status, origin) {
   const res = libJson(data, status, origin);
+  res.headers.set("X-Content-Type-Options", "nosniff");
   if (origin) res.headers.set("Access-Control-Allow-Headers", "Authorization,Content-Type,Accept,X-Assistant-Key");
   return res;
+}
+
+function decodeHeader(value) {
+  try { return decodeURIComponent(value || ""); } catch { return null; }
 }
 
 function str(v, max = 400) {
@@ -506,7 +511,9 @@ export class NfcStore {
       const existing = this.getRow(id);
       if (!existing) return Response.json({ error: "Tag not found." }, { status: 404 });
       const mime = sanitizeMime(request.headers.get("X-Audio-Mime") || request.headers.get("Content-Type"));
-      const transcript = str(decodeURIComponent(request.headers.get("X-Transcript") || ""), 4000).trim();
+      const decodedTranscript = decodeHeader(request.headers.get("X-Transcript") || "");
+      if (decodedTranscript === null) return Response.json({ error: "Invalid transcript." }, { status: 400 });
+      const transcript = str(decodedTranscript, 4000).trim();
       const durationSec = Number(request.headers.get("X-Duration-Sec") || "0");
       const buf = new Uint8Array(await request.arrayBuffer());
       if (buf.length < 64) return Response.json({ error: "Audio recording was empty." }, { status: 400 });
@@ -571,7 +578,7 @@ export class NfcStore {
         return Response.json({ ok: true, tag: rowToTag(this.getRow(id), baseOrigin) });
       }
       if (request.method === "GET" || request.method === "HEAD") {
-        if (!existing || !Number(existing.photo_bytes || 0)) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store" } });
+        if (!existing || !Number(existing.photo_bytes || 0)) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff" } });
         const total = Number(existing.photo_bytes);
         const versioned = url.searchParams.has("v");
         const headers = {
@@ -613,7 +620,7 @@ export class NfcStore {
     if (audioReadMatch && (request.method === "GET" || request.method === "HEAD")) {
       const id = audioReadMatch[1];
       const existing = this.getRow(id);
-      if (!existing || !existing.audio_bytes) return new Response("Not found", { status: 404 });
+      if (!existing || !existing.audio_bytes) return new Response("Not found", { status: 404, headers: { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*", "X-Content-Type-Options": "nosniff" } });
       const total = Number(existing.audio_bytes);
       const mime = existing.audio_mime || "audio/webm";
       const rangeHeader = request.headers.get("Range");
@@ -624,6 +631,7 @@ export class NfcStore {
         "Cache-Control": "no-store",
         "Access-Control-Allow-Origin": "*",
         "Access-Control-Expose-Headers": "Content-Range, Content-Length, Accept-Ranges",
+        "X-Content-Type-Options": "nosniff",
       };
 
       if (request.method === "HEAD") {
@@ -683,6 +691,8 @@ async function transcribeWithWhisper(env, bytes) {
 
 export default {
   async fetch(request, env) {
+    let origin = "";
+    try {
     const url = new URL(request.url);
     const p = url.pathname;
     const baseOrigin = url.origin;
@@ -693,10 +703,13 @@ export default {
     }
 
     if (p === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "wd-nfc", version: "1.0.0" }, 200, request.headers.get("Origin") || "*");
+      return json({ ok: true, service: "wd-nfc", version: "1.0.0" }, 200, allowedOrigin(request, env));
     }
 
-    const stub = env.NFC.get(env.NFC.idFromName("studio"));
+    const stub = env.NFC ? env.NFC.get(env.NFC.idFromName("studio")) : null;
+    if (!stub && (p.startsWith("/a/") || p.startsWith("/p/") || p.startsWith("/t/"))) {
+      return new Response("NFC storage is not bound.", { status: 503, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+    }
 
     const pubAudio = /^\/a\/([0-9A-Za-z_-]{6,24})$/.exec(p);
     if (pubAudio && (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS")) {
@@ -771,19 +784,24 @@ export default {
 
     // Open API: no owner key required. A cached client may still send
     // Authorization or X-Assistant-Key; those headers are ignored.
-    const origin = allowedOrigin(request, env);
+    origin = allowedOrigin(request, env);
     if (request.method === "OPTIONS") {
-      if (!origin) return new Response(null, { status: 403 });
-      return new Response(null, { status: 204, headers: corsHeaders(origin) });
+      if (!origin) return new Response(null, { status: 403, headers: { "X-Content-Type-Options": "nosniff" } });
+      const headers = corsHeaders(origin);
+      headers.set("X-Content-Type-Options", "nosniff");
+      return new Response(null, { status: 204, headers });
     }
     if (!origin && request.headers.get("Origin")) {
       return json({ error: "This origin can’t call the worker." }, 403, "");
     }
+    if (!stub) return json({ error: "NFC storage is not bound." }, 503, origin);
 
     try {
       if (p === "/api/tags" && request.method === "GET") {
         const res = await stub.fetch("https://nfc/tags?origin=" + encodeURIComponent(baseOrigin));
-        return json(await res.json(), res.status, origin);
+        const data = await res.json().catch(() => null);
+        if (!data || typeof data !== "object") return json({ error: "The tag store returned an unreadable response." }, 502, origin);
+        return json(data, res.status, origin);
       }
 
       if (p === "/api/tags" && request.method === "POST") {
@@ -792,7 +810,9 @@ export default {
           headers: { "Content-Type": "application/json" },
           body: await request.text(),
         });
-        return json(await res.json(), res.status, origin);
+        const data = await res.json().catch(() => null);
+        if (!data || typeof data !== "object") return json({ error: "The tag store returned an unreadable response." }, 502, origin);
+        return json(data, res.status, origin);
       }
 
       const apiTag = /^\/api\/tags\/([0-9A-Za-z_-]{6,24})$/.exec(p);
@@ -802,7 +822,9 @@ export default {
           headers: request.method === "PATCH" ? { "Content-Type": "application/json" } : undefined,
           body: request.method === "PATCH" ? await request.text() : undefined,
         });
-        return json(await res.json(), res.status, origin);
+        const data = await res.json().catch(() => null);
+        if (!data || typeof data !== "object") return json({ error: "The tag store returned an unreadable response." }, 502, origin);
+        return json(data, res.status, origin);
       }
 
       const apiPhoto = /^\/api\/tags\/([0-9A-Za-z_-]{6,24})\/photo$/.exec(p);
@@ -816,7 +838,9 @@ export default {
           init.headers = { "Content-Type": "application/octet-stream" };
         }
         const res = await stub.fetch("https://nfc/photos/" + apiPhoto[1] + "?origin=" + encodeURIComponent(baseOrigin), init);
-        return json(await res.json(), res.status, origin);
+        const data = await res.json().catch(() => null);
+        if (!data || typeof data !== "object") return json({ error: "The tag store returned an unreadable response." }, 502, origin);
+        return json(data, res.status, origin);
       }
 
       const apiAudio = /^\/api\/tags\/([0-9A-Za-z_-]{6,24})\/audio$/.exec(p);
@@ -835,7 +859,8 @@ export default {
           const match = /^data:([^;]+);base64,/.exec(b64);
           mime = sanitizeMime(body.mimeType || (match && match[1]) || "audio/webm");
           const cleanB64 = b64.replace(/^data:[^;]+;base64,/, "");
-          const bin = atob(cleanB64);
+          let bin;
+          try { bin = atob(cleanB64); } catch { return json({ error: "That audio wasn’t valid base64." }, 400, origin); }
           bytes = new Uint8Array(bin.length);
           for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
           manualTranscript = str(body.transcript, 4000).trim();
@@ -867,7 +892,8 @@ export default {
           },
           body: bytes,
         });
-        const data = await res.json();
+        const data = await res.json().catch(() => null);
+        if (!data || typeof data !== "object") return json({ error: "The tag store returned an unreadable response." }, 502, origin);
         data.transcriptStatus = transcriptStatus;
         return json(data, res.status, origin);
       }
@@ -875,6 +901,10 @@ export default {
       return json({ error: "Not found." }, 404, origin);
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 500, origin);
+    }
+    } catch (e) {
+      const badUrl = e instanceof URIError || /invalid url|uri malformed/i.test(String(e && e.message || ""));
+      return json({ error: badUrl ? "That address isn’t valid." : "The NFC worker failed." }, badUrl ? 400 : 500, origin || allowedOrigin(request, env));
     }
   },
 };
