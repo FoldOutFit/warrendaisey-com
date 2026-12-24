@@ -31,7 +31,15 @@ const qidOf = (b, k) => (b[k] ? b[k].value.split("/").pop() : "");
 
 export async function qidForShow(tvmazeId, imdb) {
   if (!imdb) {
-    try { const r = await fetch("https://api.tvmaze.com/shows/" + Number(tvmazeId), { headers: { "User-Agent": UA } }); if (r.ok) { const j = await r.json(); imdb = (j.externals && j.externals.imdb) || ""; } } catch (e) {}
+    try {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 12000);
+      try {
+        const r = await fetch("https://api.tvmaze.com/shows/" + Number(tvmazeId), { signal: ctl.signal, headers: { "User-Agent": UA } });
+        if (r.ok) { const j = await r.json(); imdb = (j.externals && j.externals.imdb) || ""; }
+        else await r.body?.cancel();
+      } finally { clearTimeout(timer); }
+    } catch (e) {}
   }
   const parts = ['{ ?t wdt:P8600 "' + Number(tvmazeId) + '" }'];
   if (/^tt\d+$/.test(imdb || "")) parts.push('{ ?t wdt:P345 "' + imdb + '" }');
@@ -85,7 +93,7 @@ async function details(t, ids) {
     out[q] = {
       qid: q, title: b.label ? b.label.value : "", date: (b.dateUS || b.date) ? (b.dateUS || b.date).value.slice(0, 10) : "",
       tv: types.some((x) => TV_TYPES.includes(x)), skip: types.every((x) => SKIP_TYPES.includes(x)) || types.includes("Q21191270"),
-      article: b.article ? decodeURIComponent(b.article.value.split("/wiki/").pop()).replace(/_/g, " ") : "",
+      article: (() => { if (!b.article) return ""; try { return decodeURIComponent(b.article.value.split("/wiki/").pop()).replace(/_/g, " "); } catch { return ""; } })(),
       desc: b.desc ? b.desc.value : "", tvmazeId: b.tvmaze ? Number(b.tvmaze.value) || 0 : 0, cast: 0, chars: 0
     };
   }
@@ -160,7 +168,10 @@ async function rank(env, target, list) {
       try {
         const payload = { messages: [{ role: "system", content: sys }, { role: "user", content: user }], max_tokens: 2200, temperature: 0.2 };
         if (withSchema) payload.response_format = { type: "json_schema", json_schema: SCHEMA };
-        const raw = aiText(await env.AI.run(model, payload));
+        const raw = aiText(await Promise.race([
+          env.AI.run(model, payload),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("The ranking model took too long.")), 25000))
+        ]));
         const out = parseJson(raw);
         if (out && Array.isArray(out.picks) && (out.picks.length >= Math.min(1, list.length) || out.standalone)) return { ...out, model, schema: withSchema, raw: user.slice(0, 6000) + "\n----\n" + raw.slice(0, 3000) };
         lastErr = new Error("Ranking came back incomplete."); lastRaw = raw;

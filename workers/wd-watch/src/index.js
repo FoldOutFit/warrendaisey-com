@@ -1,8 +1,37 @@
-import { guard, json } from "../../lib/http.js";
+import { guard, json as libJson } from "../../lib/http.js";
 import { isSubscription, sendPush, vapidFromEnv } from "../../lib/webpush.js";
 import { prereqs } from "./prereqs.js";
 import { findWatchLinks } from "./providers.js";
 import { tvSearch, tvShow, tvLite, tvUpdatedSince, movieSearch, movieDetail, companySearch, companyWorks, ytId, ytOembed, ytSearch, ytSearchLink, similarity, norm, strip } from "./sources.js";
+
+function json(data, status, origin) {
+  const res = libJson(data, status, origin);
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+function withNosniff(response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(message);
+      err.status = 504;
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+const MAX_JSON_BYTES = 2 * 1024 * 1024;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+const AI_TIMEOUT_MS = 25000;
 
 /* wd-watch: Warren's private watchlist (shows, movies, companies/franchises, YouTube).
    Unlock: Authorization: Bearer <sha256 of the assistant key> (ASSISTANT_KEY_SHA256 secret), same as the other private apps.
@@ -27,29 +56,44 @@ function todayET(offsetDays = 0) {
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/" || url.pathname === "/health") {
-      return json({ ok: true, app: "wd-watch" }, 200, "");
-    }
-    const g = guard(request, env);
-    if (g.response) return g.response;
-    const origin = g.origin;
+    let origin = "";
     try {
+      const url = new URL(request.url);
+      if (url.pathname === "/" || url.pathname === "/health") {
+        return json({ ok: true, app: "wd-watch" }, 200, "");
+      }
+      const g = guard(request, env);
+      if (g.response) return withNosniff(g.response);
+      origin = g.origin;
       const out = await route(request, env, url);
       if (out instanceof Response) {
-        const body = await out.json().catch(() => ({}));
-        return json(body, out.status, origin);
+        const parsed = await out.json().catch(() => null);
+        if (!parsed || typeof parsed !== "object") return json({ error: "The watchlist store returned an unreadable reply." }, 502, origin);
+        return json(parsed, out.status, origin);
       }
       return json(out, 200, origin);
     } catch (err) {
-      return json({ error: (err && err.message) || "Something went wrong." }, err && err.status && err.status < 600 ? (err.status >= 500 ? 502 : err.status) : 500, origin);
+      const badUrl = err instanceof URIError || /URI malformed|invalid url/i.test(String(err && err.message || ""));
+      const status = badUrl ? 400 : (err && err.status && err.status < 600 ? (err.status >= 500 ? 502 : err.status) : 500);
+      return json({ error: badUrl ? "That address isn’t valid." : ((err && err.message) || "Something went wrong.") }, status, origin);
     }
   }
 };
 
 function store(env) { return env.WATCH.get(env.WATCH.idFromName("warren")); }
-async function body(request) { try { return await request.json(); } catch (e) { return {}; } }
 function bad(msg, status = 400) { const e = new Error(msg); e.status = status; return e; }
+async function body(request, maxBytes = MAX_JSON_BYTES) {
+  const len = Number(request.headers.get("Content-Length") || 0);
+  if (Number.isFinite(len) && len > maxBytes) throw bad("That request is too large.", 413);
+  const text = await request.text();
+  if (text.length > maxBytes) throw bad("That request is too large.", 413);
+  if (!text) throw bad("Send a JSON object.");
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch { throw bad("Send valid JSON."); }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw bad("Send a JSON object.");
+  return parsed;
+}
 
 async function route(request, env, url) {
   const p = url.pathname, m = request.method;
@@ -64,11 +108,11 @@ async function route(request, env, url) {
   if (p === "/api/youtube" && m === "POST") return youtube((await body(request)).q || "");
   if (p === "/api/identify" && m === "POST") {
     if (limited("identify", 80)) throw bad("That’s a lot of photos for one hour. Try again a bit later.", 429);
-    return identify(env, await body(request));
+    return identify(env, await body(request, MAX_PHOTO_BYTES));
   }
   if (p === "/api/import-youtube-photo" && m === "POST") {
     if (limited("identify", 80)) throw bad("That’s a lot of photos for one hour. Try again a bit later.", 429);
-    return importYoutubePhoto(env, await body(request));
+    return importYoutubePhoto(env, await body(request, MAX_PHOTO_BYTES));
   }
   if (p === "/api/watch-links" && m === "GET") {
     return watchLinksOne(env, {
@@ -91,7 +135,20 @@ async function route(request, env, url) {
   }
   // everything else is state, held by the Durable Object
   if (p.startsWith("/api/")) {
-    const inner = new Request("https://do" + p.slice(4) + url.search, { method: m, headers: { "Content-Type": "application/json" }, body: m === "GET" || m === "HEAD" ? undefined : await request.text() });
+    let raw;
+    if (m !== "GET" && m !== "HEAD") {
+      const text = await request.text();
+      if (text.length > MAX_JSON_BYTES) throw bad("That request is too large.", 413);
+      if (!text) raw = "{}";
+      else {
+        let parsed;
+        try { parsed = JSON.parse(text); }
+        catch { throw bad("Send valid JSON."); }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw bad("Send a JSON object.");
+        raw = JSON.stringify(parsed);
+      }
+    }
+    const inner = new Request("https://do" + p.slice(4) + url.search, { method: m, headers: { "Content-Type": "application/json" }, body: raw });
     return store(env).fetch(inner);
   }
   throw bad("Not found.", 404);
@@ -167,9 +224,9 @@ const ASK = "This image is a photo or screenshot of a TV show, a movie (poster, 
 async function vision(env, dataUrl) {
   const run = env.AI.run.bind(env.AI);
   const call = async (payload) => {
-    try { return await run(VISION_MODEL, payload); }
+    try { return await withTimeout(run(VISION_MODEL, payload), AI_TIMEOUT_MS, "The photo reader took too long."); }
     catch (err) {
-      if (/agree|license|5016/i.test(String(err && err.message))) { await run(VISION_MODEL, { prompt: "agree" }); return run(VISION_MODEL, payload); }
+      if (/agree|license|5016/i.test(String(err && err.message))) { await withTimeout(run(VISION_MODEL, { prompt: "agree" }), AI_TIMEOUT_MS, "The photo reader took too long."); return withTimeout(run(VISION_MODEL, payload), AI_TIMEOUT_MS, "The photo reader took too long."); }
       throw err;
     }
   };
@@ -351,9 +408,9 @@ function parseYoutubeList(text) {
 async function runVisionMulti(env, dataUrl, model) {
   const run = env.AI.run.bind(env.AI);
   const call = async (payload) => {
-    try { return await run(model, payload); }
+    try { return await withTimeout(run(model, payload), AI_TIMEOUT_MS, "The photo reader took too long."); }
     catch (err) {
-      if (/agree|license|5016/i.test(String(err && err.message))) { await run(model, { prompt: "agree" }); return run(model, payload); }
+      if (/agree|license|5016/i.test(String(err && err.message))) { await withTimeout(run(model, { prompt: "agree" }), AI_TIMEOUT_MS, "The photo reader took too long."); return withTimeout(run(model, payload), AI_TIMEOUT_MS, "The photo reader took too long."); }
       throw err;
     }
   };
@@ -496,7 +553,16 @@ export class WatchStore {
     const reply = (data, status) => new Response(JSON.stringify(data), { status: status || 200, headers: { "Content-Type": "application/json" } });
     try {
       await this.ensureAlarm();
-      const b = m === "GET" ? {} : await request.json().catch(() => ({}));
+      let b = {};
+      if (m !== "GET") {
+        const text = await request.text();
+        if (text.length > MAX_JSON_BYTES) return reply({ error: "That request is too large." }, 413);
+        if (text) {
+          try { b = JSON.parse(text); }
+          catch { return reply({ error: "Send valid JSON." }, 400); }
+          if (!b || typeof b !== "object" || Array.isArray(b)) return reply({ error: "Send a JSON object." }, 400);
+        }
+      }
       if (p === "/state" && m === "GET") return reply(await this.stateOut());
       if (p === "/item" && m === "PUT") {
         const list = Array.isArray(b.items) ? b.items : [b.item];

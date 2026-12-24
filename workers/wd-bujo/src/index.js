@@ -3,14 +3,80 @@
    with HTTP Range 206 streaming, custom sticker library, Workers AI (@cf/meta/llama-3.3-70b-instruct-fp8-fast)
    for single- and multi-page spread generation, and Workers AI (@cf/openai/whisper) for audio transcription. */
 
-import { allowedOrigin, authorize, guard, json, preflight } from "../../lib/http.js";
+import { allowedOrigin, authorize, guard, json as libJson, preflight } from "../../lib/http.js";
 import { extractJson } from "../../lib/jsontext.js";
+
+function json(data, status, origin) {
+  const res = libJson(data, status, origin);
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("Cache-Control", "no-store");
+  return res;
+}
+
+function withNosniff(response) {
+  const headers = new Headers(response.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function safeDecode(value) {
+  try { return decodeURIComponent(value); }
+  catch { return null; }
+}
+
+function tooLarge(request, maxBytes) {
+  const len = Number(request.headers.get("Content-Length") || 0);
+  return Number.isFinite(len) && len > maxBytes;
+}
+
+async function readJsonObject(request, maxBytes) {
+  if (tooLarge(request, maxBytes)) {
+    const err = new Error("That request is too large.");
+    err.status = 413;
+    throw err;
+  }
+  const text = await request.text();
+  if (text.length > maxBytes) {
+    const err = new Error("That request is too large.");
+    err.status = 413;
+    throw err;
+  }
+  let parsed;
+  try { parsed = JSON.parse(text); }
+  catch {
+    const err = new Error("Send valid JSON.");
+    err.status = 400;
+    throw err;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    const err = new Error("Send a JSON object.");
+    err.status = 400;
+    throw err;
+  }
+  return parsed;
+}
+
+function withTimeout(promise, ms, message) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(message);
+      err.status = 504;
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
 
 const TEXT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const WHISPER_MODEL = "@cf/openai/whisper";
 const MAX_PAGES = 250;
 const MAX_MEDIA_BYTES = 22 * 1024 * 1024; // 22 MB cap (UI warns at 20 MB)
 const MAX_STICKER_BYTES = 2 * 1024 * 1024; // 2 MB cap for custom stickers
+const MAX_SYNC_BYTES = 12 * 1024 * 1024;
+const MAX_GENERATE_BYTES = 64 * 1024;
+const MAX_TRANSCRIBE_BYTES = 12 * 1024 * 1024;
+const AI_TIMEOUT_MS = 25000;
 const CHUNK_SIZE = 512 * 1024; // 512 KB SQLite BLOB chunks
 
 const THEMES = new Set(["cream", "matcha", "lavender", "kraft", "peach", "midnight"]);
@@ -300,7 +366,7 @@ function authorizeMediaRead(request, env) {
 function mediaCorsHeaders(origin) {
   const headers = {
     "Accept-Ranges": "bytes",
-    "Cache-Control": "private, max-age=86400",
+    "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   };
   if (origin) {
@@ -447,6 +513,9 @@ export class BujoStore {
   }
 
   async saveMedia(request) {
+    if (tooLarge(request, MAX_MEDIA_BYTES)) {
+      return { error: "Media file is too large — keep videos under 20 MB.", status: 413 };
+    }
     const rawMime = (request.headers.get("Content-Type") || "application/octet-stream").split(";")[0].trim().toLowerCase();
     const kindHeader = (request.headers.get("X-Media-Kind") || "").trim().toLowerCase();
     const kind = kindHeader === "video" || rawMime.startsWith("video/") ? "video" : "image";
@@ -491,7 +560,7 @@ export class BujoStore {
     if (!metaRows.length) {
       return new Response(JSON.stringify({ error: "Media not found." }), {
         status: 404,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
       });
     }
     const meta = metaRows[0];
@@ -499,7 +568,8 @@ export class BujoStore {
     const baseHeaders = {
       "Content-Type": meta.mime || "application/octet-stream",
       "Accept-Ranges": "bytes",
-      "Cache-Control": "private, max-age=86400",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
     };
 
     if (rangeHeader) {
@@ -587,6 +657,9 @@ export class BujoStore {
   }
 
   async saveCustomSticker(request) {
+    if (tooLarge(request, MAX_STICKER_BYTES)) {
+      return { error: "Sticker image is too large (max 2 MB).", status: 413 };
+    }
     const rawMime = (request.headers.get("Content-Type") || "image/png").split(";")[0].trim().toLowerCase();
     const mime = rawMime.startsWith("image/") ? rawMime : "image/png";
     const name = str(request.headers.get("X-Sticker-Name") || "My Sticker", 60) || "My Sticker";
@@ -616,7 +689,7 @@ export class BujoStore {
     if (!rows.length) {
       return new Response(JSON.stringify({ error: "Sticker not found." }), {
         status: 404,
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
       });
     }
     const row = rows[0];
@@ -626,7 +699,8 @@ export class BujoStore {
       headers: {
         "Content-Type": row.mime || "image/png",
         "Content-Length": String(bytes.byteLength),
-        "Cache-Control": "private, max-age=86400",
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -645,8 +719,9 @@ export class BujoStore {
         return reply(await this.readAll());
       }
       if (url.pathname === "/sync" && request.method === "POST") {
-        const body = await request.json().catch(() => null);
-        if (!body || typeof body !== "object") return reply({ error: "Send JSON to sync." }, 400);
+        let body;
+        try { body = await readJsonObject(request, MAX_SYNC_BYTES); }
+        catch (err) { return reply({ error: (err && err.message) || "Send JSON to sync." }, (err && err.status) || 400); }
         return reply(await this.sync(body));
       }
       if (url.pathname === "/media" && request.method === "POST") {
@@ -655,7 +730,9 @@ export class BujoStore {
         return reply(res, 200);
       }
       if (url.pathname.startsWith("/media/")) {
-        const id = str(decodeURIComponent(url.pathname.slice(7)), 64);
+        const decoded = safeDecode(url.pathname.slice(7));
+        if (decoded == null) return reply({ error: "That media id isn’t valid." }, 400);
+        const id = str(decoded, 64);
         if (!id) return reply({ error: "Missing media id." }, 400);
         if (request.method === "GET" || request.method === "HEAD") {
           return this.readMediaResponse(id, request.method, request.headers.get("Range"));
@@ -673,7 +750,9 @@ export class BujoStore {
         return reply(res, 200);
       }
       if (url.pathname.startsWith("/stickers/")) {
-        const id = str(decodeURIComponent(url.pathname.slice(10)), 64);
+        const decoded = safeDecode(url.pathname.slice(10));
+        if (decoded == null) return reply({ error: "That sticker id isn’t valid." }, 400);
+        const id = str(decoded, 64);
         if (!id) return reply({ error: "Missing sticker id." }, 400);
         if (request.method === "GET" || request.method === "HEAD") {
           return this.readCustomStickerResponse(id);
@@ -784,14 +863,14 @@ Rules:
 - Keep it joyful, clear, practical, and faithful to everything the user said.
 ${preferredTheme ? "Use theme: \"" + preferredTheme + "\"." : ""}`;
 
-  const aiRes = await env.AI.run(TEXT_MODEL, {
+  const aiRes = await withTimeout(env.AI.run(TEXT_MODEL, {
     messages: [
       { role: "system", content: systemPrompt },
       { role: "user", content: prompt },
     ],
     max_tokens: mode === "append" ? 1600 : 4096,
     temperature: 0.65,
-  });
+  }), AI_TIMEOUT_MS, "The journal writer took too long.");
 
   const text = typeof aiRes === "string" ? aiRes : (aiRes && (aiRes.response || aiRes.text || JSON.stringify(aiRes))) || "";
   const parsed = extractJson(text);
@@ -852,8 +931,13 @@ ${preferredTheme ? "Use theme: \"" + preferredTheme + "\"." : ""}`;
 async function transcribeAudio(env, request) {
   const ct = (request.headers.get("Content-Type") || "").toLowerCase();
   let bytes;
+  if (tooLarge(request, MAX_TRANSCRIBE_BYTES)) {
+    const err = new Error("That audio clip is too large.");
+    err.status = 413;
+    throw err;
+  }
   if (ct.includes("application/json")) {
-    const body = await request.json().catch(() => null);
+    const body = await readJsonObject(request, MAX_TRANSCRIBE_BYTES);
     const b64 = body && typeof body.audioBase64 === "string" ? body.audioBase64 : "";
     if (!b64) {
       const err = new Error("Missing audioBase64.");
@@ -868,29 +952,38 @@ async function transcribeAudio(env, request) {
     const buf = await request.arrayBuffer();
     bytes = new Uint8Array(buf);
   }
+  if (bytes && bytes.byteLength > MAX_TRANSCRIBE_BYTES) {
+    const err = new Error("That audio clip is too large.");
+    err.status = 413;
+    throw err;
+  }
   if (!bytes || bytes.length < 100) {
     const err = new Error("Audio clip was too short.");
     err.status = 400;
     throw err;
   }
-  const result = await env.AI.run(WHISPER_MODEL, { audio: [...bytes] });
+  const result = await withTimeout(env.AI.run(WHISPER_MODEL, { audio: [...bytes] }), AI_TIMEOUT_MS, "Transcription took too long.");
   const text = str(result && result.text, 2000).trim();
   return { text };
 }
 
 export default {
   async fetch(request, env) {
+    let origin = "";
+    try {
     const url = new URL(request.url);
     if (url.pathname === "/health" && request.method === "GET") {
-      return json({ ok: true, service: "wd-bujo", version: "2.0.0" }, 200, request.headers.get("Origin") || "*");
+      return json({ ok: true, service: "wd-bujo", version: "2.0.0" }, 200, allowedOrigin(request, env));
     }
 
     const reqOrigin = allowedOrigin(request, env);
+    origin = reqOrigin;
     if (request.method === "OPTIONS") {
       const p = preflight(request, env);
       const h = new Headers(p.headers);
       h.set("Access-Control-Allow-Headers", "Authorization,Content-Type,Accept,Range,X-Filename,X-Media-Kind,X-Sticker-Name");
       h.set("Access-Control-Expose-Headers", "Accept-Ranges,Content-Range,Content-Length,Content-Type");
+      h.set("X-Content-Type-Options", "nosniff");
       return new Response(null, { status: p.status, headers: h });
     }
 
@@ -902,6 +995,8 @@ export default {
       if (!reqOrigin && request.headers.get("Origin")) {
         return json({ error: "This origin can’t call the worker." }, 403, "");
       }
+      const decodedMedia = safeDecode(url.pathname.replace(/^\/api\/(?:media|stickers)\//, ""));
+      if (decodedMedia == null) return json({ error: "That id isn’t valid." }, 400, reqOrigin);
       const auth = authorizeMediaRead(request, env);
       if (!auth.ok) return json({ error: auth.error }, auth.status, reqOrigin);
       try {
@@ -929,8 +1024,8 @@ export default {
     }
 
     const g = guard(request, env);
-    if (g.response) return g.response;
-    const { origin } = g;
+    if (g.response) return withNosniff(g.response);
+    origin = g.origin;
 
     try {
       const stub = env.BUJO.get(env.BUJO.idFromName("notebook"));
@@ -941,17 +1036,17 @@ export default {
       }
 
       if (url.pathname === "/api/sync" && request.method === "POST") {
+        const body = await readJsonObject(request, MAX_SYNC_BYTES);
         const res = await stub.fetch("https://bujo/sync", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: await request.text(),
+          body: JSON.stringify(body),
         });
         return json(await res.json(), res.status, origin);
       }
 
       if (url.pathname === "/api/generate" && request.method === "POST") {
-        const body = await request.json().catch(() => null);
-        if (!body || typeof body !== "object") return json({ error: "Send JSON." }, 400, origin);
+        const body = await readJsonObject(request, MAX_GENERATE_BYTES);
         const out = await generateSpread(env, body);
         return json({ ok: true, page: out.page, pages: out.pages }, 200, origin);
       }
@@ -962,6 +1057,7 @@ export default {
       }
 
       if (url.pathname === "/api/media" && request.method === "POST") {
+        if (tooLarge(request, MAX_MEDIA_BYTES)) return json({ error: "Media file is too large — keep videos under 20 MB." }, 413, origin);
         const fwdHeaders = new Headers();
         for (const hName of ["Content-Type", "X-Filename", "X-Media-Kind"]) {
           const v = request.headers.get(hName);
@@ -976,6 +1072,7 @@ export default {
       }
 
       if (url.pathname.startsWith("/api/media/") && request.method === "DELETE") {
+        if (safeDecode(url.pathname.slice("/api/media/".length)) == null) return json({ error: "That media id isn’t valid." }, 400, origin);
         const doPath = url.pathname.replace(/^\/api/, "");
         const res = await stub.fetch("https://bujo" + doPath, { method: "DELETE" });
         return json(await res.json(), res.status, origin);
@@ -987,6 +1084,7 @@ export default {
       }
 
       if (url.pathname === "/api/stickers" && request.method === "POST") {
+        if (tooLarge(request, MAX_STICKER_BYTES)) return json({ error: "Sticker image is too large (max 2 MB)." }, 413, origin);
         const fwdHeaders = new Headers();
         for (const hName of ["Content-Type", "X-Sticker-Name"]) {
           const v = request.headers.get(hName);
@@ -1001,6 +1099,7 @@ export default {
       }
 
       if (url.pathname.startsWith("/api/stickers/") && request.method === "DELETE") {
+        if (safeDecode(url.pathname.slice("/api/stickers/".length)) == null) return json({ error: "That sticker id isn’t valid." }, 400, origin);
         const doPath = url.pathname.replace(/^\/api/, "");
         const res = await stub.fetch("https://bujo" + doPath, { method: "DELETE" });
         return json(await res.json(), res.status, origin);
@@ -1010,6 +1109,10 @@ export default {
     } catch (err) {
       const status = (err && err.status) || 500;
       return json({ error: (err && err.message) || "Something went wrong." }, status, origin);
+    }
+    } catch (err) {
+      const badUrl = err instanceof URIError || /URI malformed|invalid url/i.test(String(err && err.message || ""));
+      return json({ error: badUrl ? "That address isn’t valid." : "Something went wrong." }, badUrl ? 400 : 500, origin || allowedOrigin(request, env));
     }
   },
 };

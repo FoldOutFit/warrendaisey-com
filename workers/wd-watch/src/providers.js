@@ -211,11 +211,14 @@ async function aiFallbackProviders(env, title, kind, year) {
       (kind === "show" ? "TV show" : "movie") + ' "' + title + '"' + (year ? " (" + year + ")" : "") +
       ". Choose ONLY from: Disney+, Netflix, Hulu, Max, Prime Video, Apple TV+, Peacock, Paramount+, Crunchyroll, YouTube, Tubi, Starz, AMC+. " +
       "Return ONLY a JSON array of strings like [\"Disney+\"] with no other text. If unsure, return [].";
-    const res = await env.AI.run(AI_MODEL, {
-      messages: [{ role: "user", content: prompt }],
-      max_tokens: 80,
-      temperature: 0.05
-    });
+    const res = await Promise.race([
+      env.AI.run(AI_MODEL, {
+        messages: [{ role: "user", content: prompt }],
+        max_tokens: 80,
+        temperature: 0.05
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("The provider lookup took too long.")), 20000))
+    ]);
     const text = typeof res === "string" ? res : (res && (res.response || (res.result && res.result.response))) || "";
     const m = String(text).match(/\[[\s\S]*?\]/);
     if (!m) return [];

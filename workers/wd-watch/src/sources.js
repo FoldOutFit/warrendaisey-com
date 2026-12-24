@@ -145,7 +145,11 @@ export async function companyWorks(qid) {
     const label = b.label ? b.label.value : "";
     if (!label || /^Q\d+$/.test(label)) continue;
     const type = (b.type && b.type.value.split("/").pop()) || "";
-    const article = b.article ? decodeURIComponent(b.article.value.split("/wiki/").pop()).replace(/_/g, " ") : "";
+    let article = "";
+    if (b.article) {
+      try { article = decodeURIComponent(b.article.value.split("/wiki/").pop()).replace(/_/g, " "); }
+      catch { article = ""; }
+    }
     works.push({ qid: wq, title: label, date: b.dateUS ? b.dateUS.value.slice(0, 10) : b.date ? b.date.value.slice(0, 10) : "", tv: tvTypes.includes(type), article });
   }
   const seen = new Set();
@@ -190,7 +194,12 @@ function collectVideos(node, out, depth) {
 }
 export async function ytSearch(q) {
   const url = "https://www.youtube.com/results?hl=en&gl=US&search_query=" + encodeURIComponent(q);
-  const res = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9", Cookie: "CONSENT=YES+cb; SOCS=CAI" } });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  let res;
+  try {
+    res = await fetch(url, { signal: ctl.signal, headers: { "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36", "Accept-Language": "en-US,en;q=0.9", Cookie: "CONSENT=YES+cb; SOCS=CAI" } });
+  } finally { clearTimeout(timer); }
   if (!res.ok) throw new Error("YouTube search failed (" + res.status + ").");
   const html = await res.text();
   const at = html.indexOf("ytInitialData");
