@@ -534,9 +534,15 @@
   }
 
   function show(data) {
-    window.AssistantBriefing.adopt(data);
+    try {
+      window.AssistantBriefing.adopt(data);
+    } catch (err) {
+      showBootError((err && err.message) || "This briefing couldn’t be opened.");
+      return false;
+    }
     wire();
     render();
+    return true;
   }
 
   function loadSample() {
@@ -640,7 +646,7 @@
       onReady: function (ctx) {
         live = true;
         WdApi.setSecret(ctx.secret);
-        show(ctx.briefing);
+        if (show(ctx.briefing) === false) return;
         return load().catch(function (err) {
           failList(err.message || "The list isn’t reachable yet. Try again.");
         });

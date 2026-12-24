@@ -75,6 +75,10 @@ textarea, .sheet textarea {
   position: absolute; left: 2px; top: 12px; width: 22px; height: 22px; min-height: 0; margin: 0; padding: 0; accent-color: var(--blue-2);
 }
 #import-status[data-state="error"] { color: #ffb4ad; }
+.import-shots { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.import-shots figure { margin: 0; width: 76px; }
+.import-shots img { display: block; width: 76px; height: 76px; object-fit: cover; border-radius: 8px; }
+.import-shots button { width: 100%; min-height: 36px; margin-top: 4px; }
 .shell[data-open="titles"] .page { display: none; }
 .shell:not([data-open="titles"]) .deck-wrap { display: none; }
 .topbar {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-sw="3">
+<html lang="en" data-sw="4">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -19,10 +19,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,650&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=3">
-  <script defer src="app.js?v=3"></script>
+  <link rel="stylesheet" href="style.css?v=4">
+  <script defer src="app.js?v=4"></script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=3").catch(function () {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=4").catch(function () {});
   </script>
 </head>
 <body>
@@ -59,7 +59,9 @@
 
   <dialog id="lightbox" class="lightbox" aria-label="Full-size photo">
     <button type="button" class="lb-close" id="lb-close" aria-label="Close photo">✕</button>
+    <button type="button" class="lb-nav lb-prev" id="lb-prev" aria-label="Previous photo">‹</button>
     <img id="lb-img" alt="">
+    <button type="button" class="lb-nav lb-next" id="lb-next" aria-label="Next photo">›</button>
     <p id="lb-caption" class="lb-caption"></p>
   </dialog>
 </body>

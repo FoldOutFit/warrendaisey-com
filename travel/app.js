@@ -1564,6 +1564,12 @@
     else if (action === "field-up" || action === "field-down") moveStopField(btn, action === "field-up" ? -1 : 1);
     else if (action === "import-tab") setImportTab(btn.dataset.tab);
     else if (action === "analyze-shots") { var shots = document.getElementById("shot-file"); if (shots) shots.click(); }
+    else if (action === "read-shots") scanImages(importShots.slice());
+    else if (action === "remove-shot") {
+      importShots.splice(Number(btn.dataset.index), 1);
+      renderImportShots();
+      setImportStatus(importShots.length ? importShots.length + " image" + (importShots.length === 1 ? "" : "s") + " ready." : "");
+    }
     else if (action === "toggle-contacts") {
       if (view === "places" || view === "itinerary" || view === "recap") {
         try { localStorage.setItem(peoplePref(view), contactsShown() ? "0" : "1"); } catch (err) {}
@@ -1935,8 +1941,19 @@
       reader.readAsDataURL(file);
     });
   }
+  var importShots = [];
+  function renderImportShots() {
+    var box = document.getElementById("import-shots");
+    var read = document.querySelector('[data-action="read-shots"]');
+    if (read) read.hidden = !importShots.length;
+    if (!box) return;
+    box.innerHTML = importShots.map(function (src, index) {
+      return '<figure><img src="' + src + '" alt="Screenshot ' + (index + 1) + '"><button type="button" class="ghost" data-action="remove-shot" data-index="' + index + '">Remove</button></figure>';
+    }).join("");
+  }
   function openImport() {
     importDraft = { text: "", tab: "file" };
+    importShots = [];
     openSheet(
       '<h2>Import a trip</h2>' +
       '<p class="muted">File, screenshots, or pasted text. You’ll review every item before it’s saved.</p>' +
@@ -1946,7 +1963,7 @@
         '<button type="button" data-action="import-tab" data-tab="paste" aria-pressed="false">Paste text</button>' +
       '</div>' +
       '<div data-import-panel="file"><p class="muted">A PDF or Word document. A scanned PDF with no text is read as images.</p><button type="button" class="primary" data-action="analyze-pdf">Choose PDF or Word</button></div>' +
-      '<div data-import-panel="shots" hidden><p class="muted">Tickets, bookings, or confirmations. Up to four images.</p><button type="button" class="primary" data-action="analyze-shots">Choose images</button></div>' +
+      '<div data-import-panel="shots" hidden><p class="muted">Tickets, bookings, or confirmations. Up to four images.</p><div id="import-shots" class="import-shots"></div><button type="button" class="primary" data-action="analyze-shots">Choose images</button> <button type="button" class="primary" data-action="read-shots" hidden>Read images</button></div>' +
       '<form class="stack" id="import-form" data-form="import-draft" data-import-panel="paste" hidden>' +
         '<label>Message<textarea name="message" id="import-text" rows="8" placeholder="Paste a flight, hotel, or full itinerary"></textarea></label>' +
         '<button type="button" class="primary" data-action="analyze-text">Read message</button>' +
@@ -1964,6 +1981,7 @@
     document.querySelectorAll("[data-action=import-tab]").forEach(function (btn) {
       btn.setAttribute("aria-pressed", btn.dataset.tab === tab ? "true" : "false");
     });
+    if (tab === "shots") renderImportShots();
   }
   function setImportStatus(text, bad) {
     var node = document.getElementById("import-status");
@@ -1973,6 +1991,8 @@
   }
   function showImportError(err) {
     var message = (err && err.message) || "Import failed.";
+    if (/central directory|zip file|is this a zip/i.test(message)) message = "That Word file couldn’t be read. Choose a .docx file, or paste the text.";
+    else if (/invalid pdf|pdf structure/i.test(message)) message = "That PDF couldn’t be read. Choose another PDF, or paste the text.";
     var node = document.getElementById("import-status");
     setImportStatus(message, true);
     node = document.getElementById("import-status");
@@ -2778,12 +2798,17 @@
     });
     document.getElementById("shot-file").addEventListener("change", function () {
       var input = this;
-      var files = Array.prototype.slice.call(input.files || []).slice(0, 4);
+      var picked = Array.prototype.slice.call(input.files || []);
       input.value = "";
-      if (!files.length) return;
+      if (!picked.length) return;
+      var room = Math.max(0, 4 - importShots.length);
+      var files = picked.slice(0, room);
+      if (!files.length) { setImportStatus("Four images is the limit. Remove one to add another.", true); return; }
       setImportStatus("Preparing " + files.length + " image" + (files.length === 1 ? "" : "s") + "…");
       Promise.all(files.map(fileToImage)).then(function (images) {
-        scanImages(images);
+        importShots = importShots.concat(images).slice(0, 4);
+        renderImportShots();
+        setImportStatus(picked.length > files.length ? "Only the first four images were kept. Remove one to swap it." : importShots.length + " image" + (importShots.length === 1 ? "" : "s") + " ready.");
       }).catch(showImportError);
     });
     var sheet = document.getElementById("sheet");
@@ -2804,7 +2829,7 @@
     window.addEventListener("hashchange", function () { readHash(true); });
     window.addEventListener("resize", function () { if (map) map.resize(); });
     if (location.hostname.endsWith("warrendaisey.com") && "serviceWorker" in navigator) {
-      navigator.serviceWorker.register("sw.js?v=18").catch(function () {
+      navigator.serviceWorker.register("sw.js?v=19").catch(function () {
         status("Offline cache didn’t install. The app still works online.");
       });
     }

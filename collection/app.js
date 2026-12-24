@@ -104,11 +104,31 @@
   }
 
   /* ---------- Lightbox ---------- */
+  var lightboxItems = [];
+  var lightboxAt = 0;
+  function photoItems() {
+    return visible().filter(function (t) { return !!photoUrl(t); }).map(function (t) {
+      return { src: photoUrl(t), caption: realName(t) };
+    });
+  }
+  function showLightboxAt(index) {
+    if (!lightboxItems.length) return;
+    lightboxAt = (index + lightboxItems.length) % lightboxItems.length;
+    var item = lightboxItems[lightboxAt];
+    $("lb-img").src = item.src;
+    $("lb-img").alt = item.caption ? "Photo of " + item.caption : "Photo";
+    $("lb-caption").textContent = item.caption || "";
+    var many = lightboxItems.length > 1;
+    $("lb-prev").hidden = !many;
+    $("lb-next").hidden = !many;
+  }
   function openLightbox(src, caption) {
     var d = $("lightbox");
-    $("lb-img").src = src;
-    $("lb-img").alt = caption ? "Photo of " + caption : "Photo";
-    $("lb-caption").textContent = caption || "";
+    lightboxItems = photoItems();
+    var index = 0;
+    for (var i = 0; i < lightboxItems.length; i++) if (lightboxItems[i].src === src) { index = i; break; }
+    if (!lightboxItems.length) lightboxItems = [{ src: src, caption: caption || "" }];
+    showLightboxAt(index);
     if (typeof d.showModal === "function") d.showModal(); else d.setAttribute("open", "");
   }
   function closeLightbox() {
@@ -295,9 +315,14 @@
     });
   });
   $("lb-close").addEventListener("click", closeLightbox);
+  $("lb-prev").addEventListener("click", function () { showLightboxAt(lightboxAt - 1); });
+  $("lb-next").addEventListener("click", function () { showLightboxAt(lightboxAt + 1); });
   $("lightbox").addEventListener("click", function (e) { if (e.target === $("lightbox")) closeLightbox(); });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape" && $("lightbox").open) closeLightbox();
+    if (!$("lightbox").open) return;
+    if (e.key === "Escape") closeLightbox();
+    else if (e.key === "ArrowLeft") showLightboxAt(lightboxAt - 1);
+    else if (e.key === "ArrowRight") showLightboxAt(lightboxAt + 1);
   });
 
   load();
