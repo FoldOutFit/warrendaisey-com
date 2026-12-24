@@ -61,7 +61,7 @@
       if (!raw || typeof raw !== "object") return emptyState();
       return {
         generation: raw.generation || 0,
-        items: raw.items && typeof raw.items === "object" ? raw.items : {},
+        items: raw.items && typeof raw.items === "object" && !Array.isArray(raw.items) ? raw.items : {},
         history: Array.isArray(raw.history) ? raw.history : []
       };
     } catch (e) { return emptyState(); }

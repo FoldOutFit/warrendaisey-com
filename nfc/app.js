@@ -21,7 +21,7 @@
     try {
       var raw = window.localStorage && localStorage.getItem(WRITTEN_STORAGE_KEY);
       var parsed = raw ? JSON.parse(raw) : {};
-      return parsed && typeof parsed === "object" ? parsed : {};
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
     } catch (e) {
       return {};
     }

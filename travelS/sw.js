@@ -1,5 +1,5 @@
-var CACHE = "wd-travelS-v4";
-var SHELL = ["./", "./index.html", "./manifest.webmanifest", "./favicon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "/travel/travel.css?v=5", "/travel/travel.js?v=3", "/travel/deck.json"];
+var CACHE = "wd-travelS-v5";
+var SHELL = ["./", "./index.html", "./manifest.webmanifest", "./favicon.svg", "./apple-touch-icon.png", "./icon-192.png", "./icon-512.png", "/travel/travel.css?v=5", "/travel/travel.js?v=4", "/travel/deck.json"];
 self.addEventListener("install", function (event) {
   event.waitUntil(caches.open(CACHE).then(function (cache) { return cache.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
 });
