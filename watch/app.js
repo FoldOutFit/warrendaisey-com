@@ -46,23 +46,46 @@
   }
 
   /* ---------- dates ---------- */
-  function today(off) { var d = new Date(Date.now() + (off || 0) * 864e5); return d.toLocaleDateString("en-CA", { timeZone: "America/New_York" }); }
+  function today(off) {
+    var base = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+    if (!off) return base;
+    var bits = base.split("-");
+    var dt = new Date(Date.UTC(Number(bits[0]), Number(bits[1]) - 1, Number(bits[2]) + Number(off), 12, 0, 0));
+    return dt.toISOString().slice(0, 10);
+  }
+  function ymdOk(iso) {
+    var day = String(iso || "").slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";
+    var d = new Date(day + "T12:00:00");
+    if (isNaN(d.getTime())) return "";
+    var check = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    return check === day ? day : "";
+  }
   function fmtDate(iso, long) {
     if (!iso) return "";
-    if (iso.length === 4) return iso;
-    if (iso.length === 7) return new Date(iso + "-15T12:00").toLocaleDateString("en-US", { month: "long", year: "numeric" });
-    var t = today(), d = new Date(iso.slice(0, 10) + "T12:00");
-    if (iso.slice(0, 10) === t) return "Today";
-    if (iso.slice(0, 10) === today(1)) return "Tomorrow";
-    if (iso.slice(0, 10) === today(-1)) return "Yesterday";
-    var diff = (d - new Date(t + "T12:00")) / 864e5;
+    if (String(iso).length === 4 && /^\d{4}$/.test(iso)) return iso;
+    if (String(iso).length === 7 && /^\d{4}-\d{2}$/.test(iso)) {
+      var monthDate = new Date(iso + "-15T12:00:00");
+      return isNaN(monthDate.getTime()) ? "" : monthDate.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    }
+    var day = ymdOk(iso);
+    if (!day) return "";
+    var t = today(), d = new Date(day + "T12:00:00");
+    if (day === t) return "Today";
+    if (day === today(1)) return "Tomorrow";
+    if (day === today(-1)) return "Yesterday";
+    var diff = (d - new Date(t + "T12:00:00")) / 864e5;
     if (diff > 0 && diff < 7 && !long) return d.toLocaleDateString("en-US", { weekday: "long" });
     var o = { month: "short", day: "numeric" };
     if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
     if (long) o.weekday = "short";
     return d.toLocaleDateString("en-US", o);
   }
-  function fmtTime(at) { return at ? new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : ""; }
+  function fmtTime(at) {
+    if (!at) return "";
+    var d = new Date(at);
+    return isNaN(d.getTime()) ? "" : d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+  }
   function ago(ms) {
     if (!ms) return "never";
     var m = Math.round((Date.now() - ms) / 60000);
@@ -91,9 +114,15 @@
     try {
       var c = JSON.parse(localStorage.getItem(CACHE_KEY) || "null");
       if (c) {
-        S.items = c.items && typeof c.items === "object" && !Array.isArray(c.items) ? c.items : {};
+        S.items = {};
+        if (c.items && typeof c.items === "object" && !Array.isArray(c.items)) {
+          Object.keys(c.items).forEach(function (key) {
+            var item = c.items[key];
+            if (item && typeof item === "object" && item.id) S.items[item.id] = item;
+          });
+        }
         S.folders = Array.isArray(c.folders) ? c.folders.filter(function (f) { return f && typeof f === "object" && f.id; }) : [];
-        S.prefs = c.prefs && typeof c.prefs === "object" ? c.prefs : S.prefs;
+        S.prefs = c.prefs && typeof c.prefs === "object" && !Array.isArray(c.prefs) ? c.prefs : S.prefs;
         S.alerts = Array.isArray(c.alerts) ? c.alerts.filter(function (a) { return a && typeof a === "object"; }) : [];
         S.upcoming = Array.isArray(c.upcoming) ? c.upcoming.filter(function (u) { return u && typeof u === "object"; }) : [];
         S.devices = c.devices || 0; S.lastCheck = c.lastCheck || 0;
@@ -153,7 +182,7 @@
       });
     }, 2500);
   }
-  function list(kind) { return Object.keys(S.items).map(function (k) { return S.items[k]; }).filter(function (i) { return !kind || i.kind === kind; }).sort(function (a, b) { return (b.added || 0) - (a.added || 0); }); }
+  function list(kind) { return Object.keys(S.items).map(function (k) { return S.items[k]; }).filter(function (i) { return i && typeof i === "object" && (!kind || i.kind === kind); }).sort(function (a, b) { return (b.added || 0) - (a.added || 0); }); }
   function has(id) { return !!S.items[id]; }
 
   function addItem(card, source, opts) {
@@ -275,7 +304,7 @@
       if (it.aired && it.doneCount >= it.aired) return it.next ? "Caught up · new " + fmtDate(it.next.date) : "Caught up";
       return [it.year, it.network].filter(Boolean).join(" · ");
     }
-    if (it.kind === "movie") return it.watched ? "Watched" : it.release && it.release > today() ? "Out " + fmtDate(it.release) : (it.year || "Movie");
+    if (it.kind === "movie") return it.watched ? "Watched" : ymdOk(it.release) && it.release > today() ? "Out " + fmtDate(it.release) : (it.year || "Movie");
     if (it.kind === "youtube") return it.channel || "YouTube";
     if (it.kind === "company") { var n = (it.works || []).filter(function (w) { return w.date && w.date >= today(); }).length; return n ? n + " coming up" : (it.desc || "Following"); }
     return "";
@@ -534,9 +563,9 @@
   function soon() {
     var t = today();
     var map = {};
-    (S.upcoming || []).forEach(function (u) { if (u.date >= t) map[u.itemId + "|" + u.title + "|" + u.date] = u; });
-    list("show").forEach(function (s) { if (s.next && s.next.date >= t) { var u = { date: s.next.date, at: s.next.at, itemId: s.id, title: s.title, sub: epCode(s.next) + (s.next.name ? " · " + s.next.name : ""), kind: "episode", image: s.image }; map[u.itemId + "|" + u.title + "|" + u.date] = u; } });
-    list("movie").forEach(function (m) { if (m.release && m.release >= t) { var u = { date: m.release, itemId: m.id, title: m.title, sub: "Movie release", kind: "movie", image: m.image }; map[u.itemId + "|" + u.title + "|" + u.date] = u; } });
+    (S.upcoming || []).forEach(function (u) { if (ymdOk(u.date) && u.date >= t) map[u.itemId + "|" + u.title + "|" + u.date] = u; });
+    list("show").forEach(function (s) { if (s.next && ymdOk(s.next.date) && s.next.date >= t) { var u = { date: s.next.date, at: s.next.at, itemId: s.id, title: s.title, sub: epCode(s.next) + (s.next.name ? " · " + s.next.name : ""), kind: "episode", image: s.image }; map[u.itemId + "|" + u.title + "|" + u.date] = u; } });
+    list("movie").forEach(function (m) { if (ymdOk(m.release) && m.release >= t) { var u = { date: m.release, itemId: m.id, title: m.title, sub: "Movie release", kind: "movie", image: m.image }; map[u.itemId + "|" + u.title + "|" + u.date] = u; } });
     return Object.keys(map).map(function (k) { return map[k]; }).filter(function (u) { return S.items[u.itemId]; }).sort(function (a, b) { return a.date.localeCompare(b.date) || (a.at || "").localeCompare(b.at || ""); });
   }
   function upCard(u) {

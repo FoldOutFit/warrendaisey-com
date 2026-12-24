@@ -31,10 +31,31 @@
   var schedBookings = [];
   try {
     targetCal = localStorage.getItem("wd-cal-target") || "primary";
-    secondZone = localStorage.getItem("wd-cal-zone2") || "";
-    hiddenCals = JSON.parse(localStorage.getItem("wd-cal-hidden") || "{}") || {};
+    secondZone = safeZone(localStorage.getItem("wd-cal-zone2") || "");
+    hiddenCals = readHidden(localStorage.getItem("wd-cal-hidden"));
     if (localStorage.getItem("wd-cal-hidden")) hiddenReady = true;
-  } catch (err) { hiddenCals = {}; }
+  } catch (err) { hiddenCals = {}; secondZone = ""; }
+
+  function safeZone(value) {
+    var zone = String(value || "").trim();
+    if (!zone) return "";
+    try {
+      Intl.DateTimeFormat("en-US", { timeZone: zone }).format(new Date());
+      return zone;
+    } catch (err) {
+      return "";
+    }
+  }
+  function readHidden(raw) {
+    if (!raw) return {};
+    try {
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+      return parsed;
+    } catch (err) {
+      return {};
+    }
+  }
 
   function esc(value) {
     return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
@@ -157,7 +178,13 @@
     if (!end) return clock(start);
     var startDay = L.ymd(start);
     var endDay = L.ymd(end);
-    if (startDay === endDay) return clock(start) + " – " + clock(end);
+    if (startDay === endDay) {
+      var sameDay = clock(start) + " – " + clock(end);
+      if (end.getTime() > start.getTime() && L.minutes(end) <= L.minutes(start)) {
+        sameDay += " · " + Math.round((end.getTime() - start.getTime()) / 60000) + " min";
+      }
+      return sameDay;
+    }
     return shortDate(startDay) + ", " + clock(start) + " – " + shortDate(endDay) + ", " + clock(end);
   }
   function spanOf(event, ymd) {
@@ -186,9 +213,15 @@
     days.forEach(function (ymd) {
       eventsOn(ymd).forEach(function (event) {
         if (event.allDay) return;
-        var span = spanOf(event, ymd);
-        if (!span) return;
-        spans.push(span);
+        var start = parseWhen(event.start);
+        var end = parseWhen(event.end);
+        if (!start) return;
+        var startMin = L.ymd(start) === ymd ? L.minutes(start) : 0;
+        var endMin = end && L.ymd(end) === ymd ? L.minutes(end) : 24 * 60;
+        if (end && end.getTime() > start.getTime() && endMin <= startMin) {
+          endMin = Math.min(24 * 60, startMin + Math.max(15, Math.round((end.getTime() - start.getTime()) / 60000)));
+        }
+        spans.push({ startMin: startMin, endMin: Math.max(endMin, startMin + 15) });
       });
     });
     bounds = L.hourWindow(spans, L.minutes(new Date()), days.indexOf(today) !== -1);
@@ -202,32 +235,41 @@
       if (!span) return;
       partial.push({ event: event, start: span.startMin, end: span.endMin });
     });
-    var rows = bounds.endHour - bounds.startHour;
-    var spanMin = rows * 60;
+    var win = L.hourTicks(ymd, bounds.startHour, bounds.endHour);
+    var rows = win.ticks.length;
+    var spanMs = Math.max(1, win.endMs - win.startMs);
     var placed = L.place(partial);
     var blocks = placed.map(function (item) {
       var event = item.event;
       var color = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(event.color || "") ? event.color : "#c4553a";
-      var top = Math.max(0, Math.min(100, (item.start - bounds.startHour * 60) / spanMin * 100));
-      var height = Math.max(3.2, Math.min(100 - top, (item.end - item.start) / spanMin * 100));
+      var start = parseWhen(event.start);
+      var end = parseWhen(event.end);
+      var dayStart = L.instant(ymd, 0, 0).getTime();
+      var dayEnd = L.instant(L.addDays(ymd, 1), 0, 0).getTime();
+      var rawStart = start ? start.getTime() : win.startMs;
+      var rawEnd = end && end.getTime() > rawStart ? end.getTime() : rawStart + 60 * 60 * 1000;
+      var startMs = Math.max(rawStart, dayStart, win.startMs);
+      var endMs = Math.min(rawEnd, dayEnd, win.endMs);
+      if (endMs <= startMs) endMs = Math.min(win.endMs, startMs + 15 * 60 * 1000);
+      var top = Math.max(0, Math.min(100, (startMs - win.startMs) / spanMs * 100));
+      var height = Math.max(3.2, Math.min(100 - top, (endMs - startMs) / spanMs * 100));
       var width = 100 / item.cols;
       var left = item.col * width;
       return '<button type="button" class="event block" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" style="top:' + top.toFixed(3) + "%;height:" + height.toFixed(3) + "%;left:" + left.toFixed(3) + "%;width:calc(" + width.toFixed(3) + "% - 0.35rem);border-left-color:" + esc(color) + '">' +
         "<b>" + esc(event.title || "(no title)") + "</b><span>" + esc(whenText(event)) + "</span></button>";
     }).join("");
     var ticks = "";
-    for (var h = bounds.startHour; h < bounds.endHour; h++) {
-      var label = L.instant(ymd, h, 0).toLocaleTimeString("en-US", { timeZone: L.TZ, hour: "numeric" });
+    win.ticks.forEach(function (tick) {
       var extra = "";
       if (secondZone) {
-        extra = '<time class="zone2">' + esc(L.instant(ymd, h, 0).toLocaleTimeString("en-US", { timeZone: secondZone, hour: "numeric" })) + "</time>";
+        extra = '<time class="zone2">' + esc(new Date(tick.ms).toLocaleTimeString("en-US", { timeZone: secondZone, hour: "numeric" })) + "</time>";
       }
-      ticks += '<div class="tick">' + extra + "<time>" + esc(label) + "</time></div>";
-    }
+      ticks += '<div class="tick">' + extra + "<time>" + esc(tick.label) + "</time></div>";
+    });
     return '<div class="day-main">' +
       (banner.length ? '<div class="all-day">' + banner.map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>" : "") +
       '<div class="grid ' + (showAxis ? "has-axis" : "no-axis") + (secondZone ? " has-zone2" : "") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
-      '</div><div class="canvas" style="--rows:' + rows + '" data-start="' + bounds.startHour + '" data-end="' + bounds.endHour + '">' + blocks + "</div></div></div>";
+      '</div><div class="canvas" style="--rows:' + rows + '" data-start="' + bounds.startHour + '" data-end="' + bounds.endHour + '" data-start-ms="' + win.startMs + '" data-end-ms="' + win.endMs + '">' + blocks + "</div></div></div>";
   }
   function paintBody() {
     if (searchQuery) return searchHtml();
@@ -405,7 +447,7 @@
     });
     var zonePick = document.getElementById("zone2");
     if (zonePick) zonePick.addEventListener("change", function () {
-      secondZone = zonePick.value;
+      secondZone = safeZone(zonePick.value);
       try { localStorage.setItem("wd-cal-zone2", secondZone); } catch (err) {}
       render();
     });
@@ -1055,9 +1097,9 @@
     if (!canvases.length) return false;
     var shown = false;
     Array.prototype.forEach.call(canvases, function (grid) {
-      var startHour = Number(grid.dataset.start);
-      var endHour = Number(grid.dataset.end);
-      var top = (L.minutes(now) - startHour * 60) / ((endHour - startHour) * 60) * 100;
+      var startMs = Number(grid.dataset.startMs);
+      var endMs = Number(grid.dataset.endMs);
+      var top = endMs > startMs ? (now.getTime() - startMs) / (endMs - startMs) * 100 : -1;
       if (top < 0 || top > 100) return;
       var bar = document.createElement("div");
       bar.className = "now-bar";
@@ -1279,7 +1321,10 @@
   var DEVICE_NOTE = "Saved on this device, syncs once the server update is live";
   function workerMissing(res) { return !!(res && (res.status === 404 || res.status === 503)); }
   function loadJson(key) {
-    try { return JSON.parse(localStorage.getItem(key) || "[]") || []; } catch (e) { return []; }
+    try {
+      var parsed = JSON.parse(localStorage.getItem(key) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) { return []; }
   }
   function saveLocalSched() {
     try {

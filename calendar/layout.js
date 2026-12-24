@@ -73,8 +73,10 @@
     var y = Number(bits[0]);
     var m = Number(bits[1]);
     var d = Number(bits[2]);
-    var dt = new Date(Date.UTC(y, m - 1, d, hour || 0, minute || 0, 0));
-    var want = Date.UTC(y, m - 1, d, hour || 0, minute || 0, 0);
+    var wantHour = hour || 0;
+    var wantMin = minute || 0;
+    var dt = new Date(Date.UTC(y, m - 1, d, wantHour, wantMin, 0));
+    var want = Date.UTC(y, m - 1, d, wantHour, wantMin, 0);
     for (var i = 0; i < 4; i++) {
       var part = parts(dt);
       var got = Date.UTC(Number(part.year), Number(part.month) - 1, Number(part.day), Number(part.hour), Number(part.minute), Number(part.second));
@@ -82,7 +84,45 @@
       if (diff === 0) return dt;
       dt = new Date(dt.getTime() + diff);
     }
+    var landed = parts(dt);
+    if (Number(landed.year) === y && Number(landed.month) === m && Number(landed.day) === d &&
+        Number(landed.hour) === wantHour && Number(landed.minute) === wantMin) {
+      return dt;
+    }
+    // Spring-forward gap: that clock time does not exist. Use the first real minute after the jump.
+    var probe = new Date(Date.UTC(y, m - 1, d, 5, 0, 0));
+    for (var step = 0; step < 36 * 60; step++) {
+      var seen = parts(probe);
+      if (ymd(probe) === ymdStr) {
+        var seenMin = Number(seen.hour) * 60 + Number(seen.minute);
+        if (seenMin >= wantHour * 60 + wantMin) return probe;
+      }
+      probe = new Date(probe.getTime() + 60000);
+    }
     return dt;
+  }
+
+  function clockHourMs(ymdStr, hour) {
+    if (hour <= 0) return instant(ymdStr, 0, 0).getTime();
+    if (hour >= 24) return instant(addDays(ymdStr, 1), 0, 0).getTime();
+    var dt = instant(ymdStr, hour, 0);
+    if (Number(parts(dt).hour) === hour && ymd(dt) === ymdStr) return dt.getTime();
+    return clockHourMs(ymdStr, hour - 1) + 3600000;
+  }
+
+  function hourTicks(ymdStr, startHour, endHour) {
+    var startMs = clockHourMs(ymdStr, startHour);
+    var endMs = clockHourMs(ymdStr, endHour);
+    if (endMs <= startMs) endMs = startMs + 3600000;
+    var ticks = [];
+    for (var t = startMs; t < endMs - 1000; t += 3600000) {
+      ticks.push({
+        ms: t,
+        label: new Date(t).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric" })
+      });
+    }
+    if (!ticks.length) ticks.push({ ms: startMs, label: new Date(startMs).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric" }) });
+    return { startMs: startMs, endMs: endMs, ticks: ticks };
   }
 
   function addDays(ymdStr, n) {
@@ -117,9 +157,9 @@
     var s = Math.max(startMs, dayStart);
     var e = Math.min(end, dayEnd);
     if (e <= s) return null;
-    var startMin = s <= dayStart + 1000 ? 0 : minutes(new Date(s));
-    var endMin = e >= dayEnd - 1000 ? 24 * 60 : minutes(new Date(e));
-    if (endMin <= startMin) endMin = Math.min(24 * 60, startMin + 15);
+    var startMin = (s - dayStart) / 60000;
+    var endMin = (e - dayStart) / 60000;
+    if (endMin <= startMin) endMin = startMin + 15;
     return { startMin: startMin, endMin: endMin };
   }
 
@@ -150,6 +190,7 @@
     ymd: ymd,
     minutes: minutes,
     instant: instant,
+    hourTicks: hourTicks,
     addDays: addDays,
     weekStart: weekStart,
     label: label,

@@ -1,16 +1,23 @@
-var CACHE = "wd-watch-v19";
+var CACHE = "wd-watch-v20";
 var SHELL = [
   "/watch/",
   "/watch/index.html",
   "/watch/app.css?v=16",
-  "/watch/app.js?v=14",
+  "/watch/app.js?v=15",
   "/watch/favicon.svg",
   "/watch/favicon.ico",
   "/watch/apple-touch-icon.png",
   "/watch/icon-192.png",
   "/watch/icon-512.png",
   "/watch/icon-maskable-512.png",
-  "/watch/manifest.webmanifest"
+  "/watch/manifest.webmanifest",
+  "/private/theme.css?v=3",
+  "/private/gate.css?v=3",
+  "/private/gate.js?v=3",
+  "/private/api.js?v=2",
+  "/private/push.js?v=1",
+  "/private/pwa.js?v=3",
+  "/assistant/crypto.js?v=2"
 ];
 var STATIC = /\.(?:css|js|png|svg|ico|webmanifest)$/;
 self.addEventListener("install", function (event) {
@@ -26,13 +33,19 @@ self.addEventListener("fetch", function (event) {
   if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.indexOf("/assistant/") === 0) return;
+  if (url.pathname.indexOf("/assistant/") === 0 && url.pathname !== "/assistant/crypto.js") return;
   if (/\/sw\.js$/.test(url.pathname)) return;
-  var shell = url.pathname.indexOf("/watch/") === 0;
+  var shell = url.pathname.indexOf("/watch/") === 0 || SHELL.indexOf(url.pathname + url.search) !== -1 || SHELL.indexOf(url.pathname) !== -1;
   if (!shell && !STATIC.test(url.pathname)) return;
   event.respondWith(caches.open(CACHE).then(function (cache) {
     return fetch(req).then(function (res) { if (res && res.ok) cache.put(req, res.clone()); return res; })
-      .catch(function () { return cache.match(req).then(function (hit) { return hit || cache.match("/watch/"); }); });
+      .catch(function () {
+        return cache.match(req).then(function (hit) {
+          if (hit) return hit;
+          if (req.mode === "navigate") return cache.match("/watch/");
+          return new Response("Offline.", { status: 503, headers: { "Content-Type": "text/plain" } });
+        });
+      });
   }));
 });
 self.addEventListener("push", function (event) {

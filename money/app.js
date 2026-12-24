@@ -104,8 +104,10 @@
   }
 
   function fmtMoney(n) {
-    var v = Number(n || 0);
-    return "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    var v = Number(n);
+    if (!Number.isFinite(v)) v = 0;
+    var sign = v < 0 ? "-" : "";
+    return sign + "$" + Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
   function todayStr() {
@@ -792,7 +794,7 @@
         '<td>' + (acct ? '<span class="m-pill"><span class="m-acct-dot" style="width:7px;height:7px;background:' + safeColor(acct.color) + '"></span>' + esc(acct.name) + '</span>' : '<span style="color:var(--m-muted);font-size:12px">Unassigned</span>') + '</td>' +
         '<td><select class="m-inline-select" data-recat-tx="' + esc(t.id) + '" aria-label="Category">' + catOptsForRow(t.category) + '</select></td>' +
         '<td><span class="m-pill">' + esc(t.source) + '</span></td>' +
-        '<td class="m-tx-amt ' + esc(t.type) + '">' + sign + fmtMoney(t.amount) + '</td>' +
+        '<td class="m-tx-amt ' + esc(t.type) + '">' + sign + fmtMoney(Math.abs(Number(t.amount) || 0)) + '</td>' +
         '<td style="white-space:nowrap"><button type="button" class="m-btn m-btn-sm" data-edit-tx="' + esc(t.id) + '">Edit</button> <button type="button" class="m-btn m-btn-sm m-btn-danger" data-del-tx="' + esc(t.id) + '">Del</button></td>' +
         '</tr>';
     }).join("");
@@ -803,7 +805,7 @@
       return '<div class="m-tx-mcard">' +
         '<div class="m-tx-mcard-top">' +
         '<div><strong>' + esc(t.merchant) + '</strong><div style="font-size:12px;color:var(--m-muted)">' + esc(t.date) + (acct ? ' · ' + esc(acct.name) : ' · Unassigned') + ' · ' + esc(t.source) + '</div></div>' +
-        '<div class="m-tx-amt ' + esc(t.type) + '">' + sign + fmtMoney(t.amount) + '</div>' +
+        '<div class="m-tx-amt ' + esc(t.type) + '">' + sign + fmtMoney(Math.abs(Number(t.amount) || 0)) + '</div>' +
         '</div>' +
         (t.notes ? '<div style="font-size:12px;color:var(--m-muted)">' + esc(t.notes) + '</div>' : '') +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">' +

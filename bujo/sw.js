@@ -1,17 +1,23 @@
 /* Offline-friendly shell cache for /bujo/. Never caches encrypted briefings or worker API calls. */
-var CACHE = "wd-bujo-v12";
+var CACHE = "wd-bujo-v13";
 var SHELL = [
   "/bujo/",
   "/bujo/index.html",
   "/bujo/app.css?v=10",
-  "/bujo/app.js?v=11",
+  "/bujo/app.js?v=12",
   "/bujo/favicon.svg",
   "/bujo/favicon.ico",
   "/bujo/apple-touch-icon.png",
   "/bujo/icon-192.png",
   "/bujo/icon-512.png",
   "/bujo/icon-maskable-512.png",
-  "/bujo/manifest.webmanifest"
+  "/bujo/manifest.webmanifest",
+  "/private/theme.css?v=3",
+  "/private/gate.css?v=3",
+  "/private/gate.js?v=3",
+  "/private/api.js?v=2",
+  "/private/pwa.js?v=3",
+  "/assistant/crypto.js?v=2"
 ];
 
 self.addEventListener("install", function (e) {
@@ -29,7 +35,8 @@ self.addEventListener("fetch", function (e) {
   if (req.method !== "GET") return;
   var url = new URL(req.url);
   if (url.origin !== location.origin) return;
-  if (url.pathname.indexOf("/bujo/") !== 0) return;
+  var shell = url.pathname.indexOf("/bujo/") === 0 || SHELL.indexOf(url.pathname + url.search) !== -1 || SHELL.indexOf(url.pathname) !== -1;
+  if (!shell) return;
   e.respondWith(
     fetch(req).then(function (res) {
       if (res && res.ok) {
@@ -38,7 +45,11 @@ self.addEventListener("fetch", function (e) {
       }
       return res;
     }).catch(function () {
-      return caches.match(req).then(function (hit) { return hit || caches.match("/bujo/"); });
+      return caches.match(req).then(function (hit) {
+        if (hit) return hit;
+        if (req.mode === "navigate") return caches.match("/bujo/");
+        return new Response("Offline.", { status: 503, headers: { "Content-Type": "text/plain" } });
+      });
     })
   );
 });

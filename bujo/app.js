@@ -899,20 +899,34 @@
     } catch (e) {}
   }
 
+  function cleanPage(page) {
+    if (!page || typeof page !== "object" || !page.id) return null;
+    page.sections = Array.isArray(page.sections) ? page.sections.filter(function (sec) { return sec && typeof sec === "object"; }) : [];
+    page.stickers = Array.isArray(page.stickers) ? page.stickers.filter(function (item) { return item && typeof item === "object"; }) : [];
+    page.textBoxes = Array.isArray(page.textBoxes) ? page.textBoxes.filter(function (item) { return item && typeof item === "object"; }) : [];
+    page.media = Array.isArray(page.media) ? page.media.filter(function (item) { return item && typeof item === "object"; }) : [];
+    page.strokes = Array.isArray(page.strokes) ? page.strokes : [];
+    if (typeof page.title !== "string") page.title = page.title == null ? "" : String(page.title);
+    if (typeof page.date !== "string") page.date = "";
+    return page;
+  }
+
   function loadLocal() {
     try {
       var raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return false;
       var parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.pages) && parsed.pages.length) {
-        S.pages = parsed.pages.slice().sort(function (a, b) {
-          var ac = (a && a.createdAt) || 0;
-          var bc = (b && b.createdAt) || 0;
+        S.pages = parsed.pages.map(cleanPage).filter(Boolean).sort(function (a, b) {
+          var ac = Number(a.createdAt) || 0;
+          var bc = Number(b.createdAt) || 0;
           if (ac !== bc) return ac - bc;
-          return String((a && a.id) || "").localeCompare(String((b && b.id) || ""));
+          return String(a.id || "").localeCompare(String(b.id || ""));
         });
-        S.deleted = parsed.deleted || {};
+        if (!S.pages.length) return false;
+        S.deleted = parsed.deleted && typeof parsed.deleted === "object" && !Array.isArray(parsed.deleted) ? parsed.deleted : {};
         S.activeId = parsed.activeId || S.pages[0].id;
+        if (!S.pages.some(function (page) { return page.id === S.activeId; })) S.activeId = S.pages[0].id;
         return true;
       }
     } catch (e) {}
