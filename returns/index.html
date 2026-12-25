@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Amazon Returns Checklist</title>
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="same-origin">
+  <meta name="theme-color" content="#1a2332">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Returns">
+  <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./styles.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#list">Skip to items</a>
+
+  <header class="top" id="top">
+    <div class="top-row">
+      <div class="brand">
+        <p class="kicker">Unlisted checklist</p>
+        <h1>Amazon Returns</h1>
+      </div>
+      <button type="button" class="btn btn-ghost" id="backup-btn" aria-haspopup="dialog">Backup / Restore</button>
+    </div>
+    <div class="progress-block" aria-live="polite">
+      <div class="progress-stats">
+        <strong id="progress-count">0 / 113</strong>
+        <span id="progress-money">$0.00 returned · $4,668.64 remaining</span>
+      </div>
+      <div class="bar" role="progressbar" id="progress-bar" aria-valuemin="0" aria-valuemax="113" aria-valuenow="0" aria-label="Items returned">
+        <span id="progress-fill"></span>
+      </div>
+    </div>
+    <div class="tabs" role="tablist" aria-label="Checklist views">
+      <button type="button" class="tab is-active" role="tab" id="tab-returns" aria-selected="true" aria-controls="panel-returns">Returns</button>
+      <button type="button" class="tab" role="tab" id="tab-skip" aria-selected="false" aria-controls="panel-skip">Not Returning</button>
+    </div>
+    <div class="tools" id="tools">
+      <label class="search">
+        <span class="sr-only">Search by item number, product name, or order number</span>
+        <input type="search" id="search" placeholder="Search #, name, or order" autocomplete="off" enterkeyhint="search">
+      </label>
+      <div class="pills" id="pills" role="toolbar" aria-label="Filters">
+        <button type="button" class="pill is-active" data-filter="all">All</button>
+        <button type="button" class="pill" data-filter="todo">To Do</button>
+        <button type="button" class="pill" data-filter="checked">Checked Off</button>
+        <button type="button" class="pill" data-filter="wholefoods">Whole Foods</button>
+        <button type="button" class="pill" data-filter="ups">UPS Store</button>
+        <button type="button" class="pill" data-filter="kohls">Kohl's</button>
+        <button type="button" class="pill" data-filter="nolabel">Print Label / No QR</button>
+        <button type="button" class="pill" data-filter="pastdue">Past Due (#80–#87)</button>
+        <button type="button" class="pill" data-filter="shared">Shared QR</button>
+      </div>
+      <p class="match-count" id="match-count">113 items · $4,668.64</p>
+    </div>
+  </header>
+
+  <main id="list">
+    <section id="panel-returns" role="tabpanel" aria-labelledby="tab-returns">
+      <div class="table-head" aria-hidden="true">
+        <span>Done</span>
+        <span>#</span>
+        <span>Photo</span>
+        <span>Item</span>
+        <span>Cost</span>
+        <span>Drop-off</span>
+        <span>QR</span>
+      </div>
+      <div id="items" class="items"></div>
+      <p class="empty" id="empty-returns" hidden>No items match this search or filter.</p>
+    </section>
+
+    <section id="panel-skip" role="tabpanel" aria-labelledby="tab-skip" hidden>
+      <div class="skip-intro">
+        <h2>Not returning</h2>
+        <p>These 7 items from order <strong>111-4263999-8660209</strong> were never delivered, so they are not part of the 113-item return list.</p>
+      </div>
+      <div id="skip-items" class="items skip-list"></div>
+    </section>
+  </main>
+
+  <div class="modal" id="qr-modal" hidden>
+    <div class="modal-backdrop" data-close-qr></div>
+    <div class="qr-sheet" role="dialog" aria-modal="true" aria-labelledby="qr-title">
+      <button type="button" class="modal-close" data-close-qr aria-label="Close QR code">Close</button>
+      <p class="qr-kicker" id="qr-kicker">Scan this code</p>
+      <h2 id="qr-title">Item</h2>
+      <p class="qr-meta" id="qr-dropoff"></p>
+      <p class="qr-meta" id="qr-order"></p>
+      <div class="qr-stage" id="qr-stage">
+        <img id="qr-image" alt="Return QR code">
+        <p class="qr-missing" id="qr-missing" hidden></p>
+      </div>
+      <label class="mark-toggle">
+        <input type="checkbox" id="qr-mark">
+        <span>Mark Returned</span>
+      </label>
+      <div class="package" id="qr-package" hidden>
+        <h3>This package</h3>
+        <p class="package-note" id="qr-package-note"></p>
+        <button type="button" class="btn btn-primary" id="qr-check-all">Check off all in this package</button>
+        <ul id="qr-package-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="backup-modal" hidden>
+    <div class="modal-backdrop" data-close-backup></div>
+    <div class="backup-sheet" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+      <button type="button" class="modal-close" data-close-backup aria-label="Close backup">Close</button>
+      <h2 id="backup-title">Backup / Restore</h2>
+      <p>Copy this JSON to another device, or paste a backup and restore. Checked item numbers persist in this browser automatically.</p>
+      <label class="backup-label" for="backup-text">Checked numbers</label>
+      <textarea id="backup-text" rows="6" spellcheck="false"></textarea>
+      <div class="backup-actions">
+        <button type="button" class="btn btn-primary" id="backup-copy">Copy backup</button>
+        <button type="button" class="btn" id="backup-download">Download JSON</button>
+        <button type="button" class="btn" id="backup-restore">Restore pasted list</button>
+      </div>
+      <p class="backup-status" id="backup-status" role="status"></p>
+    </div>
+  </div>
+</body>
+</html>
