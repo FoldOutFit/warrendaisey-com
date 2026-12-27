@@ -24,7 +24,7 @@
       </div>
       <button type="button" class="btn btn-ghost" id="backup-btn" aria-haspopup="dialog">Backup / Restore</button>
     </div>
-    <div class="progress-block" aria-live="polite">
+    <div class="progress-block" id="progress-block" aria-live="polite">
       <div class="progress-stats">
         <strong id="progress-count">0 / 113</strong>
         <span id="progress-money">$0.00 returned · $4,668.64 remaining</span>
@@ -34,7 +34,8 @@
       </div>
     </div>
     <div class="tabs" role="tablist" aria-label="Checklist views">
-      <button type="button" class="tab is-active" role="tab" id="tab-returns" aria-selected="true" aria-controls="panel-returns">Returns</button>
+      <button type="button" class="tab is-active" role="tab" id="tab-returns" aria-selected="true" aria-controls="panel-returns">Browse</button>
+      <button type="button" class="tab" role="tab" id="tab-mylist" aria-selected="false" aria-controls="panel-mylist">My List (<span id="tab-list-count">0</span>)</button>
       <button type="button" class="tab" role="tab" id="tab-skip" aria-selected="false" aria-controls="panel-skip">Not Returning</button>
     </div>
     <div class="tools" id="tools">
@@ -53,7 +54,16 @@
         <button type="button" class="pill" data-filter="pastdue">Past Due (#80–#87)</button>
         <button type="button" class="pill" data-filter="shared">Shared QR</button>
       </div>
+      <div class="list-tools">
+        <button type="button" class="btn btn-small" id="add-visible">Add All Visible</button>
+        <button type="button" class="btn btn-small" id="clear-list">Clear List</button>
+      </div>
       <p class="match-count" id="match-count">113 items · $4,668.64</p>
+    </div>
+    <div class="mylist-tools" id="mylist-tools" hidden>
+      <button type="button" class="btn btn-small" id="back-browse">All items</button>
+      <button type="button" class="btn btn-small" id="clear-list-view">Clear List</button>
+      <p class="match-count" id="mylist-count">0 items in My List</p>
     </div>
   </header>
 
@@ -66,10 +76,15 @@
         <span>Item</span>
         <span>Cost</span>
         <span>Drop-off</span>
-        <span>QR</span>
+        <span>QR / List</span>
       </div>
       <div id="items" class="items"></div>
       <p class="empty" id="empty-returns" hidden>No items match this search or filter.</p>
+    </section>
+
+    <section id="panel-mylist" role="tabpanel" aria-labelledby="tab-mylist" hidden>
+      <div id="mylist-items" class="drop-list"></div>
+      <p class="empty" id="empty-mylist" hidden>My List is empty. Browse items and tap + Add to List.</p>
     </section>
 
     <section id="panel-skip" role="tabpanel" aria-labelledby="tab-skip" hidden>
@@ -80,6 +95,10 @@
       <div id="skip-items" class="items skip-list"></div>
     </section>
   </main>
+
+  <div class="list-bar" id="list-bar">
+    <button type="button" class="list-bar-btn" id="open-mylist">My List (0)</button>
+  </div>
 
   <div class="modal" id="qr-modal" hidden>
     <div class="modal-backdrop" data-close-qr></div>
@@ -93,7 +112,7 @@
         <img id="qr-image" alt="Return QR code">
         <p class="qr-missing" id="qr-missing" hidden></p>
       </div>
-      <label class="mark-toggle">
+      <label class="mark-toggle" id="qr-mark-wrap">
         <input type="checkbox" id="qr-mark">
         <span>Mark Returned</span>
       </label>
@@ -111,9 +130,9 @@
     <div class="backup-sheet" role="dialog" aria-modal="true" aria-labelledby="backup-title">
       <button type="button" class="modal-close" data-close-backup aria-label="Close backup">Close</button>
       <h2 id="backup-title">Backup / Restore</h2>
-      <p>Copy this JSON to another device, or paste a backup and restore. Checked item numbers persist in this browser automatically.</p>
-      <label class="backup-label" for="backup-text">Checked numbers</label>
-      <textarea id="backup-text" rows="6" spellcheck="false"></textarea>
+      <p>Copy this JSON to another device, or paste a backup and restore. Checked items and My List persist in this browser automatically.</p>
+      <label class="backup-label" for="backup-text">Checked numbers and My List</label>
+      <textarea id="backup-text" rows="8" spellcheck="false"></textarea>
       <div class="backup-actions">
         <button type="button" class="btn btn-primary" id="backup-copy">Copy backup</button>
         <button type="button" class="btn" id="backup-download">Download JSON</button>

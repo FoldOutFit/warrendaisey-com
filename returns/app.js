@@ -1,11 +1,14 @@
 (function () {
-  const STORAGE_KEY = "wd-amazon-returns-checked";
+  const CHECKED_KEY = "wd-amazon-returns-checked";
+  const LIST_KEY = "wd-amazon-returns-mylist";
   const TOTAL_FALLBACK = 4668.64;
 
   const els = {
     items: document.getElementById("items"),
     skipItems: document.getElementById("skip-items"),
+    mylistItems: document.getElementById("mylist-items"),
     empty: document.getElementById("empty-returns"),
+    emptyList: document.getElementById("empty-mylist"),
     search: document.getElementById("search"),
     pills: document.getElementById("pills"),
     matchCount: document.getElementById("match-count"),
@@ -13,12 +16,24 @@
     progressMoney: document.getElementById("progress-money"),
     progressBar: document.getElementById("progress-bar"),
     progressFill: document.getElementById("progress-fill"),
+    progressBlock: document.getElementById("progress-block"),
     tabReturns: document.getElementById("tab-returns"),
+    tabList: document.getElementById("tab-mylist"),
     tabSkip: document.getElementById("tab-skip"),
+    tabListCount: document.getElementById("tab-list-count"),
     panelReturns: document.getElementById("panel-returns"),
+    panelList: document.getElementById("panel-mylist"),
     panelSkip: document.getElementById("panel-skip"),
     tools: document.getElementById("tools"),
+    mylistTools: document.getElementById("mylist-tools"),
+    mylistCount: document.getElementById("mylist-count"),
+    addVisible: document.getElementById("add-visible"),
+    clearList: document.getElementById("clear-list"),
+    clearListView: document.getElementById("clear-list-view"),
+    backBrowse: document.getElementById("back-browse"),
+    openMyList: document.getElementById("open-mylist"),
     qrModal: document.getElementById("qr-modal"),
+    qrSheet: document.querySelector("#qr-modal .qr-sheet"),
     qrTitle: document.getElementById("qr-title"),
     qrDropoff: document.getElementById("qr-dropoff"),
     qrOrder: document.getElementById("qr-order"),
@@ -40,10 +55,12 @@
 
   let data = { items: [], not_returning: [], shared_qr_groups: [], total_cost: TOTAL_FALLBACK };
   let checked = new Set();
+  let myList = [];
   let filter = "all";
   let query = "";
   let activeTab = "returns";
   let modalItem = null;
+  let cleanScan = false;
 
   function money(n) {
     return Number(n || 0).toLocaleString("en-US", { style: "currency", currency: "USD" });
@@ -57,24 +74,65 @@
     return data.items.find((item) => item.number === n);
   }
 
+  function validNumbers(list) {
+    const seen = new Set();
+    const out = [];
+    (list || []).forEach((value) => {
+      const n = Number(value);
+      if (n >= 1 && n <= 113 && !seen.has(n)) {
+        seen.add(n);
+        out.push(n);
+      }
+    });
+    return out;
+  }
+
   function loadChecked() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(CHECKED_KEY);
       if (!raw) return new Set();
       const parsed = JSON.parse(raw);
       const list = Array.isArray(parsed) ? parsed : parsed.checked;
-      return new Set((list || []).map(Number).filter((n) => n >= 1 && n <= 113));
+      return new Set(validNumbers(list));
     } catch (err) {
       return new Set();
     }
   }
 
+  function loadList() {
+    try {
+      const raw = localStorage.getItem(LIST_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : parsed.list;
+      return validNumbers(list);
+    } catch (err) {
+      return [];
+    }
+  }
+
   function saveChecked() {
-    const payload = {
-      checked: Array.from(checked).sort((a, b) => a - b),
-      savedAt: new Date().toISOString(),
-    };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    localStorage.setItem(
+      CHECKED_KEY,
+      JSON.stringify({
+        checked: Array.from(checked).sort((a, b) => a - b),
+        savedAt: new Date().toISOString(),
+      })
+    );
+  }
+
+  function saveList() {
+    localStorage.setItem(
+      LIST_KEY,
+      JSON.stringify({
+        list: myList.slice(),
+        savedAt: new Date().toISOString(),
+      })
+    );
+  }
+
+  function inList(num) {
+    return myList.includes(num);
   }
 
   function setChecked(num, on) {
@@ -87,8 +145,34 @@
     if (modalItem) renderModal(modalItem);
   }
 
-  function toggleChecked(num) {
-    setChecked(num, !checked.has(num));
+  function setListed(num, on) {
+    if (on && !inList(num)) myList.push(num);
+    if (!on) myList = myList.filter((n) => n !== num);
+    saveList();
+    syncListButton(num);
+    updateListChrome();
+    if (activeTab === "mylist") renderMyList();
+  }
+
+  function toggleListed(num) {
+    setListed(num, !inList(num));
+  }
+
+  function addVisible() {
+    visibleItems().forEach((item) => {
+      if (!inList(item.number)) myList.push(item.number);
+    });
+    saveList();
+    data.items.forEach((item) => syncListButton(item.number));
+    updateListChrome();
+  }
+
+  function clearList() {
+    myList = [];
+    saveList();
+    data.items.forEach((item) => syncListButton(item.number));
+    updateListChrome();
+    if (activeTab === "mylist") renderMyList();
   }
 
   function groupNumbers(item) {
@@ -152,6 +236,13 @@
     els.progressFill.style.width = (total ? (done.length / total) * 100 : 0) + "%";
   }
 
+  function updateListChrome() {
+    const n = myList.length;
+    els.tabListCount.textContent = String(n);
+    els.openMyList.textContent = "My List (" + n + ")";
+    els.mylistCount.textContent = n + (n === 1 ? " item in My List" : " items in My List");
+  }
+
   function applyFilters() {
     const visible = new Set(visibleItems().map((item) => item.number));
     let shownCost = 0;
@@ -173,6 +264,18 @@
     card.classList.toggle("is-checked", on);
     const box = card.querySelector(".item-check");
     if (box) box.checked = on;
+  }
+
+  function syncListButton(num) {
+    const card = document.getElementById("item-" + num);
+    if (!card) return;
+    const on = inList(num);
+    card.classList.toggle("is-listed", on);
+    const btn = card.querySelector("[data-list]");
+    if (!btn) return;
+    btn.classList.toggle("is-in", on);
+    btn.textContent = on ? "✓ In List" : "+ Add to List";
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
   }
 
   function escapeHtml(value) {
@@ -203,11 +306,13 @@
         const photo = "./" + (item.photo_file || "photos/" + pad(item.number) + ".jpg");
         const qr = item.qr_file ? "./" + item.qr_file : "";
         const checkedAttr = checked.has(item.number) ? " checked" : "";
+        const listed = inList(item.number);
         const classes = [
           "card",
           checked.has(item.number) ? "is-checked" : "",
           item.past_due ? "is-past" : "",
           item.shared_qr_with && item.shared_qr_with.length ? "is-shared" : "",
+          listed ? "is-listed" : "",
         ]
           .filter(Boolean)
           .join(" ");
@@ -278,7 +383,69 @@
           "</p></div>" +
           '<div class="actions">' +
           qrAction +
+          '<button type="button" class="list-btn' +
+          (listed ? " is-in" : "") +
+          '" data-list="' +
+          item.number +
+          '" aria-pressed="' +
+          (listed ? "true" : "false") +
+          '">' +
+          (listed ? "✓ In List" : "+ Add to List") +
+          "</button>" +
           "</div>" +
+          "</article>"
+        );
+      })
+      .join("");
+  }
+
+  function sharedInList(item) {
+    if (!item.shared_qr_with || !item.shared_qr_with.length) return [];
+    return item.shared_qr_with.filter((n) => inList(n));
+  }
+
+  function renderMyList() {
+    const rows = myList.map(itemByNumber).filter(Boolean);
+    els.emptyList.hidden = rows.length !== 0;
+    els.mylistItems.innerHTML = rows
+      .map((item) => {
+        const photo = "./" + (item.photo_file || "photos/" + pad(item.number) + ".jpg");
+        const siblings = sharedInList(item);
+        const share =
+          siblings.length > 0
+            ? '<span class="drop-share">Shared QR with ' + siblings.map((n) => "#" + n).join(", ") + "</span>"
+            : "";
+        const qrBlock = item.qr_file
+          ? '<button type="button" class="drop-qr" data-qr="' +
+            item.number +
+            '" data-clean="1" aria-label="Enlarge QR for item #' +
+            item.number +
+            '"><img src="./' +
+            item.qr_file +
+            '" alt="QR code for ' +
+            escapeHtml(item.name) +
+            '"></button>'
+          : '<p class="drop-noqr">No QR code (print label)</p>';
+        return (
+          '<article class="drop-card" data-list-item="' +
+          item.number +
+          '">' +
+          '<img class="drop-photo" src="' +
+          photo +
+          '" alt="">' +
+          '<div class="drop-info"><span class="drop-num">#' +
+          item.number +
+          '</span><p class="drop-name">' +
+          escapeHtml(item.name) +
+          "</p>" +
+          share +
+          "</div>" +
+          qrBlock +
+          '<button type="button" class="drop-remove" data-remove="' +
+          item.number +
+          '" aria-label="Remove item #' +
+          item.number +
+          ' from My List">×</button>' +
           "</article>"
         );
       })
@@ -309,7 +476,7 @@
           '</p><p class="order">Order ' +
           escapeHtml(row.order) +
           "</p></div>" +
-          '<strong>' +
+          "<strong>" +
           money(row.cost) +
           "</strong>" +
           "</article>"
@@ -321,6 +488,7 @@
   function renderModal(item) {
     modalItem = item;
     const group = groupNumbers(item);
+    els.qrSheet.classList.toggle("clean-scan", cleanScan);
     els.qrTitle.textContent = "#" + item.number + " · " + item.name;
     els.qrDropoff.textContent = item.dropoff_and_deadline || "";
     els.qrOrder.textContent = "Order " + item.order + " · " + money(item.cost);
@@ -334,9 +502,9 @@
       els.qrImage.hidden = true;
       els.qrImage.removeAttribute("src");
       els.qrMissing.hidden = false;
-      els.qrMissing.textContent = item.qr_note || "No QR code for this item. Print the return label instead.";
+      els.qrMissing.textContent = "No QR code (print label)";
     }
-    if (group.length > 1) {
+    if (!cleanScan && group.length > 1) {
       els.qrPackage.hidden = false;
       els.qrPackageNote.textContent =
         "Shared QR with " + group.filter((n) => n !== item.number).map((n) => "#" + n).join(", ");
@@ -366,9 +534,10 @@
     }
   }
 
-  function openQr(num) {
+  function openQr(num, clean) {
     const item = itemByNumber(num);
     if (!item) return;
+    cleanScan = Boolean(clean);
     renderModal(item);
     els.qrModal.hidden = false;
     document.body.style.overflow = "hidden";
@@ -379,12 +548,15 @@
     els.qrModal.hidden = true;
     document.body.style.overflow = "";
     modalItem = null;
+    cleanScan = false;
+    els.qrSheet.classList.remove("clean-scan");
   }
 
   function backupPayload() {
     return JSON.stringify(
       {
         checked: Array.from(checked).sort((a, b) => a - b),
+        list: myList.slice(),
         savedAt: new Date().toISOString(),
       },
       null,
@@ -406,30 +578,45 @@
 
   function parseBackup(text) {
     const trimmed = String(text || "").trim();
-    if (!trimmed) return [];
+    const empty = { checked: [], list: null };
+    if (!trimmed) return empty;
     try {
       const parsed = JSON.parse(trimmed);
-      const list = Array.isArray(parsed) ? parsed : parsed.checked;
-      if (Array.isArray(list)) return list.map(Number);
+      if (Array.isArray(parsed)) return { checked: parsed.map(Number), list: null };
+      return {
+        checked: Array.isArray(parsed.checked) ? parsed.checked.map(Number) : [],
+        list: Array.isArray(parsed.list) ? parsed.list.map(Number) : null,
+      };
     } catch (err) {
-      /* fall through to loose parsing */
+      return {
+        checked: trimmed
+          .split(/[^\d]+/)
+          .filter(Boolean)
+          .map(Number),
+        list: null,
+      };
     }
-    return trimmed
-      .split(/[^\d]+/)
-      .filter(Boolean)
-      .map(Number);
   }
 
   function setTab(tab) {
     activeTab = tab;
-    const returnsOn = tab === "returns";
-    els.tabReturns.classList.toggle("is-active", returnsOn);
-    els.tabSkip.classList.toggle("is-active", !returnsOn);
-    els.tabReturns.setAttribute("aria-selected", returnsOn ? "true" : "false");
-    els.tabSkip.setAttribute("aria-selected", returnsOn ? "false" : "true");
-    els.panelReturns.hidden = !returnsOn;
-    els.panelSkip.hidden = returnsOn;
-    els.tools.hidden = !returnsOn;
+    const browseOn = tab === "returns";
+    const listOn = tab === "mylist";
+    const skipOn = tab === "skip";
+    els.tabReturns.classList.toggle("is-active", browseOn);
+    els.tabList.classList.toggle("is-active", listOn);
+    els.tabSkip.classList.toggle("is-active", skipOn);
+    els.tabReturns.setAttribute("aria-selected", browseOn ? "true" : "false");
+    els.tabList.setAttribute("aria-selected", listOn ? "true" : "false");
+    els.tabSkip.setAttribute("aria-selected", skipOn ? "true" : "false");
+    els.panelReturns.hidden = !browseOn;
+    els.panelList.hidden = !listOn;
+    els.panelSkip.hidden = !skipOn;
+    els.tools.hidden = !browseOn;
+    els.mylistTools.hidden = !listOn;
+    els.progressBlock.hidden = listOn;
+    document.body.classList.toggle("mylist-mode", listOn);
+    if (listOn) renderMyList();
   }
 
   function bind() {
@@ -439,9 +626,24 @@
       setChecked(Number(box.getAttribute("data-check")), box.checked);
     });
     els.items.addEventListener("click", (event) => {
+      const listBtn = event.target.closest("[data-list]");
+      if (listBtn) {
+        toggleListed(Number(listBtn.getAttribute("data-list")));
+        return;
+      }
       const btn = event.target.closest("[data-qr]");
       if (!btn) return;
-      openQr(Number(btn.getAttribute("data-qr")));
+      openQr(Number(btn.getAttribute("data-qr")), false);
+    });
+    els.mylistItems.addEventListener("click", (event) => {
+      const remove = event.target.closest("[data-remove]");
+      if (remove) {
+        setListed(Number(remove.getAttribute("data-remove")), false);
+        return;
+      }
+      const qr = event.target.closest("[data-qr]");
+      if (!qr) return;
+      openQr(Number(qr.getAttribute("data-qr")), true);
     });
     els.search.addEventListener("input", () => {
       query = els.search.value;
@@ -457,7 +659,13 @@
       applyFilters();
     });
     els.tabReturns.addEventListener("click", () => setTab("returns"));
+    els.tabList.addEventListener("click", () => setTab("mylist"));
     els.tabSkip.addEventListener("click", () => setTab("skip"));
+    els.openMyList.addEventListener("click", () => setTab("mylist"));
+    els.backBrowse.addEventListener("click", () => setTab("returns"));
+    els.addVisible.addEventListener("click", addVisible);
+    els.clearList.addEventListener("click", clearList);
+    els.clearListView.addEventListener("click", clearList);
     els.qrMark.addEventListener("change", () => {
       if (!modalItem) return;
       setChecked(modalItem.number, els.qrMark.checked);
@@ -509,13 +717,23 @@
       els.backupStatus.textContent = "Download started.";
     });
     els.backupRestore.addEventListener("click", () => {
-      const nums = parseBackup(els.backupText.value).filter((n) => n >= 1 && n <= 113);
-      checked = new Set(nums);
+      const parsed = parseBackup(els.backupText.value);
+      checked = new Set(validNumbers(parsed.checked));
       saveChecked();
-      data.items.forEach((item) => syncItem(item.number));
+      if (parsed.list) {
+        myList = validNumbers(parsed.list);
+        saveList();
+      }
+      data.items.forEach((item) => {
+        syncItem(item.number);
+        syncListButton(item.number);
+      });
       updateProgress();
+      updateListChrome();
       applyFilters();
-      els.backupStatus.textContent = "Restored " + checked.size + " checked items.";
+      if (activeTab === "mylist") renderMyList();
+      els.backupStatus.textContent =
+        "Restored " + checked.size + " checked items" + (parsed.list ? " and " + myList.length + " list items." : ".");
     });
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
@@ -526,6 +744,7 @@
 
   async function init() {
     checked = loadChecked();
+    myList = loadList();
     bind();
     const res = await fetch("./data.json");
     if (!res.ok) throw new Error("Could not load returns data");
@@ -533,7 +752,9 @@
     data.items = (data.items || []).slice().sort((a, b) => a.number - b.number);
     renderItems();
     renderSkip();
+    renderMyList();
     updateProgress();
+    updateListChrome();
     applyFilters();
   }
 
