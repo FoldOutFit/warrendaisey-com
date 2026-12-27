@@ -64,6 +64,7 @@
   var justOpened = false;
   var flipJob = null;
   var pointer = null;
+  var gestureLock = false;
   var swallowClick = false;
   var swallowTimer = 0;
   var wheelAcc = 0;
@@ -211,7 +212,57 @@
   function wideScreen() {
     return !!(window.matchMedia && window.matchMedia("(min-width: 900px)").matches);
   }
-  function spreadMode() { return wideScreen() && !singlePref; }
+  function foldPair() {
+    var segs = null;
+    try { segs = window.viewport && window.viewport.segments; } catch (err) { segs = null; }
+    if (segs && segs.length >= 2) {
+      var list = Array.prototype.slice.call(segs).sort(function (a, b) { return a.left - b.left; });
+      var left = list[0];
+      var right = list[1];
+      if (right.left >= left.left + left.width * 0.45 && Math.abs(left.top - right.top) < 8) {
+        return { left: left, right: right, spine: (left.left + left.width + right.left) / 2 };
+      }
+    }
+    if (!(window.matchMedia && window.matchMedia("(horizontal-viewport-segments: 2)").matches)) return null;
+    var probe = document.createElement("div");
+    probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none;height:0;width:env(viewport-segment-width 0 0, 0px)";
+    document.documentElement.appendChild(probe);
+    var leftW = probe.getBoundingClientRect().width;
+    probe.style.width = "env(viewport-segment-width 1 0, 0px)";
+    var rightW = probe.getBoundingClientRect().width;
+    probe.style.width = "env(viewport-segment-left 1 0, 0px)";
+    var rightL = probe.getBoundingClientRect().width;
+    probe.style.width = "env(viewport-segment-left 0 0, 0px)";
+    var leftL = probe.getBoundingClientRect().width;
+    probe.remove();
+    if (leftW < 80 || rightW < 80) return null;
+    return {
+      left: { left: leftL, width: leftW },
+      right: { left: rightL, width: rightW },
+      spine: (leftL + leftW + rightL) / 2
+    };
+  }
+  function spreadMode() {
+    if (singlePref) return false;
+    if (foldPair()) return true;
+    return wideScreen();
+  }
+  function applyFold() {
+    var root = document.documentElement;
+    var pair = foldPair();
+    var book = document.getElementById("book");
+    if (!pair || !spreadMode() || !book) {
+      root.classList.remove("fold-spread");
+      root.style.removeProperty("--fold-left");
+      root.style.removeProperty("--fold-right");
+      return;
+    }
+    var rect = book.getBoundingClientRect();
+    var spine = Math.max(rect.left + 40, Math.min(rect.right - 40, pair.spine));
+    root.style.setProperty("--fold-left", Math.round(spine - rect.left) + "px");
+    root.style.setProperty("--fold-right", Math.round(rect.right - spine) + "px");
+    root.classList.add("fold-spread");
+  }
   function reducedMotion() {
     return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   }
@@ -758,11 +809,14 @@
       (results.length ? '<p class="meta">Page ' + (aiIndex + 1) + " of " + results.length + "</p>" : "") +
       "</div>" + (spreadMode() ? nav("left") : "") + "</article>";
   }
-  function coverHtml() {
+  function coverFace() {
     var count = recipes.length ? '<p class="count">' + recipes.length + (recipes.length === 1 ? " recipe" : " recipes") + "</p>" : "";
-    return '<button type="button" class="cover" id="open-book"><span class="cover-plate"><img src="cover.svg" alt=""></span>' +
+    return '<span class="cover-plate"><img src="cover.svg" alt=""></span>' +
       '<span class="cover-copy"><span class="rule"></span><p class="kicker">From the kitchen</p><h1>Warren\'s Cookbook</h1>' +
-      '<p class="by">Warren Daisey</p>' + count + "</span></button>";
+      '<p class="by">Warren Daisey</p>' + count + "</span>";
+  }
+  function coverHtml() {
+    return '<button type="button" class="cover" id="open-book">' + coverFace() + "</button>";
   }
   function verso() {
     return '<div class="verso">Warren\'s Cookbook</div>';
@@ -816,7 +870,7 @@
     var inner;
     if (aiOpen) {
       if (spread) {
-        inner = '<div class="leaf leaf-left">' + promptArticle() + '</div><div class="gutter" aria-hidden="true"></div><div class="leaf leaf-right ai-leaf">' + designArticle(aiIndex) + "</div>";
+        inner = '<div class="leaf leaf-left">' + promptArticle() + '</div><div class="leaf leaf-right ai-leaf">' + designArticle(aiIndex) + "</div>";
       } else {
         var prompt = promptArticle();
         var mark = '<div class="page-body">';
@@ -829,7 +883,7 @@
     } else if (!open) {
       inner = coverHtml();
     } else if (spread) {
-      inner = '<div class="leaf leaf-left">' + leafHtml(page, "left") + '</div><div class="gutter" aria-hidden="true"></div><div class="leaf leaf-right">' + leafHtml(page + 1, "right") + "</div>";
+      inner = '<div class="leaf leaf-left">' + leafHtml(page, "left") + '</div><div class="leaf leaf-right">' + leafHtml(page + 1, "right") + "</div>";
     } else {
       inner = '<div class="leaf">' + leafHtml(page, "only") + "</div>";
     }
@@ -848,6 +902,7 @@
     justOpened = false;
     hookImages(mount);
     measureChrome();
+    applyFold();
     restoreScroll(mount, kept);
   }
 
@@ -935,9 +990,6 @@
     book.addEventListener("dragstart", function (event) { event.preventDefault(); });
     book.addEventListener("wheel", onWheel, { passive: false });
     book.addEventListener("pointerdown", onPointerDown);
-    book.addEventListener("pointermove", onPointerMove);
-    book.addEventListener("pointerup", onPointerUp);
-    book.addEventListener("pointercancel", onPointerUp);
     Array.prototype.forEach.call(book.querySelectorAll(".prev-page"), function (btn) {
       btn.addEventListener("click", function () { if (aiOpen) turnAi(-1); else go(-1); });
     });
@@ -1217,12 +1269,32 @@
   }
 
   function openBook() {
-    if (open) return;
+    if (open || flipJob) return;
     open = true;
     page = 0;
-    justOpened = true;
+    justOpened = false;
     saveLocal();
     render();
+    if (reducedMotion()) return;
+    startCoverFlip();
+    if (flipJob) finishFlip(true);
+  }
+  function startCoverFlip() {
+    var book = document.getElementById("book");
+    var spread = book && book.querySelector(".spread");
+    if (!book || !spread) return;
+    runFlip({
+      hinge: "left",
+      coverEl: spread,
+      underEl: spread,
+      keepUnder: true,
+      frontHTML: '<div class="cover">' + coverFace() + "</div>",
+      underHTML: "",
+      backHTML: '<div class="verso">Warren\'s Cookbook</div>',
+      clip: false,
+      coverFlip: true,
+      onCommit: function () { render(); }
+    });
   }
   function jumpToChapter(id) {
     readForm();
@@ -1322,9 +1394,9 @@
     var rect = opts.coverEl.getBoundingClientRect();
     var host = book.getBoundingClientRect();
     var original = opts.underEl.innerHTML;
-    opts.underEl.innerHTML = opts.underHTML;
+    if (!opts.keepUnder) opts.underEl.innerHTML = opts.underHTML;
     var node = document.createElement("div");
-    node.className = "flip hinge-" + opts.hinge;
+    node.className = "flip hinge-" + opts.hinge + (opts.coverFlip ? " cover-flip" : "");
     node.inert = true;
     node.style.left = (rect.left - host.left) + "px";
     node.style.top = (rect.top - host.top) + "px";
@@ -1352,6 +1424,9 @@
       onCommit: opts.onCommit,
       hinge: opts.hinge,
       width: rect.width,
+      left: rect.left - host.left,
+      top: rect.top - host.top,
+      height: rect.height,
       p: 0,
       shade: node.querySelector(".sheet.front .shade"),
       curl: node.querySelector(".curl")
@@ -1373,18 +1448,26 @@
     if (!job) return;
     var p = job.p;
     var deg = (job.hinge === "left" ? -180 : 180) * p;
-    var lift = Math.sin(p * Math.PI) * 18;
-    job.node.style.transform = "rotateY(" + deg.toFixed(3) + "deg) translate3d(0,0," + lift.toFixed(2) + "px)";
-    if (job.shade) job.shade.style.opacity = String(Math.sin(p * Math.PI) * 0.55);
+    var lift = Math.sin(p * Math.PI) * 28;
+    var curl = Math.sin(p * Math.PI) * 7;
+    job.node.style.transform = "rotateY(" + deg.toFixed(3) + "deg) rotateX(" + (job.hinge === "left" ? curl : -curl).toFixed(3) + "deg) translate3d(0,0," + lift.toFixed(2) + "px)";
+    if (job.shade) job.shade.style.opacity = String(Math.sin(p * Math.PI) * 0.62);
     if (job.curl) {
-      var slide = (job.hinge === "left" ? -62 : 62) * p;
+      var slide = (job.hinge === "left" ? -70 : 70) * p;
       job.curl.style.transform = "translate3d(" + slide.toFixed(2) + "%,0,0)";
-      job.curl.style.opacity = String(0.35 + p * 0.65);
+      job.curl.style.opacity = String(0.16 + Math.sin(p * Math.PI) * 0.42);
     }
     if (job.shadow) {
-      var shift = (job.hinge === "left" ? -1 : 1) * p * Math.min(job.width * 0.22, 72);
-      job.shadow.style.transform = "translate3d(" + shift.toFixed(2) + "px,10px,0)";
-      job.shadow.style.opacity = String(Math.sin(p * Math.PI) * 0.85);
+      var reach = Math.cos(p * Math.PI);
+      var edge = job.hinge === "left"
+        ? job.left + job.width * reach
+        : job.left + job.width * (1 - reach);
+      var shadowW = Math.max(36, job.width * 0.34);
+      job.shadow.style.left = (edge - shadowW * (job.hinge === "left" ? 0.72 : 0.28)) + "px";
+      job.shadow.style.top = (job.top + job.height * 0.06) + "px";
+      job.shadow.style.width = shadowW + "px";
+      job.shadow.style.height = (job.height * 0.88) + "px";
+      job.shadow.style.opacity = String(Math.sin(p * Math.PI) * 0.9);
     }
   }
   function setFlipProgress(p) {
@@ -1399,11 +1482,11 @@
     var from = job.p;
     var target = commit ? 1 : 0;
     var start = performance.now();
-    var ms = 240 + 420 * Math.abs(target - from);
+    var ms = 280 + 520 * Math.abs(target - from);
     function frame(now) {
       if (flipJob !== job) return;
       var t = Math.min(1, (now - start) / ms);
-      var e = 1 - Math.pow(1 - t, 3);
+      var e = 1 - Math.pow(1 - t, 3.2);
       setFlipProgress(from + (target - from) * e);
       if (t < 1) requestAnimationFrame(frame);
       else settleFlip(job, commit);
@@ -1428,7 +1511,9 @@
     recoverFlip();
     if (flipJob && (flipJob.playing || flipJob.settling)) return;
     if (event.button != null && event.button !== 0) return;
-    if (event.target.closest("input, textarea, button, select, a, label, .photo-shots")) return;
+    if (event.target.closest("input, textarea, select, a, label, .photo-shots")) return;
+    var button = event.target.closest("button");
+    if (button && button.id !== "open-book") return;
     pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, lx: event.clientX, lt: performance.now(), trail: [], active: false };
   }
   function onPointerMove(event) {
@@ -1448,7 +1533,7 @@
       if (!flipJob) { pointer = null; return; }
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch (err) {}
     }
-    if (!flipJob) return;
+    if (!pointer || !flipJob) return;
     pointer.latestX = event.clientX;
     if (!pointer.frame) {
       pointer.frame = requestAnimationFrame(function () {
@@ -1465,10 +1550,11 @@
     event.preventDefault();
   }
   function endGesture(event) {
-    if (!pointer) return;
+    if (gestureLock || !pointer) return;
     onPointerUp(event || { pointerId: null, type: "pointerup" });
   }
   function onPointerUp(event) {
+    if (gestureLock) return;
     if (!pointer || (event.pointerId != null && event.pointerId !== pointer.id)) return;
     var active = pointer.active;
     var latest = pointer.latestX;
@@ -1548,7 +1634,18 @@
       });
       return;
     }
-    if (!open) { openBook(); return; }
+    if (!open) {
+      if (dir < 0 || reducedMotion()) { if (dir > 0) openBook(); return; }
+      open = true;
+      page = 0;
+      saveLocal();
+      gestureLock = true;
+      render();
+      startCoverFlip();
+      gestureLock = false;
+      if (flipJob) flipJob.playing = false;
+      return;
+    }
     if (dir < 0 && page === 0) { closeBook(); return; }
     var next = clamp(page + dir * step());
     flipBook(dir, next);
@@ -3732,6 +3829,9 @@
   window.addEventListener("online", function () { retryDelay = 0; scheduleSync(100); });
   window.addEventListener("offline", function () { setNote("Offline, will sync"); });
   setInterval(function () { if (!document.hidden) scheduleSync(0); }, 60000);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerUp);
+  window.addEventListener("pointercancel", onPointerUp);
   document.addEventListener("keydown", function (event) {
     if (event.altKey || event.metaKey || event.ctrlKey) return;
     if (cropState) return;
@@ -3937,6 +4037,7 @@
     root.style.setProperty("--app-height", sheetHeight + "px");
     root.style.setProperty("--app-top", "0px");
     root.style.setProperty("--keyboard", Math.round(Math.max(covered, sheetHeight - height)) + "px");
+    applyFold();
   }
   function settleField(el) {
     fitViewport();
@@ -3961,9 +4062,10 @@
     if (!wrap) return;
     var was = wrap.getAttribute("data-layout") === "spread";
     if (now !== was) { page = clamp(page); render(); }
-    else measureChrome();
+    else { measureChrome(); applyFold(); }
   }
   window.addEventListener("resize", onResize);
+  window.addEventListener("orientationchange", onResize);
   if (window.visualViewport) {
     window.visualViewport.addEventListener("resize", onResize);
     window.visualViewport.addEventListener("scroll", onResize);

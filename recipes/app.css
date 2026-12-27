@@ -51,20 +51,13 @@ html.standalone body { overscroll-behavior: none; }
   transform-style: preserve-3d;
 }
 .spread.open {
-  grid-template-columns: minmax(0, 1fr) 22px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
   align-items: stretch;
 }
-.spread.opening { animation: open-book 0.62s cubic-bezier(0.16, 0.84, 0.32, 1); transform-origin: left center; }
-@keyframes open-book {
-  from { transform: rotateY(-68deg) translateX(-2%); }
-  to { transform: none; }
-}
-.leaf { min-width: 0; min-height: 0; height: 100%; }
-.gutter {
-  background:
-    linear-gradient(90deg, rgba(40, 24, 8, 0.28), rgba(255, 248, 236, 0.08) 42%, rgba(255, 248, 236, 0.08) 58%, rgba(40, 24, 8, 0.28));
-  box-shadow: inset 0 0 12px rgba(40, 24, 8, 0.18);
-}
+.spread.opening { animation: none; }
+.leaf { min-width: 0; min-height: 0; height: 100%; position: relative; }
+.gutter { display: none; width: 0; }
 
 .cover, .page {
   height: 100%;
@@ -85,17 +78,35 @@ html.standalone body { overscroll-behavior: none; }
   overflow: hidden;
   position: relative;
 }
-.spread.open .leaf-left .page { border-radius: 0.85rem 0.15rem 0.15rem 0.85rem; }
-.spread.open .leaf-right .page { border-radius: 0.15rem 0.85rem 0.85rem 0.15rem; }
+.spread.open .leaf-left .page { border-radius: 0.85rem 0 0 0.85rem; }
+.spread.open .leaf-right .page { border-radius: 0 0.85rem 0.85rem 0; }
 .spread.open .leaf-left .page {
   box-shadow:
-    inset -14px 0 18px rgba(40, 24, 8, 0.06),
+    inset -18px 0 22px rgba(40, 24, 8, 0.10),
     0 16px 36px rgba(40, 24, 8, 0.16);
 }
 .spread.open .leaf-right .page {
   box-shadow:
-    inset 14px 0 18px rgba(40, 24, 8, 0.07),
+    inset 18px 0 22px rgba(40, 24, 8, 0.12),
     0 16px 36px rgba(40, 24, 8, 0.16);
+}
+.spread.open .leaf-left .page::after,
+.spread.open .leaf-right .page::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 22px;
+  pointer-events: none;
+  z-index: 2;
+}
+.spread.open .leaf-left .page::after {
+  right: 0;
+  background: linear-gradient(90deg, rgba(40, 24, 8, 0), rgba(40, 24, 8, 0.16));
+}
+.spread.open .leaf-right .page::before {
+  left: 0;
+  background: linear-gradient(270deg, rgba(40, 24, 8, 0), rgba(40, 24, 8, 0.18));
 }
 
 .cover {
@@ -363,6 +374,19 @@ html.standalone body { overscroll-behavior: none; }
   z-index: 7;
   transform-style: preserve-3d;
   pointer-events: none;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.flip.cover-flip { z-index: 8; }
+.flip.cover-flip .sheet.front {
+  background:
+    radial-gradient(90% 50% at 50% 0%, rgba(255, 228, 180, 0.16), transparent 50%),
+    linear-gradient(165deg, #2a6a52 0%, #1b4336 42%, #14352c 100%);
+  color: #f6ecd8;
+}
+.flip.cover-flip .sheet.front .cover {
+  height: 100%;
+  box-shadow: none;
 }
 .flip.is-live,
 .flip-shadow.is-live { will-change: transform, opacity; }
@@ -377,8 +401,10 @@ html.standalone body { overscroll-behavior: none; }
   flex-direction: column;
 }
 .flip .sheet > .page { flex: 1; height: auto; box-shadow: none; }
-.flip.hinge-left .sheet { border-radius: 0 0.85rem 0.85rem 0; }
-.flip.hinge-right .sheet { border-radius: 0.85rem 0 0 0.85rem; }
+.flip.hinge-left .sheet { border-radius: 0; }
+.flip.hinge-right .sheet { border-radius: 0; }
+.book:not(.is-spread) .flip.hinge-left .sheet { border-radius: 0.35rem 1rem 1rem 0.35rem; }
+.book:not(.is-spread) .flip.hinge-right .sheet { border-radius: 0.35rem 1rem 1rem 0.35rem; }
 .flip .sheet.back { transform: rotateY(180deg); }
 .flip .shade,
 .flip .curl {
@@ -395,7 +421,7 @@ html.standalone body { overscroll-behavior: none; }
   top: -4%;
   bottom: -4%;
   width: 46%;
-  opacity: 0.35;
+  opacity: 0.22;
 }
 .flip.hinge-left .curl {
   right: 0;
@@ -509,6 +535,25 @@ ul.chapters button span:last-child { color: #8a6a45; font-family: var(--font); f
 }
 @media (prefers-reduced-motion: reduce) {
   .spread.opening { animation: none; }
+  .flip, .flip-shadow { display: none; }
+}
+@media (horizontal-viewport-segments: 2) {
+  .book-wrap:has(.book.is-spread) {
+    padding-left: env(viewport-segment-left 0 0, 0px);
+    padding-right: 0;
+  }
+  .spread.open {
+    grid-template-columns:
+      env(viewport-segment-width 0 0, 50%)
+      env(viewport-segment-width 1 0, 50%);
+  }
+}
+html.fold-spread .book-wrap:has(.book.is-spread) {
+  padding-left: 0;
+  padding-right: 0;
+}
+html.fold-spread .spread.open {
+  grid-template-columns: var(--fold-left, 50%) var(--fold-right, 50%);
 }
 
 /* Photo reading: progress and errors sit right under the photo buttons */
