@@ -5,6 +5,7 @@
 
 import { allowedOrigin, authorize, guard, json as libJson, preflight } from "../../lib/http.js";
 import { extractJson } from "../../lib/jsontext.js";
+import { NotesStore, handleNotesInStore, isNotesPath, forwardNotes } from "./notes.js";
 
 function json(data, status, origin) {
   const res = libJson(data, status, origin);
@@ -715,6 +716,10 @@ export class BujoStore {
     const reply = (data, status = 200) =>
       new Response(JSON.stringify(data), { status, headers: { "Content-Type": "application/json" } });
     try {
+      if (url.pathname === "/notes" || url.pathname.startsWith("/notes/")) {
+        if (!this.notesStore) this.notesStore = new NotesStore(this.state);
+        return handleNotesInStore(this.notesStore, request);
+      }
       if (url.pathname === "/state" && request.method === "GET") {
         return reply(await this.readAll());
       }
@@ -1028,6 +1033,13 @@ export default {
     origin = g.origin;
 
     try {
+      if (isNotesPath(url.pathname)) {
+        const res = await forwardNotes(request, env, url);
+        let data;
+        try { data = await res.json(); } catch { data = { error: "Something went wrong." }; }
+        return json(data, res.status, origin);
+      }
+
       const stub = env.BUJO.get(env.BUJO.idFromName("notebook"));
 
       if (url.pathname === "/api/state" && request.method === "GET") {
