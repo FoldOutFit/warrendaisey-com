@@ -403,9 +403,12 @@
 
   function statCards() {
     var miles = totalHomeMiles();
+    var upcomingOnly = placesStatus === "upcoming";
+    var countries = upcomingOnly ? stats.upcomingCountryCount : stats.countryCount;
+    var percent = upcomingOnly ? stats.upcomingWorldPercent : stats.worldPercent;
     return '<div class="stats">' +
-      stat(stats.countryCount, "Countries") +
-      stat(stats.worldPercent.toFixed(1) + "%", "of world") +
+      stat(countries, upcomingOnly ? "Upcoming countries" : "Countries") +
+      stat(percent.toFixed(1) + "%", "of world") +
       stat(stats.stateCount, "US states") +
       stat(stats.travelDays, "Travel days") +
       stat(state.trips.length, "Trips") +
@@ -479,6 +482,8 @@
     var q = TravelGeo.norm(placesQuery);
     var list = stats.countries.filter(function (c) {
       if (q && TravelGeo.norm(c.name + " " + c.iso).indexOf(q) < 0) return false;
+      if (placesStatus === "visited" && c.visited === false) return false;
+      if (placesStatus === "upcoming" && !c.upcoming) return false;
       if (placesStatus === "all") return true;
       var hasMatch = state.trips.some(function (t) {
         return tripStatus(t) === placesStatus && (t.stops || []).some(function (s) { return s.country === c.iso; });
@@ -606,10 +611,17 @@
   function kindLabel(kind) {
     return { flight: "Flight", stay: "Hotel", activity: "Activity", reservation: "Reservation", transport: "Transport", note: "Note" }[kind] || "Item";
   }
+  /* A flight or ride saved with only an arrival time (no departure time). */
+  function arrivalOnly(item) {
+    var moving = item.kind === "flight" || item.kind === "transport";
+    if (!moving || item.time) return false;
+    if (item.endTime) return true;
+    return /^\s*arriv/i.test(item.note || "");
+  }
   function roleLabel(item, role) {
     var moving = item.kind === "flight" || item.kind === "transport";
     if (item.kind === "stay") return role === "end" ? "Check-out" : (role === "mid" ? "Staying" : "Check-in");
-    if (moving) return role === "end" ? "Arrives" : "Departs";
+    if (moving) return role === "end" || (role !== "mid" && arrivalOnly(item)) ? "Arrives" : "Departs";
     return "";
   }
   function placeName(item, side) {
@@ -629,7 +641,9 @@
     role = role || "start";
     var multi = item.endDate && item.endDate > item.date;
     var shown = time != null ? time : item.time;
-    var until = !multi && role === "start" && item.endTime ? item.endTime : "";
+    var arrivesOnly = role === "start" && arrivalOnly(item);
+    if (arrivesOnly && !shown && item.endTime) shown = item.endTime;
+    var until = !multi && role === "start" && item.endTime && !arrivesOnly ? item.endTime : "";
     var label = roleLabel(item, role);
     var head = kindLabel(item.kind) + (label ? " · " + label : "") + (multi && role === "start" && item.endDate ? " · until " + item.endDate.slice(5).replace("-", "/") : "");
     var meta = itemMeta(item, role);
@@ -1555,6 +1569,10 @@
   function renderMapStats() {
     var node = document.getElementById("map-stats");
     if (!node || !stats) return;
+    if (placesStatus === "upcoming") {
+      node.textContent = stats.upcomingCountryCount + " upcoming " + (stats.upcomingCountryCount === 1 ? "country" : "countries") + " · " + stats.upcomingWorldPercent.toFixed(1) + "% · " + stats.upcomingContinentCount + " of 7 continents";
+      return;
+    }
     node.textContent = stats.countryCount + " countries · " + stats.worldPercent.toFixed(1) + "% · " + stats.continentCount + " of 7 continents";
   }
 
@@ -2729,11 +2747,19 @@
   function paintMap() {
     if (!map || !countriesReady || !stats) return;
     var countries = {};
+    var upcomingOn = {};
     var statesOn = {};
-    stats.countries.forEach(function (item) { countries[item.iso] = item.days; });
+    stats.countries.forEach(function (item) {
+      if (placesStatus === "upcoming") {
+        if (item.upcoming) upcomingOn[item.iso] = true;
+        return;
+      }
+      if (item.visited !== false) countries[item.iso] = item.days;
+      else if (placesStatus !== "visited") upcomingOn[item.iso] = true;
+    });
     stats.states.forEach(function (item) { statesOn[item.postal] = item.days; });
     countryIds.forEach(function (id) {
-      map.setFeatureState({ source: "countries", id: id }, { on: countries[id] != null, days: countries[id] || 0 });
+      map.setFeatureState({ source: "countries", id: id }, { on: countries[id] != null, days: countries[id] || 0, upcoming: countries[id] == null && !!upcomingOn[id] });
     });
     stateIds.forEach(function (id) {
       map.setFeatureState({ source: "states", id: id }, { on: statesOn[id] != null, days: statesOn[id] || 0 });
@@ -2771,11 +2797,83 @@
     routeMarkers.forEach(function (marker) { marker.remove(); });
     routeMarkers = [];
     if (view !== "itinerary") return;
+    clampRouteLabelsSoon();
+    var seenStops = {};
+    stops = stops.filter(function (stop) {
+      var key = (stop.title || stop.city || "") + "|" + Number(stop.lat).toFixed(3) + "|" + Number(stop.lon).toFixed(3);
+      if (seenStops[key]) return false;
+      seenStops[key] = true;
+      return true;
+    });
     stops.forEach(function (stop) {
       var el = document.createElement("div");
-      el.className = "badge";
-      el.textContent = stop.title || stop.city || "";
+      el.className = "badge route-badge";
+      var label = document.createElement("span");
+      label.className = "route-label";
+      label.textContent = stop.title || stop.city || "";
+      el.appendChild(label);
       routeMarkers.push(new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([stop.lon, stop.lat]).addTo(map));
+    });
+  }
+  /* Keep itinerary marker labels fully inside the map canvas. The label is a
+     child span, so shifting it never fights MapLibre's marker transform. */
+  var clampTimer = 0;
+  function clampRouteLabelsSoon() {
+    if (clampTimer) cancelAnimationFrame(clampTimer);
+    clampTimer = requestAnimationFrame(function () {
+      clampTimer = 0;
+      clampRouteLabels();
+      requestAnimationFrame(clampRouteLabels);
+    });
+  }
+  function clampRouteLabels() {
+    if (!map || !routeMarkers.length) return;
+    var box = map.getCanvas().getBoundingClientRect();
+    if (!box.width || !box.height) return;
+    var pad = 6;
+    var items = [];
+    routeMarkers.forEach(function (marker) {
+      var label = marker.getElement().querySelector(".route-label");
+      if (!label) return;
+      label.style.transform = "";
+      var r = label.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var dx = 0, dy = 0;
+      if (r.right > box.right - pad) dx = (box.right - pad) - r.right;
+      if (r.left + dx < box.left + pad) dx += (box.left + pad) - (r.left + dx);
+      if (r.top < box.top + pad) dy = (box.top + pad) - r.top;
+      if (r.bottom + dy > box.bottom - pad) dy += (box.bottom - pad) - (r.bottom + dy);
+      items.push({ label: label, dx: dx, dy: dy, left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy });
+    });
+    /* Nearby stops (Essaouira and Marrakech) can land on top of each other when
+       the globe is zoomed out. Nudge overlapping labels apart vertically. */
+    var gap = 3;
+    function hits(a, b) {
+      return a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
+    }
+    for (var pass = 0; pass < 6; pass++) {
+      var moved = false;
+      items.sort(function (a, b) { return a.top - b.top; });
+      for (var i = 0; i < items.length; i++) {
+        for (var j = i + 1; j < items.length; j++) {
+          var a = items[i], b = items[j];
+          if (!hits(a, b)) continue;
+          var shift = (a.bottom + gap) - b.top;
+          if (b.bottom + shift > box.bottom - pad) {
+            var up = b.top - (a.top - gap - (b.bottom - b.top));
+            a.top -= up; a.bottom -= up; a.dy -= up;
+          } else {
+            b.top += shift; b.bottom += shift; b.dy += shift;
+          }
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+    items.forEach(function (item) {
+      if (item.top < box.top + pad) { var d = (box.top + pad) - item.top; item.dy += d; }
+      var dx = Math.round(item.dx), dy = Math.round(item.dy);
+      item.label.style.transform = (dx || dy) ? "translate(" + dx + "px," + dy + "px)" : "";
     });
   }
   function fitRoute() {
@@ -2787,6 +2885,8 @@
     var room = Math.min(canvas.clientWidth || 0, canvas.clientHeight || 0);
     if (room < 48) return;
     var padding = Math.max(8, Math.min(40, Math.floor(room / 6)));
+    var sidePad = Math.max(padding, Math.min(96, Math.floor((canvas.clientWidth || 0) * 0.16)));
+    var topPad = Math.max(padding, 44);
     var center = [stops[0].lon, stops[0].lat];
     try {
       if (stops.length === 1) {
@@ -2795,7 +2895,7 @@
       }
       var bounds = new maplibregl.LngLatBounds();
       stops.forEach(function (stop) { bounds.extend([stop.lon, stop.lat]); });
-      map.fitBounds(bounds, { padding: padding, maxZoom: focusDay ? 13 : 4.5, duration: 700 });
+      map.fitBounds(bounds, { padding: { top: topPad, bottom: padding + 12, left: sidePad, right: sidePad }, maxZoom: focusDay ? 13 : 4.5, duration: 700 });
     } catch (err) {
       map.easeTo({ center: center, zoom: focusDay ? 11 : 3 });
     }
@@ -2807,7 +2907,7 @@
   }
   function syncLayers() {
     if (!map || !map.getLayer("country-fill")) return;
-    layerSet(["country-fill", "country-line", "state-fill", "state-line", "cities"], view === "places");
+    layerSet(["country-fill", "country-line", "country-upcoming-line", "state-fill", "state-line", "cities"], view === "places");
     layerSet(["home-arcs-glow", "home-arcs-core"], view === "places" && showArcs);
     layerSet(["contact-pts", "clusters"], view === "contacts");
     layerSet(["contact-overlay"], contactsShown() && view !== "contacts");
@@ -2828,7 +2928,12 @@
     badgeMarkers = [];
     if (!map || !stats || view !== "places") return;
     var zoom = map.getZoom();
-    var countries = stats.countries.filter(function (item) { return item.lat != null && (zoom < 4 || item.iso !== "US"); });
+    var countries = stats.countries.filter(function (item) {
+      if (item.lat == null || (zoom >= 4 && item.iso === "US")) return false;
+      if (placesStatus === "upcoming") return !!item.upcoming;
+      if (placesStatus === "visited") return item.visited !== false;
+      return true;
+    });
     if (countries.length > 16) countries = countries.slice().sort(function (a, b) { return b.days - a.days; }).slice(0, 16);
     countries.forEach(function (item) { badgeMarkers.push(makeBadge(TravelGeo.flag(item.iso), item.days, item.lon, item.lat, function () { openCountry(item.iso); })); });
     if (zoom >= 4) {
@@ -2868,13 +2973,13 @@
   }
   function fillPaint() {
     return {
-      "fill-color": ["case", ["boolean", ["feature-state", "on"], false], ["interpolate", ["linear"], ["feature-state", "days"], 0, "#163e78", 1, "#1d5cbf", 7, "#2f7ef0", 21, "#59c2ff", 60, "#d5f2ff"], "rgba(0,0,0,0)"],
-      "fill-opacity": ["case", ["boolean", ["feature-state", "on"], false], 0.62, 0]
+      "fill-color": ["case", ["boolean", ["feature-state", "on"], false], ["interpolate", ["linear"], ["feature-state", "days"], 0, "#163e78", 1, "#1d5cbf", 7, "#2f7ef0", 21, "#59c2ff", 60, "#d5f2ff"], ["boolean", ["feature-state", "upcoming"], false], "#3fd39a", "rgba(0,0,0,0)"],
+      "fill-opacity": ["case", ["boolean", ["feature-state", "on"], false], 0.62, ["boolean", ["feature-state", "upcoming"], false], 0.2, 0]
     };
   }
   function linePaint() {
     return {
-      "line-color": "#e7f6ff",
+      "line-color": ["case", ["boolean", ["feature-state", "on"], false], "#e7f6ff", "#6ff2be"],
       "line-width": 1.1,
       "line-opacity": ["case", ["boolean", ["feature-state", "on"], false], 0.9, 0]
     };
@@ -2936,6 +3041,12 @@
       map.addSource("route-points", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "country-fill", type: "fill", source: "countries", paint: fillPaint() });
       map.addLayer({ id: "country-line", type: "line", source: "countries", paint: linePaint() });
+      map.addLayer({ id: "country-upcoming-line", type: "line", source: "countries", paint: {
+        "line-color": "#6ff2be",
+        "line-width": 1.4,
+        "line-dasharray": [2, 1.6],
+        "line-opacity": ["case", ["boolean", ["feature-state", "upcoming"], false], 0.95, 0]
+      } });
       map.addLayer({ id: "state-fill", type: "fill", source: "states", paint: fillPaint(), minzoom: 3.2 });
       map.addLayer({ id: "state-line", type: "line", source: "states", paint: linePaint(), minzoom: 3.2 });
       map.addLayer({ id: "arcs-glow", type: "line", source: "arcs", layout: { visibility: "none" }, paint: { "line-color": "#3d8bff", "line-width": 8, "line-blur": 5, "line-opacity": 0.75 } });
@@ -2990,6 +3101,9 @@
     });
     map.on("zoomend", refreshBadges);
     map.on("moveend", refreshClusterLabels);
+    map.on("move", clampRouteLabels);
+    map.on("moveend", clampRouteLabels);
+    map.on("idle", clampRouteLabels);
     map.on("idle", refreshClusterLabels);
     map.on("click", function (event) {
       if (!placingId) {

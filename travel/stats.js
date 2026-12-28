@@ -65,8 +65,27 @@
     return { postal: postal, name: postal, lat: null, lon: null };
   }
 
-  function compute(state, period) {
+  function localToday() {
+    var d = new Date();
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+
+  /* A trip counts as visited once it has started (start on or before today).
+     Trips that start later are upcoming and never add visited countries. */
+  function tripStarted(trip, today) {
+    var start = trip.start || trip.end || "";
+    if (!start) {
+      var stops = trip.stops || [];
+      for (var i = 0; i < stops.length; i++) if (stops[i].arrive) { start = stops[i].arrive; break; }
+    }
+    return !start || start <= today;
+  }
+
+  function compute(state, period, today) {
+    today = today || localToday();
     var home = state.home || {};
+    var visitedTrip = {};
+    var upcomingTrip = {};
     var countryDays = {};
     var stateDays = {};
     var cityDays = {};
@@ -78,6 +97,10 @@
         if (!days.length && period) return;
         ranges.push({ stop: range.stop, days: days, trip: trip });
         var iso = range.stop.country || "";
+        if (iso) {
+          if (tripStarted(trip, today)) visitedTrip[iso] = true;
+          else upcomingTrip[iso] = true;
+        }
         days.forEach(function (day) {
           if (iso) {
             countryDays[iso] = countryDays[iso] || {};
@@ -102,11 +125,14 @@
     var marks = state.marks || { countries: {}, states: {}, cities: [] };
     if (!period && home.country) marks = Object.assign({}, marks, { countries: Object.assign({}, marks.countries) });
     var countries = {};
-    Object.keys(countryDays).forEach(function (iso) { countries[iso] = true; });
+    Object.keys(visitedTrip).forEach(function (iso) { countries[iso] = true; });
     if (!period) {
       Object.keys(marks.countries || {}).forEach(function (iso) { if (marks.countries[iso]) countries[iso] = true; });
       if (home.country) countries[home.country] = true;
     }
+    var upcomingOnly = {};
+    Object.keys(upcomingTrip).forEach(function (iso) { if (!countries[iso]) upcomingOnly[iso] = true; });
+    Object.keys(upcomingOnly).forEach(function (iso) { countries[iso] = true; });
     var countryList = Object.keys(countries).map(function (iso) {
       var info = lookupCountry(iso);
       var days = Object.keys(countryDays[iso] || {}).length;
@@ -118,7 +144,10 @@
         lon: info.lon,
         world: !!info.world,
         days: days,
-        marked: !!(marks.countries && marks.countries[iso]) || iso === home.country
+        marked: !!(marks.countries && marks.countries[iso]) || iso === home.country,
+        visited: !upcomingOnly[iso],
+        upcoming: !!upcomingTrip[iso],
+        upcomingOnly: !!upcomingOnly[iso]
       };
     }).sort(function (a, b) { return b.days - a.days || a.name.localeCompare(b.name); });
 
@@ -155,7 +184,10 @@
     cities.sort(function (a, b) { return b.days - a.days || a.name.localeCompare(b.name); });
 
     var worldCount = (global.TravelMeta && global.TravelMeta.worldCount) || 195;
-    var worldVisited = countryList.filter(function (item) { return item.world; });
+    var worldVisited = countryList.filter(function (item) { return item.world && item.visited; });
+    var worldUpcoming = countryList.filter(function (item) { return item.world && item.upcoming; });
+    var upcomingContinents = {};
+    worldUpcoming.forEach(function (item) { if (item.continent) upcomingContinents[item.continent] = true; });
     var continents = {};
     worldVisited.forEach(function (item) { if (item.continent) continents[item.continent] = true; });
     var continentNames = Object.keys(continents).sort();
@@ -187,6 +219,9 @@
       worldPercent: worldCount ? (worldVisited.length / worldCount) * 100 : 0,
       continents: continentNames,
       continentCount: continentNames.length,
+      upcomingCountryCount: worldUpcoming.length,
+      upcomingWorldPercent: worldCount ? (worldUpcoming.length / worldCount) * 100 : 0,
+      upcomingContinentCount: Object.keys(upcomingContinents).length,
       stateCount: properStates.length,
       travelDays: Object.keys(away).length,
       crossings: crossings

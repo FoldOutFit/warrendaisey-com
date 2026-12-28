@@ -1301,3 +1301,10 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 @media (max-width: 839px) {
   .maplibregl-ctrl-attrib { font-size: 9.5px !important; opacity: 0.78; padding: 1px 6px !important; }
 }
+
+
+/* v21: itinerary route labels stay inside the map canvas. */
+.route-badge .route-label { display: block; white-space: nowrap; max-width: min(240px, 70vw); overflow: hidden; text-overflow: ellipsis; }
+/* v21: itinerary trip chips wrap so full trip names stay readable. */
+.shell[data-open="itinerary"] .panel > .chips { flex-wrap: wrap; overflow-x: visible; }
+.shell[data-open="itinerary"] .panel > .chips .chip { flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; padding-top: 6px; padding-bottom: 6px; }
