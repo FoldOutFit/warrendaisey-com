@@ -861,31 +861,258 @@
     render();
   }
 
-  function turnPage(dir) {
-    if (S.view === "cover") {
-      if (dir > 0) {
-        S.view = "book";
-        S.animClass = "opening";
-        render();
+  var curlJob = null;
+
+  function bujoReducedMotion() {
+    try { return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; }
+  }
+  function bujoDarkMode() {
+    try { return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches; } catch (e) { return false; }
+  }
+  function bujoCornerFromY(el, clientY) {
+    if (!el || clientY == null) return "bottom";
+    var r = el.getBoundingClientRect();
+    if (!r.height) return "bottom";
+    return (clientY - r.top) < r.height * 0.38 ? "top" : "bottom";
+  }
+  function cloneLeafWithCanvas(el) {
+    var clone = el.cloneNode(true);
+    clone.querySelectorAll("[id]").forEach(function (n) { n.removeAttribute("id"); });
+    var srcCanvases = el.querySelectorAll("canvas");
+    var dstCanvases = clone.querySelectorAll("canvas");
+    for (var i = 0; i < srcCanvases.length && i < dstCanvases.length; i++) {
+      var sc = srcCanvases[i];
+      var dc = dstCanvases[i];
+      if (sc.width > 0 && sc.height > 0) {
+        dc.width = sc.width;
+        dc.height = sc.height;
+        try { dc.getContext("2d").drawImage(sc, 0, 0); } catch (e) {}
       }
-      return;
     }
+    return clone;
+  }
+  function buildSlotNode(slot, side) {
+    if (!slot) return buildEndpaperLeaf();
+    if (slot.kind === "toc") return buildTocLeaf(side);
+    return buildJournalLeaf(slot.page, slot.pageNum, side);
+  }
+  function canTurnBujo(dir) {
+    if (curlJob || S.modal) return false;
+    if (S.view === "cover") return dir > 0;
     var slots = bookSlots();
     var step = spreadMode() ? 2 : 1;
     var cur = clampSlot(S.slotIndex);
     var next = cur + dir * step;
-    if (next < 0) {
-      S.view = "cover";
+    if (next < 0) return true; // closes to cover
+    return next < slots.length;
+  }
+  function startBujoCurl(dir, opts) {
+    opts = opts || {};
+    var interactive = !!opts.interactive;
+    var corner = opts.corner || "bottom";
+    if (curlJob) return null;
+
+    var immediateCommit = function (fn) {
+      fn();
+      render();
+      return null;
+    };
+
+    if (S.view === "cover") {
+      if (dir <= 0) return null;
+      if (bujoReducedMotion() || !window.PageCurl) {
+        return immediateCommit(function () { S.view = "book"; S.animClass = ""; });
+      }
+      var prevCover = document.querySelector("#book .cover");
+      var coverClone = prevCover ? cloneLeafWithCanvas(prevCover) : buildCover();
+      S.view = "book";
       S.animClass = "";
       render();
-      return;
+      var bookEl = document.getElementById("book");
+      var spreadEl = bookEl && bookEl.querySelector(".spread");
+      if (!bookEl || !spreadEl) return null;
+      var jobRef = null;
+      var curl = window.PageCurl.start({
+        book: bookEl,
+        coverEl: spreadEl,
+        underEl: spreadEl,
+        keepUnder: true,
+        hinge: "left",
+        corner: corner,
+        clip: true,
+        coverFlip: true,
+        darkPaper: bujoDarkMode(),
+        frontNode: coverClone,
+        backHTML: '<div class="verso" style="height:100%;display:grid;place-items:center;letter-spacing:0.14em;text-transform:uppercase;font-size:0.78rem;opacity:0.45;">Bullet Journal</div>',
+        duration: 580,
+        onCommit: function () {
+          if (curlJob === jobRef) curlJob = null;
+        },
+        onCancel: function () {
+          if (curlJob === jobRef) curlJob = null;
+          S.view = "cover";
+          render();
+        }
+      });
+      if (!curl) return null;
+      jobRef = { curl: curl, settling: false };
+      curlJob = jobRef;
+      if (!interactive) { jobRef.settling = true; curl.finish(true); }
+      return jobRef;
     }
-    if (next >= slots.length) return;
-    S.slotIndex = clampSlot(next);
-    var vis = visiblePages();
-    if (vis.length) S.activeId = vis[0].id;
-    S.animClass = dir > 0 ? "turning-next" : "turning-prev";
-    render();
+
+    var slots = bookSlots();
+    var spread = spreadMode();
+    var step = spread ? 2 : 1;
+    var cur = clampSlot(S.slotIndex);
+    var next = cur + dir * step;
+
+    if (next < 0) {
+      // Close smoothly back to cover
+      if (bujoReducedMotion() || !window.PageCurl) {
+        return immediateCommit(function () { S.view = "cover"; S.animClass = ""; });
+      }
+      var bookElC = document.getElementById("book");
+      var spreadElC = bookElC && bookElC.querySelector(".spread");
+      if (!bookElC || !spreadElC) {
+        return immediateCommit(function () { S.view = "cover"; S.animClass = ""; });
+      }
+      var jobRefC = null;
+      var curlC = window.PageCurl.start({
+        book: bookElC,
+        coverEl: spreadElC,
+        underEl: spreadElC,
+        keepUnder: true,
+        hinge: "left",
+        reverse: true,
+        corner: corner,
+        clip: true,
+        coverFlip: true,
+        darkPaper: bujoDarkMode(),
+        frontNode: buildCover(),
+        backHTML: '<div class="verso" style="height:100%;display:grid;place-items:center;letter-spacing:0.14em;text-transform:uppercase;font-size:0.78rem;opacity:0.45;">Bullet Journal</div>',
+        duration: 560,
+        onCommit: function () {
+          if (curlJob === jobRefC) curlJob = null;
+          S.view = "cover";
+          S.animClass = "";
+          render();
+        },
+        onCancel: function () {
+          if (curlJob === jobRefC) curlJob = null;
+        }
+      });
+      if (!curlC) return null;
+      jobRefC = { curl: curlC, settling: false };
+      curlJob = jobRefC;
+      if (!interactive) { jobRefC.settling = true; curlC.finish(true); }
+      return jobRefC;
+    }
+
+    if (next >= slots.length) return null;
+    var clampedNext = clampSlot(next);
+    var commitNext = function () {
+      S.slotIndex = clampedNext;
+      var vis = visiblePages();
+      if (vis.length) S.activeId = vis[0].id;
+      S.animClass = "";
+    };
+
+    if (bujoReducedMotion() || !window.PageCurl) {
+      return immediateCommit(commitNext);
+    }
+
+    var bookElN = document.getElementById("book");
+    var leafEl = bookElN && bookElN.querySelector(spread ? (dir > 0 ? ".leaf-right" : ".leaf-left") : ".leaf");
+    var pageEl = leafEl && leafEl.querySelector(".page");
+    if (!bookElN || !leafEl || !pageEl) {
+      return immediateCommit(commitNext);
+    }
+
+    var jobRefN = null;
+
+    if (!spread && dir < 0) {
+      // Single-page Apple Books backward curl: previous page uncurls smoothly in from the left edge!
+      var prevNode = buildSlotNode(slots[clampedNext], "only");
+      var curlPrev = window.PageCurl.start({
+        book: bookElN,
+        coverEl: pageEl,
+        underEl: leafEl,
+        keepUnder: true,
+        hinge: "left",
+        reverse: true,
+        corner: corner,
+        clip: true,
+        darkPaper: bujoDarkMode(),
+        frontNode: prevNode,
+        bleedFront: true,
+        duration: 540,
+        onCommit: function () {
+          if (curlJob === jobRefN) curlJob = null;
+          commitNext();
+          render();
+        },
+        onCancel: function () {
+          if (curlJob === jobRefN) curlJob = null;
+        }
+      });
+      if (!curlPrev) return immediateCommit(commitNext);
+      jobRefN = { curl: curlPrev, settling: false };
+      curlJob = jobRefN;
+      if (!interactive) { jobRefN.settling = true; curlPrev.finish(true); }
+      return jobRefN;
+    }
+
+    var frontNode = cloneLeafWithCanvas(pageEl);
+    var underSide = spread ? (dir > 0 ? "right" : "left") : "only";
+    var underSlot = spread ? (dir > 0 ? slots[clampedNext + 1] : slots[clampedNext]) : slots[clampedNext];
+    var backSide = dir > 0 ? "left" : "right";
+    var backSlot = spread ? (dir > 0 ? slots[clampedNext] : slots[clampedNext + 1]) : null;
+    var backNode = spread ? buildSlotNode(backSlot, backSide) : null;
+
+    // Swap live revealed page into underEl while old page curls off above it
+    var origChildren = Array.prototype.slice.call(leafEl.childNodes);
+    var underNode = buildSlotNode(underSlot, underSide);
+    leafEl.innerHTML = "";
+    leafEl.appendChild(underNode);
+
+    var curlN = window.PageCurl.start({
+      book: bookElN,
+      coverEl: underNode,
+      underEl: leafEl,
+      keepUnder: true,
+      hinge: dir > 0 ? "left" : "right",
+      corner: corner,
+      clip: !spread,
+      darkPaper: bujoDarkMode(),
+      frontNode: frontNode,
+      backNode: backNode,
+      bleedFront: !spread,
+      duration: 540,
+      onCommit: function () {
+        if (curlJob === jobRefN) curlJob = null;
+        commitNext();
+        render();
+      },
+      onCancel: function () {
+        if (curlJob === jobRefN) curlJob = null;
+        leafEl.innerHTML = "";
+        origChildren.forEach(function (ch) { leafEl.appendChild(ch); });
+      }
+    });
+    if (!curlN) {
+      leafEl.innerHTML = "";
+      origChildren.forEach(function (ch) { leafEl.appendChild(ch); });
+      return immediateCommit(commitNext);
+    }
+    jobRefN = { curl: curlN, settling: false };
+    curlJob = jobRefN;
+    if (!interactive) { jobRefN.settling = true; curlN.finish(true); }
+    return jobRefN;
+  }
+
+  function turnPage(dir) {
+    startBujoCurl(dir, { interactive: false });
   }
 
   /* ---------- Persistence & Worker Sync ---------- */
@@ -3991,29 +4218,104 @@
     });
   }
 
-  /* ---------- Swipe & Keyboard Page Turning ---------- */
+  /* ---------- Interactive Apple Books Drag-to-Curl & Keyboard Page Turning ---------- */
   function wireSwipe(bookEl) {
-    var startX = 0, startY = 0, active = false;
-    bookEl.addEventListener("touchstart", function (ev) {
-      if (S.mode === "draw" || S.modal || ev.touches.length !== 1) return;
-      var t = ev.target;
-      if (t && t.closest && t.closest("input, textarea, button, video, .sticker-node, .media-node, .textbox-node")) return;
-      startX = ev.touches[0].clientX;
-      startY = ev.touches[0].clientY;
-      active = true;
-    }, { passive: true });
+    var ptr = null;
 
-    bookEl.addEventListener("touchend", function (ev) {
-      if (!active || S.mode === "draw" || S.modal) return;
-      active = false;
-      var t = ev.changedTouches[0];
-      if (!t) return;
-      var dx = t.clientX - startX;
-      var dy = t.clientY - startY;
-      if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-        turnPage(dx < 0 ? 1 : -1);
+    function calcSpeed(p, dir) {
+      var trail = p && p.trail;
+      if (!trail || trail.length < 2) return 0;
+      var last = trail[trail.length - 1];
+      if (performance.now() - last[1] > 120) return 0;
+      var first = trail[0];
+      for (var i = trail.length - 2; i >= 0; i--) {
+        first = trail[i];
+        if (last[1] - trail[i][1] >= 80) break;
       }
-    }, { passive: true });
+      var dt = last[1] - first[1];
+      if (dt <= 0) return 0;
+      var vx = (last[0] - first[0]) / dt;
+      return dir > 0 ? -vx : vx;
+    }
+
+    bookEl.addEventListener("pointerdown", function (ev) {
+      if (S.mode === "draw" || S.modal || ev.pointerType === "pen") return;
+      if (ev.button != null && ev.button !== 0) return;
+      if (curlJob && curlJob.settling) return;
+      var t = ev.target;
+      if (t && t.closest) {
+        if (t.closest("input, textarea, select, a, label, video, audio, [contenteditable], .sticker-node, .media-node, .textbox-node, .check-box, .sec-item-check")) return;
+        var btn = t.closest("button");
+        if (btn && !btn.classList.contains("cover-open-btn")) return;
+      }
+      ptr = {
+        id: ev.pointerId,
+        x: ev.clientX,
+        y: ev.clientY,
+        latestX: ev.clientX,
+        latestY: ev.clientY,
+        dir: 0,
+        active: false,
+        frame: 0,
+        trail: []
+      };
+    });
+
+    bookEl.addEventListener("pointermove", function (ev) {
+      if (!ptr || ev.pointerId !== ptr.id) return;
+      if (S.mode === "draw" || S.modal) { ptr = null; return; }
+      if (ev.pointerType === "mouse" && ev.buttons === 0) { finishPtr(ev); return; }
+      var dx = ev.clientX - ptr.x;
+      var dy = ev.clientY - ptr.y;
+      if (!ptr.active) {
+        if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+        if (Math.abs(dy) > Math.abs(dx) * 0.85) { ptr = null; return; }
+        var dir = dx < 0 ? 1 : -1;
+        if (!canTurnBujo(dir)) { ptr = null; return; }
+        ptr.dir = dir;
+        ptr.active = true;
+        var corner = bujoCornerFromY(bookEl, ptr.y);
+        var job = startBujoCurl(dir, { interactive: true, corner: corner });
+        if (!job) { ptr = null; return; }
+        try { bookEl.setPointerCapture(ev.pointerId); } catch (e) {}
+      }
+      if (!ptr || !curlJob) return;
+      ptr.latestX = ev.clientX;
+      ptr.latestY = ev.clientY;
+      ptr.trail.push([ev.clientX, performance.now()]);
+      if (ptr.trail.length > 8) ptr.trail.shift();
+      if (!ptr.frame) {
+        ptr.frame = requestAnimationFrame(function () {
+          if (!ptr || !curlJob) return;
+          ptr.frame = 0;
+          curlJob.curl.setPointer(ptr.latestX, ptr.latestY);
+        });
+      }
+      ev.preventDefault();
+    });
+
+    function finishPtr(ev) {
+      if (!ptr || (ev && ev.pointerId != null && ev.pointerId !== ptr.id)) return;
+      var active = ptr.active;
+      var dir = ptr.dir;
+      var lx = ptr.latestX;
+      var ly = ptr.latestY;
+      var speed = calcSpeed(ptr, dir);
+      if (ptr.frame) cancelAnimationFrame(ptr.frame);
+      ptr = null;
+      if (!active || !curlJob) return;
+      curlJob.curl.setPointer(lx, ly);
+      var p = curlJob.curl.progress();
+      var commit = p >= 0.32;
+      if (speed > 0.28 && p > 0.04) commit = true;
+      if (speed < -0.25) commit = false;
+      if (ev && ev.type === "pointercancel") commit = p >= 0.45;
+      curlJob.settling = true;
+      curlJob.curl.finish(commit);
+    }
+
+    bookEl.addEventListener("pointerup", finishPtr);
+    bookEl.addEventListener("pointercancel", finishPtr);
   }
 
   var resizeTimer = null;

@@ -1,0 +1,129 @@
+/* Apple Books–style curved page-curl engine (shared by Cookbook & Bullet Journal) */
+.pc-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+  overflow: visible;
+  contain: layout style;
+}
+.pc-stage.is-cover-stage {
+  z-index: 9;
+}
+.pc-stage * {
+  scrollbar-width: none;
+}
+.pc-stage *::-webkit-scrollbar {
+  display: none;
+}
+.pc-stage.is-clipped {
+  overflow: hidden;
+  border-radius: 0.7rem;
+}
+.pc-leaf {
+  position: absolute;
+  pointer-events: none;
+}
+.pc-front,
+.pc-under-shadow,
+.pc-back-wrap {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.pc-front {
+  z-index: 2;
+  overflow: hidden;
+  will-change: clip-path;
+}
+.pc-front > .page,
+.pc-front > .cover,
+.pc-front > .leaf-inner,
+.pc-back > .page,
+.pc-back > .cover,
+.pc-back > .leaf-inner {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  box-shadow: none !important;
+}
+.pc-front-shade {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 5;
+  will-change: transform, opacity;
+}
+.pc-under-shadow {
+  z-index: 1;
+  overflow: hidden;
+  will-change: clip-path;
+}
+.pc-cast-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+.pc-back-wrap {
+  z-index: 4;
+  overflow: visible;
+  will-change: filter;
+}
+.pc-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  overflow: hidden;
+  background: #f5eee1;
+  will-change: transform, clip-path;
+}
+.pc-back.is-dark-paper {
+  background: #231e19;
+}
+.pc-back.is-cover-back {
+  background:
+    linear-gradient(90deg, rgba(35, 22, 10, 0.14), rgba(35, 22, 10, 0.02) 14%, transparent 32%),
+    #efe4d2;
+}
+.pc-bleed {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(-1);
+  opacity: 0.14;
+  filter: blur(0.35px) saturate(0.75);
+  pointer-events: none;
+  overflow: hidden;
+}
+.pc-bleed > .page,
+.pc-bleed > .cover {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  box-shadow: none !important;
+}
+.pc-back-curl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 6;
+  will-change: transform, opacity;
+}
+.pc-back-edge {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 7;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pc-stage {
+    display: none !important;
+  }
+}

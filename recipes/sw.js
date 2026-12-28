@@ -1,9 +1,11 @@
-var CACHE = "wd-recipes-v36";
+var CACHE = "wd-recipes-v37";
 var SHELL = [
   "./",
   "./index.html",
   "./app.css",
   "./app.js",
+  "./page-curl.css",
+  "./page-curl.js",
   "./manifest.webmanifest",
   "./favicon.svg",
   "./apple-touch-icon.png",

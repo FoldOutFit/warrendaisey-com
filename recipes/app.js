@@ -1268,7 +1268,14 @@
     if (back) back.addEventListener("click", function () { rememberAsk(); aiOpen = false; render(); });
   }
 
-  function openBook() {
+  function cornerFromY(el, clientY) {
+    if (!el || clientY == null) return "bottom";
+    var r = el.getBoundingClientRect();
+    if (!r.height) return "bottom";
+    return (clientY - r.top) < r.height * 0.38 ? "top" : "bottom";
+  }
+
+  function openBook(corner) {
     if (open || flipJob) return;
     open = true;
     page = 0;
@@ -1276,24 +1283,26 @@
     saveLocal();
     render();
     if (reducedMotion()) return;
-    startCoverFlip();
+    startCoverFlip(corner);
     if (flipJob) finishFlip(true);
   }
-  function startCoverFlip() {
+  function startCoverFlip(corner) {
     var book = document.getElementById("book");
     var spread = book && book.querySelector(".spread");
     if (!book || !spread) return;
     runFlip({
       hinge: "left",
+      corner: corner || "bottom",
       coverEl: spread,
       underEl: spread,
       keepUnder: true,
       frontHTML: '<div class="cover">' + coverFace() + "</div>",
       underHTML: "",
       backHTML: '<div class="verso">Warren\'s Cookbook</div>',
-      clip: false,
+      clip: true,
       coverFlip: true,
-      onCommit: function () { render(); }
+      onCommit: function () { render(); },
+      onCancel: function () { open = false; page = 0; saveLocal(); render(); }
     });
   }
   function jumpToChapter(id) {
@@ -1307,12 +1316,40 @@
     saveLocal();
     render();
   }
-  function closeBook() {
+  function closeBook(interactive, corner) {
     readForm();
-    open = false;
-    page = 0;
-    saveLocal();
-    render();
+    if (reducedMotion() || !window.PageCurl) {
+      open = false;
+      page = 0;
+      saveLocal();
+      render();
+      return;
+    }
+    var book = document.getElementById("book");
+    var spread = book && book.querySelector(".spread");
+    if (!book || !spread) {
+      open = false;
+      page = 0;
+      saveLocal();
+      render();
+      return;
+    }
+    runFlip({
+      hinge: "left",
+      reverse: true,
+      corner: corner || "bottom",
+      coverEl: spread,
+      underEl: spread,
+      keepUnder: true,
+      frontHTML: '<div class="cover">' + coverFace() + "</div>",
+      underHTML: "",
+      backHTML: '<div class="verso">Warren\'s Cookbook</div>',
+      clip: true,
+      coverFlip: true,
+      onCommit: function () { open = false; page = 0; saveLocal(); render(); },
+      onCancel: function () { render(); }
+    });
+    if (flipJob && !interactive) finishFlip(true);
   }
   // A turn is only live while a finger or mouse button is holding it, or while
   // it settles. Anything else is a turn whose release the browser never told us
@@ -1339,14 +1376,14 @@
     if (flipJob) return;
     readForm();
     if (!open) { if (dir > 0) openBook(); return; }
-    if (dir < 0 && page === 0) { closeBook(); return; }
+    if (dir < 0 && page === 0) { closeBook(false); return; }
     if (dir > 0 && atEnd()) return;
     var next = clamp(page + dir * step());
     if (next === page) return;
     flipBook(dir, next);
     if (flipJob) finishFlip(true);
   }
-  function turnAi(dir) {
+  function turnAi(dir, corner) {
     recoverFlip();
     if (flipJob) return;
     rememberAsk();
@@ -1356,154 +1393,127 @@
     var leaf = document.querySelector(".ai-leaf");
     var pageEl = leaf && leaf.querySelector(".ai-design");
     if (!leaf || !pageEl || reducedMotion()) { aiIndex = next; render(); return; }
+    var singlePrev = !spreadMode() && dir < 0;
     runFlip({
-      hinge: dir > 0 ? "left" : "right",
+      hinge: singlePrev ? "left" : (dir > 0 ? "left" : "right"),
+      reverse: singlePrev,
+      corner: corner || "bottom",
       coverEl: pageEl,
       underEl: leaf,
-      frontHTML: pageEl.outerHTML,
-      underHTML: designArticle(next),
-      backHTML: verso(),
+      frontHTML: singlePrev ? designArticle(next) : pageEl.outerHTML,
+      underHTML: singlePrev ? pageEl.outerHTML : designArticle(next),
+      bleedFront: !spreadMode(),
+      backHTML: spreadMode() ? verso() : "",
       clip: !spreadMode(),
       onCommit: function () { aiIndex = next; render(); }
     });
     if (flipJob && !pointer) finishFlip(true);
   }
-  function flipBook(dir, next) {
+  function flipBook(dir, next, corner) {
     if (reducedMotion()) { page = next; saveLocal(); render(); return; }
     var spread = spreadMode();
     var leaf = document.querySelector(dir > 0 ? ".leaf-right, .leaf" : ".leaf-left, .leaf");
     if (spread) leaf = document.querySelector(dir > 0 ? ".leaf-right" : ".leaf-left");
     var pageEl = leaf && leaf.querySelector(".page");
     if (!leaf || !pageEl) { page = next; saveLocal(); render(); return; }
+
+    if (!spread && dir < 0) {
+      // Apple Books single-page backward turn: previous page curls smoothly IN from the left edge!
+      runFlip({
+        hinge: "left",
+        reverse: true,
+        corner: corner || "bottom",
+        coverEl: pageEl,
+        underEl: leaf,
+        keepUnder: true,
+        frontHTML: leafHtml(next, "only"),
+        underHTML: "",
+        bleedFront: true,
+        clip: true,
+        onCommit: function () { page = next; saveLocal(); render(); }
+      });
+      return;
+    }
+
     var frontIndex = spread ? (dir > 0 ? page + 1 : page) : page;
     var underIndex = spread ? (dir > 0 ? next + 1 : next) : next;
     var backIndex = spread ? (dir > 0 ? next : next + 1) : -1;
     runFlip({
       hinge: dir > 0 ? "left" : "right",
+      corner: corner || "bottom",
       coverEl: pageEl,
       underEl: leaf,
       frontHTML: leafHtml(frontIndex, spread ? (dir > 0 ? "right" : "left") : "only"),
       underHTML: leafHtml(underIndex, spread ? (dir > 0 ? "right" : "left") : "only"),
-      backHTML: backIndex < 0 ? verso() : leafHtml(backIndex, dir > 0 ? "left" : "right"),
+      backHTML: backIndex < 0 ? "" : leafHtml(backIndex, dir > 0 ? "left" : "right"),
+      bleedFront: backIndex < 0,
       clip: !spread,
       onCommit: function () { page = next; saveLocal(); render(); }
     });
   }
   function runFlip(opts) {
     var book = document.getElementById("book");
-    var rect = opts.coverEl.getBoundingClientRect();
-    var host = book.getBoundingClientRect();
-    var original = opts.underEl.innerHTML;
-    if (!opts.keepUnder) opts.underEl.innerHTML = opts.underHTML;
-    var node = document.createElement("div");
-    node.className = "flip hinge-" + opts.hinge + (opts.coverFlip ? " cover-flip" : "");
-    node.inert = true;
-    node.style.left = (rect.left - host.left) + "px";
-    node.style.top = (rect.top - host.top) + "px";
-    node.style.width = rect.width + "px";
-    node.style.height = rect.height + "px";
-    node.style.transformOrigin = opts.hinge === "left" ? "left center" : "right center";
-    node.innerHTML = '<div class="sheet front">' + stripIds(opts.frontHTML) + '<div class="shade"></div><div class="curl"></div></div>' +
-      '<div class="sheet back">' + stripIds(opts.backHTML) + '<div class="shade"></div></div>';
-    var shadow = document.createElement("div");
-    shadow.className = "flip-shadow is-live";
-    shadow.style.left = (rect.left - host.left + rect.width * 0.12) + "px";
-    shadow.style.top = (rect.top - host.top + rect.height * 0.08) + "px";
-    shadow.style.width = (rect.width * 0.76) + "px";
-    shadow.style.height = (rect.height * 0.84) + "px";
-    node.classList.add("is-live");
-    book.appendChild(shadow);
-    book.appendChild(node);
-    if (opts.clip) book.classList.add("clip-flip");
-    flipJob = {
-      node: node,
-      shadow: shadow,
+    if (!book || !window.PageCurl) {
+      if (opts && typeof opts.onCommit === "function") opts.onCommit();
+      return null;
+    }
+    var jobRef = null;
+    var curl = window.PageCurl.start({
       book: book,
+      coverEl: opts.coverEl,
       underEl: opts.underEl,
-      original: original,
-      onCommit: opts.onCommit,
-      hinge: opts.hinge,
-      width: rect.width,
-      left: rect.left - host.left,
-      top: rect.top - host.top,
-      height: rect.height,
+      keepUnder: !!opts.keepUnder,
+      hinge: opts.hinge || "left",
+      corner: opts.corner || "bottom",
+      reverse: !!opts.reverse,
+      clip: !!opts.clip,
+      coverFlip: !!opts.coverFlip,
+      frontHTML: opts.frontHTML,
+      underHTML: opts.underHTML,
+      backHTML: opts.backHTML,
+      bleedFront: !!opts.bleedFront,
+      duration: opts.coverFlip ? 580 : 540,
+      onCommit: function () {
+        if (flipJob === jobRef) flipJob = null;
+        if (typeof opts.onCommit === "function") opts.onCommit();
+      },
+      onCancel: function () {
+        if (flipJob === jobRef) flipJob = null;
+        if (typeof opts.onCancel === "function") opts.onCancel();
+        else render();
+      }
+    });
+    if (!curl) return null;
+    jobRef = {
+      curl: curl,
+      width: curl.width,
+      height: curl.height,
       p: 0,
-      shade: node.querySelector(".sheet.front .shade"),
-      curl: node.querySelector(".curl")
+      settling: false,
+      playing: true
     };
-    paintFlip();
-    return flipJob;
-  }
-  function progressFromTravel(travel, width) {
-    var w = width || 1;
-    var fromHinge = w - Math.max(0, travel);
-    var ratio = fromHinge / w;
-    if (ratio > 1) ratio = 1;
-    if (ratio < -1) ratio = -1;
-    var theta = ratio >= 0 ? Math.acos(ratio) : Math.PI - Math.acos(-ratio);
-    return theta / Math.PI;
-  }
-  function paintFlip() {
-    var job = flipJob;
-    if (!job) return;
-    var p = job.p;
-    var deg = (job.hinge === "left" ? -180 : 180) * p;
-    var lift = Math.sin(p * Math.PI) * 28;
-    var curl = Math.sin(p * Math.PI) * 7;
-    job.node.style.transform = "rotateY(" + deg.toFixed(3) + "deg) rotateX(" + (job.hinge === "left" ? curl : -curl).toFixed(3) + "deg) translate3d(0,0," + lift.toFixed(2) + "px)";
-    if (job.shade) job.shade.style.opacity = String(Math.sin(p * Math.PI) * 0.62);
-    if (job.curl) {
-      var slide = (job.hinge === "left" ? -70 : 70) * p;
-      job.curl.style.transform = "translate3d(" + slide.toFixed(2) + "%,0,0)";
-      job.curl.style.opacity = String(0.16 + Math.sin(p * Math.PI) * 0.42);
-    }
-    if (job.shadow) {
-      var reach = Math.cos(p * Math.PI);
-      var edge = job.hinge === "left"
-        ? job.left + job.width * reach
-        : job.left + job.width * (1 - reach);
-      var shadowW = Math.max(36, job.width * 0.34);
-      job.shadow.style.left = (edge - shadowW * (job.hinge === "left" ? 0.72 : 0.28)) + "px";
-      job.shadow.style.top = (job.top + job.height * 0.06) + "px";
-      job.shadow.style.width = shadowW + "px";
-      job.shadow.style.height = (job.height * 0.88) + "px";
-      job.shadow.style.opacity = String(Math.sin(p * Math.PI) * 0.9);
-    }
+    flipJob = jobRef;
+    return jobRef;
   }
   function setFlipProgress(p) {
-    if (!flipJob) return;
+    if (!flipJob || !flipJob.curl) return;
     flipJob.p = Math.max(0, Math.min(1, p));
-    paintFlip();
+    flipJob.curl.setProgress(flipJob.p);
   }
   function finishFlip(commit) {
     var job = flipJob;
     if (!job || job.settling) return;
     job.settling = true;
-    var from = job.p;
-    var target = commit ? 1 : 0;
-    var start = performance.now();
-    var ms = 280 + 520 * Math.abs(target - from);
-    function frame(now) {
-      if (flipJob !== job) return;
-      var t = Math.min(1, (now - start) / ms);
-      var e = 1 - Math.pow(1 - t, 3.2);
-      setFlipProgress(from + (target - from) * e);
-      if (t < 1) requestAnimationFrame(frame);
-      else settleFlip(job, commit);
-    }
-    if (Math.abs(target - from) < 0.01) settleFlip(job, commit);
-    else requestAnimationFrame(frame);
+    job.curl.finish(commit);
   }
   function settleFlip(job, commit) {
     if (flipJob !== job) return;
-    job.node.classList.remove("is-live");
-    if (job.shadow) job.shadow.classList.remove("is-live");
-    job.node.remove();
-    if (job.shadow) job.shadow.remove();
-    job.book.classList.remove("clip-flip");
-    flipJob = null;
-    if (commit) job.onCommit();
-    else render();
+    if (job.curl && !job.curl.isDead()) {
+      if (commit) job.curl.finish(true, { duration: 1 });
+      else job.curl.cancel();
+    } else {
+      flipJob = null;
+    }
   }
   function onPointerDown(event) {
     if (pointer && pointer.active && event.pointerType === "touch" && event.pointerId !== pointer.id) return;
@@ -1514,7 +1524,16 @@
     if (event.target.closest("input, textarea, select, a, label, .photo-shots")) return;
     var button = event.target.closest("button");
     if (button && button.id !== "open-book") return;
-    pointer = { id: event.pointerId, x: event.clientX, y: event.clientY, lx: event.clientX, lt: performance.now(), trail: [], active: false };
+    pointer = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      lx: event.clientX,
+      ly: event.clientY,
+      lt: performance.now(),
+      trail: [],
+      active: false
+    };
   }
   function onPointerMove(event) {
     if (!pointer || event.pointerId !== pointer.id) return;
@@ -1522,28 +1541,30 @@
     var dx = event.clientX - pointer.x;
     var dy = event.clientY - pointer.y;
     if (!pointer.active) {
-      if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return;
-      if (Math.abs(dy) > Math.abs(dx)) { pointer = null; return; }
+      if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
+      if (Math.abs(dy) > Math.abs(dx) * 0.85) { pointer = null; return; }
       var dir = dx < 0 ? 1 : -1;
       if (!canTurn(dir)) { pointer = null; return; }
       pointer.dir = dir;
       pointer.active = true;
       swallowClick = true;
-      beginDrag(dir);
+      beginDrag(dir, pointer.y);
       if (!flipJob) { pointer = null; return; }
       try { event.currentTarget.setPointerCapture(event.pointerId); } catch (err) {}
     }
     if (!pointer || !flipJob) return;
     pointer.latestX = event.clientX;
+    pointer.latestY = event.clientY;
     if (!pointer.frame) {
       pointer.frame = requestAnimationFrame(function () {
-        if (!pointer || !flipJob) return;
+        if (!pointer || !flipJob || !flipJob.curl) return;
         pointer.frame = 0;
-        var moved = pointer.dir > 0 ? pointer.x - pointer.latestX : pointer.latestX - pointer.x;
-        setFlipProgress(progressFromTravel(moved, flipJob.width));
+        flipJob.curl.setPointer(pointer.latestX, pointer.latestY);
+        flipJob.p = flipJob.curl.progress();
       });
     }
     pointer.lx = event.clientX;
+    pointer.ly = event.clientY;
     pointer.lt = performance.now();
     pointer.trail.push([pointer.lx, pointer.lt]);
     if (pointer.trail.length > 8) pointer.trail.shift();
@@ -1557,25 +1578,25 @@
     if (gestureLock) return;
     if (!pointer || (event.pointerId != null && event.pointerId !== pointer.id)) return;
     var active = pointer.active;
-    var latest = pointer.latestX;
+    var latestX = pointer.latestX;
+    var latestY = pointer.latestY;
     var dir = pointer.dir;
-    var origin = pointer.x;
     var speed = flickSpeed(pointer, dir);
     if (pointer.frame) cancelAnimationFrame(pointer.frame);
     pointer = null;
     if (!active || !flipJob) return;
-    if (latest != null) {
-      var moved = dir > 0 ? origin - latest : latest - origin;
-      setFlipProgress(progressFromTravel(moved, flipJob.width));
+    if (latestX != null && flipJob.curl) {
+      flipJob.curl.setPointer(latestX, latestY != null ? latestY : 0);
+      flipJob.p = flipJob.curl.progress();
     }
     // The click that follows a drag is ignored, but only the one that is about to arrive.
     clearTimeout(swallowTimer);
     swallowTimer = setTimeout(function () { swallowClick = false; }, 400);
-    if (event.type === "pointercancel") { finishFlip(flipJob.p >= 0.5); return; }
+    if (event.type === "pointercancel") { finishFlip(flipJob.p >= 0.45); return; }
     // A quick flick turns the page; a flick back cancels it. A slow drag
-    // turns once the page is lifted past about two fifths of the way.
-    var commit = flipJob.p >= 0.4;
-    if (speed > 0.3 && flipJob.p > 0.04) commit = true;
+    // commits once lifted past about a third of the spread.
+    var commit = flipJob.p >= 0.32;
+    if (speed > 0.28 && flipJob.p > 0.04) commit = true;
     if (speed < -0.25) commit = false;
     finishFlip(commit);
   }
@@ -1613,42 +1634,53 @@
     if (aiOpen) { if (canTurn(dir)) turnAi(dir); return; }
     if (canTurn(dir)) go(dir);
   }
-  function beginDrag(dir) {
+  function beginDrag(dir, clientY) {
     readForm();
     rememberAsk();
+    var bookEl = document.getElementById("book");
+    var corner = cornerFromY(bookEl, clientY);
     if (aiOpen) {
       if (dir < 0 && aiIndex <= 0) { aiOpen = false; render(); return; }
       var next = aiIndex + dir;
       var leaf = document.querySelector(".ai-leaf");
       var pageEl = leaf && leaf.querySelector(".ai-design");
       if (!leaf || !pageEl) return;
+      var singlePrev = !spreadMode() && dir < 0;
       runFlip({
-        hinge: dir > 0 ? "left" : "right",
+        hinge: singlePrev ? "left" : (dir > 0 ? "left" : "right"),
+        reverse: singlePrev,
+        corner: corner,
         coverEl: pageEl,
         underEl: leaf,
-        frontHTML: pageEl.outerHTML,
-        underHTML: designArticle(next),
-        backHTML: verso(),
+        frontHTML: singlePrev ? designArticle(next) : pageEl.outerHTML,
+        underHTML: singlePrev ? pageEl.outerHTML : designArticle(next),
+        bleedFront: !spreadMode(),
+        backHTML: spreadMode() ? verso() : "",
         clip: !spreadMode(),
         onCommit: function () { aiIndex = next; render(); }
       });
+      if (flipJob) flipJob.playing = false;
       return;
     }
     if (!open) {
-      if (dir < 0 || reducedMotion()) { if (dir > 0) openBook(); return; }
+      if (dir < 0 || reducedMotion()) { if (dir > 0) openBook(corner); return; }
       open = true;
       page = 0;
       saveLocal();
       gestureLock = true;
       render();
-      startCoverFlip();
+      startCoverFlip(corner);
       gestureLock = false;
       if (flipJob) flipJob.playing = false;
       return;
     }
-    if (dir < 0 && page === 0) { closeBook(); return; }
+    if (dir < 0 && page === 0) {
+      closeBook(true, corner);
+      if (flipJob) flipJob.playing = false;
+      return;
+    }
     var next = clamp(page + dir * step());
-    flipBook(dir, next);
+    flipBook(dir, next, corner);
     if (flipJob) flipJob.playing = false;
   }
 

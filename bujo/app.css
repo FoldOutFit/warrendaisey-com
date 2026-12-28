@@ -2556,3 +2556,7 @@ button, input, textarea, select {
   .tsb-font-pill { font-size: 0.88rem; padding: 0.14rem 0.52rem; }
   .stk-grid-rich { grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); }
 }
+
+/* Apple Books page-curl stage layering inside Bullet Journal */
+#bujo .pc-stage { z-index: 15; overflow: hidden; border-radius: 0.85rem; }
+#bujo .pc-stage.is-cover-stage { z-index: 18; }
