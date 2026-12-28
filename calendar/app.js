@@ -2,6 +2,7 @@
   var L = window.CalLayout;
   var VIEWS = ["day", "week", "month", "agenda"];
   var view = "day";
+  var editMode = false;
   var cursor = L.ymd(new Date());
   var events = [];
   var eventVersion = 0;
@@ -371,9 +372,12 @@
       var label = name.charAt(0).toUpperCase() + name.slice(1);
       return '<button type="button" data-view="' + name + '" aria-pressed="' + (view === name ? "true" : "false") + '">' + label + "</button>";
     }).join("");
-    return '<div class="app' + (view === "month" ? " is-month" : "") + '">' +
+    return '<div class="app' + (view === "month" ? " is-month" : "") + (editMode ? " is-edit" : "") + '">' +
       '<header class="top"><div><h1>Calendar</h1><p>Google Calendar, on this phone</p></div>' +
-      '<div class="row"><button type="button" class="text-btn" id="sched-open">Scheduling</button>' +
+      '<div class="row"><div class="mode-seg" role="group" aria-label="Calendar mode">' +
+      '<button type="button" id="mode-view" data-mode="view" aria-pressed="' + (!editMode ? "true" : "false") + '">View</button>' +
+      '<button type="button" id="mode-edit" data-mode="edit" aria-pressed="' + (editMode ? "true" : "false") + '">Edit</button>' +
+      '</div><button type="button" class="text-btn" id="sched-open">Scheduling</button>' +
       '<button type="button" class="text-btn" id="help-open" aria-label="Shortcuts">?</button>' +
       '<button type="button" class="text-btn" id="lock">Lock</button></div></header>' +
       nextUpHtml() +
@@ -403,6 +407,15 @@
       '<dialog id="help"><div class="sheet-card" id="help-card"></div></dialog>' +
       '<dialog id="sched"><div class="sheet-card" id="sched-card"></div></dialog>';
   }
+  function setEditMode(next, announce) {
+    var want = !!next;
+    if (editMode === want) return;
+    editMode = want;
+    render();
+    if (announce) {
+      toast(editMode ? "Edit mode: drag on the grid to add or move events." : "View mode: tap any event to view or edit.");
+    }
+  }
   function scrollKey() { return view + "|" + cursor; }
   function render() {
     var mount = document.getElementById("app");
@@ -422,6 +435,11 @@
         try { again.setSelectionRange(searchPos, searchPos); } catch (e) {}
       }
     }
+    mount.querySelectorAll("[data-mode]").forEach(function (node) {
+      node.addEventListener("click", function () {
+        setEditMode(node.dataset.mode === "edit", true);
+      });
+    });
     mount.querySelectorAll("[data-view]").forEach(function (node) {
       node.addEventListener("click", function () {
         view = node.dataset.view;
@@ -1440,6 +1458,7 @@
   }
   function parityCtx() {
     return {
+      canEdit: function () { return editMode; },
       findEvent: findEvent,
       canDrag: function (event) { return !isReadOnly(calendarById(event.calendarId)); },
       createRange: function (day, startMin, endMin) {
@@ -1488,6 +1507,7 @@
         if (next) { next.focus(); next.scrollIntoView({ block: "center" }); }
       },
       create: function () { openEditor(blankDraft()); },
+      toggleEdit: function () { setEditMode(!editMode, true); },
       scheduling: openScheduling,
       view: function (name) { view = name; render(); if (!preview()) refresh(); },
       deleteFocused: function (id, cal) {

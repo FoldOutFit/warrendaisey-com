@@ -47,11 +47,12 @@ html.standalone body { overscroll-behavior: none; }
 .event.block {
   position: absolute; z-index: 1; overflow: hidden; text-align: left;
   border: 0; border-left: 4px solid #c4553a; border-radius: 0.55rem;
-  background: var(--card);
-  color: var(--ink); padding: 0.2rem 0.35rem; box-shadow: var(--shadow); min-height: 1.4rem;
+  background: var(--card); line-height: 1.18;
+  color: var(--ink); padding: 0.16rem 0.38rem; box-shadow: var(--shadow); min-height: 1.4rem;
 }
 .event.block b, .event.block span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.event.block span { color: var(--muted); font-size: 0.75rem; }
+.event.block b { font-size: 0.88rem; }
+.event.block span { color: var(--muted); font-size: 0.72rem; line-height: 1.15; }
 .agenda, .day-block, .day-side { display: flex; flex-direction: column; gap: 0.45rem; }
 .day-block { padding-right: 4.4rem; }
 .day-block h2, .day-side h2 { margin: 0.8rem 0 0.2rem; font-size: 0.95rem; }
@@ -129,11 +130,72 @@ html.standalone body { overscroll-behavior: none; }
 .cal-toggle i { width: 0.55rem; height: 0.55rem; border-radius: 50%; display: block; }
 .cal-toggle:not(.on) { opacity: 0.45; }
 .cal-toggle.picked { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.mode-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  min-height: 44px;
+  background: color-mix(in srgb, var(--bg-2) 82%, var(--line));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mode-seg button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 650;
+  font-size: 0.9rem;
+  min-height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  transition: background 120ms ease, color 120ms ease;
+}
+.mode-seg button[data-mode="view"][aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--card);
+}
+.mode-seg button[data-mode="edit"][aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--accent) 35%, transparent);
+}
+.app.is-edit .grid {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.app.is-edit .canvas {
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.app.is-edit .event.block {
+  touch-action: none;
+  cursor: grab;
+}
+.app.is-edit .event.block:active {
+  cursor: grabbing;
+}
 .drag-ghost {
   position: absolute; left: 0.2rem; right: 0.2rem; z-index: 3; pointer-events: none;
-  background: color-mix(in srgb, var(--accent) 28%, transparent); border: 1px dashed var(--accent); border-radius: 0.45rem;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  border: 1.5px dashed var(--accent);
+  border-radius: 0.5rem;
+  padding: 0.18rem 0.35rem;
+  overflow: hidden;
 }
-.event.block { touch-action: none; }
+.drag-ghost-label {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--accent-ink);
+  background: var(--accent);
+  padding: 0.12rem 0.4rem;
+  border-radius: 999px;
+  white-space: nowrap;
+}
 .help-list, .request-list, .guest-list { margin: 0.4rem 0 0.8rem; padding-left: 1.1rem; }
 .help-list kbd, .request-list code { font-size: 0.82rem; }
 .slot-picks { display: grid; gap: 0.35rem; margin-top: 0.6rem; }
@@ -221,9 +283,11 @@ dialog {
 @media (max-width: 36rem) {
   .month { gap: 0.16rem; }
   .month button.day { min-height: 2.15rem; font-size: 0.74rem; }
-  .top { flex-wrap: wrap; }
+  .top { flex-wrap: wrap; gap: 8px; }
   .top h1 { font-size: 1.45rem; }
-  .top .row { width: 100%; }
+  .top .row { width: 100%; gap: 6px; }
+  .top .text-btn { padding: 0 10px; font-size: 0.9rem; }
+  .mode-seg button { padding: 0 10px; font-size: 0.88rem; }
   .quick-add { flex-wrap: nowrap; }
   .quick-add .btn { flex: 0 0 auto; }
   .seg { max-width: 100%; }

@@ -21,6 +21,7 @@
     ["T", "Jump to today"],
     ["J / K", "Next or previous day, week, or month"],
     ["N / B", "Scroll to the next or previous event"],
+    ["E", "Switch between View and Edit mode"],
     ["C", "New event"],
     ["S", "Scheduling links"],
     ["/", "Search"],
@@ -54,12 +55,32 @@
     ghost.style.top = top + "%";
     ghost.style.height = height + "%";
   }
+  function clockLabel(mins) {
+    var total = ((Math.round(mins) % 1440) + 1440) % 1440;
+    var h24 = Math.floor(total / 60);
+    var m = total % 60;
+    var suffix = h24 >= 12 ? "PM" : "AM";
+    var h12 = h24 % 12 || 12;
+    return h12 + ":" + (m < 10 ? "0" : "") + m + " " + suffix;
+  }
+  function setGhostLabel(ghost, a, b) {
+    var label = ghost.querySelector(".drag-ghost-label");
+    if (!label) {
+      label = document.createElement("span");
+      label.className = "drag-ghost-label";
+      ghost.appendChild(label);
+    }
+    label.textContent = clockLabel(a) + " – " + clockLabel(b);
+  }
   function bindDrag(ctx) {
     var root = document.getElementById("cal-body");
     if (!root) return;
+    if (ctx.canEdit && !ctx.canEdit()) return;
     root.querySelectorAll(".canvas").forEach(function (canvas) {
       canvas.addEventListener("pointerdown", function (event) {
+        if (ctx.canEdit && !ctx.canEdit()) return;
         if (event.button > 0 || event.target.closest(".event")) return;
+        event.preventDefault();
         var day = canvas.closest(".grid").dataset.day;
         var origin = event.clientY;
         var ghost = document.createElement("div");
@@ -71,27 +92,35 @@
           var a = Math.min(anchor, next);
           var b = Math.max(a + 30, Math.max(anchor, next));
           placeGhost(canvas, ghost, a, b);
+          setGhostLabel(ghost, a, b);
           ghost.dataset.a = String(a);
           ghost.dataset.b = String(b);
         }
         paint(event.clientY);
-        function move(ev) { paint(ev.clientY); }
-        function up(ev) {
+        function cleanup() {
           window.removeEventListener("pointermove", move);
           window.removeEventListener("pointerup", up);
+          window.removeEventListener("pointercancel", cancel);
+          ghost.remove();
+        }
+        function move(ev) { paint(ev.clientY); }
+        function cancel() { cleanup(); }
+        function up(ev) {
           var moved = Math.abs(ev.clientY - origin) >= 8;
           var a = Number(ghost.dataset.a);
           var b = Number(ghost.dataset.b);
-          ghost.remove();
+          cleanup();
           if (moved) ctx.createRange(day, a, b);
         }
         try { canvas.setPointerCapture(event.pointerId); } catch (err) {}
         window.addEventListener("pointermove", move);
         window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", cancel);
       });
     });
     root.querySelectorAll(".event.block").forEach(function (node) {
       node.addEventListener("pointerdown", function (event) {
+        if (ctx.canEdit && !ctx.canEdit()) return;
         if (event.button > 0) return;
         var canvas = node.closest(".canvas");
         var day = canvas.closest(".grid").dataset.day;
@@ -103,28 +132,42 @@
         var originY = event.clientY;
         var originStart = minutesFromY(canvas, rect.top);
         var originEnd = minutesFromY(canvas, rect.bottom);
-        var ghost = document.createElement("div");
-        ghost.className = "drag-ghost";
-        canvas.appendChild(ghost);
-        placeGhost(canvas, ghost, originStart, originEnd);
+        var ghost = null;
+        function ensureGhost() {
+          if (ghost) return ghost;
+          ghost = document.createElement("div");
+          ghost.className = "drag-ghost";
+          canvas.appendChild(ghost);
+          placeGhost(canvas, ghost, originStart, originEnd);
+          setGhostLabel(ghost, originStart, originEnd);
+          return ghost;
+        }
         function paint(y) {
+          if (Math.abs(y - originY) < 6 && !ghost) return;
+          var g = ensureGhost();
           var delta = snap(minutesFromY(canvas, y) - minutesFromY(canvas, originY));
           var a = originStart;
           var b = originEnd;
           if (mode === "move") { a += delta; b += delta; }
           else b = Math.max(a + 15, originEnd + delta);
-          placeGhost(canvas, ghost, a, b);
-          ghost.dataset.a = String(a);
-          ghost.dataset.b = String(b);
+          placeGhost(canvas, g, a, b);
+          setGhostLabel(g, a, b);
+          g.dataset.a = String(a);
+          g.dataset.b = String(b);
         }
-        function moveEv(ev) { paint(ev.clientY); }
-        function up(ev) {
+        function cleanup() {
           window.removeEventListener("pointermove", moveEv);
           window.removeEventListener("pointerup", up);
-          var moved = Math.abs(ev.clientY - originY) >= 8;
-          var a = Number(ghost.dataset.a);
-          var b = Number(ghost.dataset.b);
-          ghost.remove();
+          window.removeEventListener("pointercancel", cancel);
+          if (ghost) { ghost.remove(); ghost = null; }
+        }
+        function moveEv(ev) { paint(ev.clientY); }
+        function cancel() { cleanup(); }
+        function up(ev) {
+          var moved = Math.abs(ev.clientY - originY) >= 8 && ghost;
+          var a = ghost ? Number(ghost.dataset.a) : originStart;
+          var b = ghost ? Number(ghost.dataset.b) : originEnd;
+          cleanup();
           if (!moved) return;
           node.dataset.dragged = "1";
           ctx.moveEvent(found, day, a, b);
@@ -133,6 +176,7 @@
         try { node.setPointerCapture(event.pointerId); } catch (err) {}
         window.addEventListener("pointermove", moveEv);
         window.addEventListener("pointerup", up);
+        window.addEventListener("pointercancel", cancel);
       });
     });
   }
@@ -258,6 +302,7 @@
       if (key === "k" || key === "K") { event.preventDefault(); ctx.shift(-1); return; }
       if (key === "n" || key === "N") { event.preventDefault(); ctx.jumpEvent(1); return; }
       if (key === "b" || key === "B") { event.preventDefault(); ctx.jumpEvent(-1); return; }
+      if ((key === "e" || key === "E") && ctx.toggleEdit) { event.preventDefault(); ctx.toggleEdit(); return; }
       if (key === "c" || key === "C") { event.preventDefault(); ctx.create(); return; }
       if (key === "s" || key === "S") { event.preventDefault(); ctx.scheduling(); return; }
       if (key === "1") { event.preventDefault(); ctx.view("day"); return; }
