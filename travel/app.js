@@ -13,6 +13,14 @@
   var keySecret = "";
   var PARSE_PATH = "/api/travel/parse";
   var SCAN_PATH = "/api/travel/scan";
+  var STATE_PATH = "/api/travel/state";
+  var placesStatus = "all";
+  var placesQuery = "";
+  var showArcs = (function () { try { return localStorage.getItem("wd-travel-arcs") !== "0"; } catch (e) { return true; } })();
+  var sheetMode = "half";
+  var syncTimer = 0;
+  var syncError = "";
+  var syncBusy = false;
   var importDraft = null;
   var importJob = null;
   var selectedTripId = "";
@@ -66,7 +74,8 @@
   function blank() {
     return {
       v: 1,
-      home: { name: "Charlotte", country: "US", admin: "NC", lat: 35.2272, lon: -80.8431 },
+      updatedAt: 0,
+      home: { name: "Home", country: "US", admin: "", address: "", lat: 39.8283, lon: -98.5795 },
       contacts: [],
       trips: [],
       marks: { countries: {}, states: {}, cities: [] },
@@ -78,6 +87,7 @@
   }
   function sample() {
     var data = blank();
+    data.home = { name: "Garnet Valley", country: "US", admin: "PA", address: "", lat: 39.878409, lon: -75.470956 };
     function stop(city, country, admin, lat, lon, arrive, depart) {
       return { id: uid(), city: city, country: country, admin: admin || "", lat: lat, lon: lon, arrive: arrive, depart: depart };
     }
@@ -105,6 +115,11 @@
         { id: "ln", kind: "reservation", title: "Time Out Market", date: "2026-12-11", time: "13:00", note: "Table under Warren", lat: 38.7071, lon: -9.1457 },
         { id: "lt", kind: "transport", title: "Tram 28", date: "2026-12-11", time: "10:15" },
         { id: "lm", kind: "note", title: "Buy a transit card", date: "2026-12-11", time: "09:00" }
+      ] },
+      { id: "namm", title: "Anaheim · NAMM", start: "2027-01-25", end: "2027-01-31", stops: [stop("Anaheim", "US", "CA", 33.8366, -117.9143, "2027-01-25", "2027-01-31")], items: [
+        { id: "nf1", kind: "flight", title: "Philadelphia to Los Angeles", date: "2027-01-25", time: "08:30", endTime: "11:45", from: "PHL", to: "LAX", airline: "American", flightNo: "AA721", seat: "12A", confirmation: "NAMM27" },
+        { id: "nh1", kind: "stay", title: "Hilton Anaheim", date: "2027-01-25", time: "15:00", endDate: "2027-01-31", endTime: "11:00", address: "777 W Convention Way, Anaheim, CA", confirmation: "HLT882", lat: 33.8012, lon: -117.9191 },
+        { id: "na1", kind: "activity", title: "NAMM Show Floor", date: "2027-01-26", time: "10:00", endTime: "17:00", address: "Anaheim Convention Center", note: "Main hall & audio gear demos", lat: 33.8003, lon: -117.9212 }
       ] }
     ];
     return data;
@@ -128,6 +143,8 @@
     data.photos = Array.isArray(data.photos) ? data.photos : [];
     data.period = data.period || "all";
     data.custom = data.custom || { start: "", end: "" };
+    data.updatedAt = Number(data.updatedAt) || 0;
+    if (typeof data.home.address !== "string") data.home.address = "";
     data.v = 1;
     return data;
   }
@@ -148,12 +165,147 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { toast.hidden = true; }, 4200);
   }
+  function isDefaultHome(home) {
+    if (!home || !home.name) return true;
+    return home.name === "Home" || (home.name === "Charlotte" && home.admin === "NC" && Math.abs((home.lat || 0) - 35.2272) < 0.01);
+  }
+  function homeLabel() {
+    var h = (state && state.home) || {};
+    var parts = [h.name || "Home"];
+    if (h.country === "US" && h.admin) parts.push(h.admin);
+    else if (h.country && h.country !== "US") parts.push((TravelGeo.country(h.country) || {}).name || h.country);
+    return parts.filter(Boolean).join(", ");
+  }
+  function milesFromHome(lat, lon) {
+    if (!state || !state.home || lat == null || lon == null || state.home.lat == null || state.home.lon == null) return null;
+    var km = TravelGeo.haversine({ lat: state.home.lat, lon: state.home.lon }, { lat: lat, lon: lon });
+    return Math.round(km * 0.621371);
+  }
+  function formatMiles(mi) {
+    if (mi == null || !isFinite(mi)) return "";
+    return mi.toLocaleString("en-US") + " mi";
+  }
+  function tripStatus(trip) {
+    var today = isoToday(new Date());
+    var ref = (trip && (trip.start || trip.end)) || "";
+    return ref && ref > today ? "upcoming" : "visited";
+  }
+  function daysUntil(iso) {
+    if (!iso) return "";
+    var today = isoToday(new Date());
+    if (iso < today) return "";
+    var diff = Math.round((dateObj(iso) - dateObj(today)) / 86400000);
+    if (diff === 0) return "Today";
+    if (diff === 1) return "Tomorrow";
+    return "In " + diff + "d";
+  }
+  function tripMainStop(trip) {
+    var stops = (trip && trip.stops) || [];
+    for (var i = 0; i < stops.length; i++) if (stops[i].lat != null && stops[i].lon != null) return stops[i];
+    return stops[0] || null;
+  }
+  function totalHomeMiles() {
+    if (!state || !state.trips) return 0;
+    var sum = 0;
+    state.trips.forEach(function (trip) {
+      if (placesStatus !== "all" && tripStatus(trip) !== placesStatus) return;
+      var stop = tripMainStop(trip);
+      if (stop && stop.lat != null && stop.lon != null) {
+        var mi = milesFromHome(stop.lat, stop.lon);
+        if (mi) sum += mi * 2;
+      }
+    });
+    return sum;
+  }
+  function greatCircleArc(a, b, steps) {
+    steps = steps || 32;
+    var rad = Math.PI / 180;
+    var lat1 = a.lat * rad, lon1 = a.lon * rad;
+    var lat2 = b.lat * rad, lon2 = b.lon * rad;
+    var d = 2 * Math.asin(Math.sqrt(Math.pow(Math.sin((lat2 - lat1) / 2), 2) + Math.cos(lat1) * Math.cos(lat2) * Math.pow(Math.sin((lon2 - lon1) / 2), 2)));
+    if (!d || d < 0.0001) return [[a.lon, a.lat], [b.lon, b.lat]];
+    var pts = [];
+    for (var i = 0; i <= steps; i++) {
+      var f = i / steps;
+      var A = Math.sin((1 - f) * d) / Math.sin(d);
+      var B = Math.sin(f * d) / Math.sin(d);
+      var x = A * Math.cos(lat1) * Math.cos(lon1) + B * Math.cos(lat2) * Math.cos(lon2);
+      var y = A * Math.cos(lat1) * Math.sin(lon1) + B * Math.cos(lat2) * Math.sin(lon2);
+      var z = A * Math.sin(lat1) + B * Math.sin(lat2);
+      pts.push([Math.atan2(y, x) / rad, Math.atan2(z, Math.sqrt(x * x + y * y)) / rad]);
+    }
+    return pts;
+  }
+  function renderSyncBanner() {
+    var banner = document.querySelector(".banner");
+    if (!banner || previewMode) return;
+    if (syncError) {
+      banner.hidden = false;
+      banner.className = "banner banner-error";
+      banner.innerHTML = '<span>' + esc(syncError) + '</span><button type="button" class="tbtn banner-btn" data-action="retry-sync">Retry</button>';
+    } else {
+      banner.hidden = true;
+      banner.className = "banner";
+      banner.textContent = "";
+    }
+  }
+  function pushCloudState() {
+    if (previewMode || !window.WdApi || !keySecret || vaultLocked) return Promise.resolve();
+    syncBusy = true;
+    var payload = Object.assign({}, state, { photos: [] });
+    return WdApi.request("recipes", STATE_PATH, { method: "PUT", body: { state: payload } }).then(function (res) {
+      syncBusy = false;
+      if (res && res.ok) {
+        syncError = "";
+        renderSyncBanner();
+      } else {
+        syncError = (res && res.json && res.json.error) || "Saved on this device; cloud sync paused.";
+        renderSyncBanner();
+      }
+    }, function () {
+      syncBusy = false;
+      syncError = "Offline — saved on this device. Tap Retry when back online.";
+      renderSyncBanner();
+    });
+  }
+  function mergeRemoteState(localData, remoteData) {
+    if (!remoteData && !localData) return normalize(blank());
+    if (!remoteData) return normalize(localData);
+    if (!localData) return normalize(remoteData);
+    var local = normalize(localData);
+    var remote = normalize(remoteData);
+    var base = (remote.updatedAt || 0) >= (local.updatedAt || 0) ? remote : local;
+    var other = base === remote ? local : remote;
+    var merged = normalize(JSON.parse(JSON.stringify(base)));
+    if (isDefaultHome(merged.home) && !isDefaultHome(other.home)) merged.home = Object.assign({}, other.home);
+    else if (!isDefaultHome(remote.home) && isDefaultHome(local.home)) merged.home = Object.assign({}, remote.home);
+    var tripIds = {};
+    merged.trips.forEach(function (t) { tripIds[t.id] = true; });
+    other.trips.forEach(function (t) { if (!tripIds[t.id]) merged.trips.push(t); });
+    var contactIds = {};
+    merged.contacts.forEach(function (c) { contactIds[c.id] = true; });
+    other.contacts.forEach(function (c) { if (!contactIds[c.id]) merged.contacts.push(c); });
+    Object.keys(other.marks.countries || {}).forEach(function (k) { if (other.marks.countries[k]) merged.marks.countries[k] = true; });
+    Object.keys(other.marks.states || {}).forEach(function (k) { if (other.marks.states[k]) merged.marks.states[k] = true; });
+    var cityKeys = {};
+    merged.marks.cities.forEach(function (c) { cityKeys[(c.name || "").toLowerCase() + "|" + (c.country || "")] = true; });
+    (other.marks.cities || []).forEach(function (c) {
+      var k = (c.name || "").toLowerCase() + "|" + (c.country || "");
+      if (!cityKeys[k]) merged.marks.cities.push(c);
+    });
+    merged.photos = local.photos || [];
+    merged.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
+    return merged;
+  }
   function persist() {
     if (!ready || previewMode || !vault || vaultLocked) return;
+    state.updatedAt = Date.now();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       vault.save(state).catch(function () { status("Couldn’t save on this phone."); });
     }, 300);
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () { pushCloudState(); }, 900);
   }
   function currentPeriod() {
     var today = new Date();
@@ -195,6 +347,7 @@
             '<div class="top-row">' +
               '<h1 id="page-title">Places</h1>' +
               '<div class="top-actions">' +
+                '<button type="button" class="tbtn tbtn-accent only-places" data-action="edit-trip">+ Add</button>' +
                 '<button type="button" class="tbtn only-contacts" data-action="import">Import</button>' +
                 '<button type="button" class="tbtn only-itinerary" data-action="import-trip">Import</button>' +
                 '<button type="button" class="tbtn only-itinerary" data-action="edit-trip">Plan</button>' +
@@ -202,13 +355,17 @@
                 '<button type="button" class="tbtn" data-action="lock">Lock</button>' +
               '</div>' +
             '</div>' +
-            '<button type="button" class="people-switch" id="people-switch" data-action="toggle-contacts" aria-pressed="false" aria-label="Show people on this map"><span class="people-knob" aria-hidden="true"></span><span>Show people</span></button>' +
             '<p class="banner" hidden></p>' +
           '</header>' +
           '<div class="body">' +
             '<section class="panel" id="panel"></section>' +
             '<div class="stage"><div class="map-wrap" id="map-wrap">' +
               '<div id="map"></div>' +
+              '<div class="map-bar" id="map-bar">' +
+                '<button type="button" class="map-pill only-places" data-action="center-home" title="Center on Home Base"><svg class="pill-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 11.5L12 4l9 7.5"/><path d="M6 10.5V20h12v-9.5"/></svg><span>Home</span></button>' +
+                '<button type="button" class="map-pill only-places" id="arcs-switch" data-action="toggle-arcs" aria-pressed="true" title="Toggle travel arcs from Home Base">Arcs</button>' +
+                '<button type="button" class="map-pill people-pill" id="people-switch" data-action="toggle-contacts" aria-pressed="false" aria-label="Show people on this map">People</button>' +
+              '</div>' +
               '<div class="float" id="float"><input id="q" type="search" placeholder="Search people" autocomplete="off" enterkeyhint="search">' +
                 '<div class="search-results" id="search-results" hidden></div>' +
                 '<p class="map-stats" id="map-stats"></p><p class="status" id="status" role="status" aria-live="polite" hidden></p></div>' +
@@ -245,17 +402,70 @@
   }
 
   function statCards() {
+    var miles = totalHomeMiles();
     return '<div class="stats">' +
       stat(stats.countryCount, "Countries") +
-      stat(stats.worldPercent.toFixed(1) + "%", "of the world") +
-      stat(stats.continentCount + " / 7", "Continents") +
+      stat(stats.worldPercent.toFixed(1) + "%", "of world") +
       stat(stats.stateCount, "US states") +
       stat(stats.travelDays, "Travel days") +
-      stat(stats.crossings, "Crossings") +
+      stat(state.trips.length, "Trips") +
+      stat(miles ? miles.toLocaleString("en-US") : "0", "Miles") +
       '</div>';
   }
   function stat(value, label) {
     return '<div class="stat"><b>' + esc(value) + '</b><span>' + esc(label) + '</span></div>';
+  }
+  function statusFilterBar() {
+    var items = [["all", "All"], ["visited", "Visited"], ["upcoming", "Upcoming"]];
+    return '<div class="places-tools">' +
+      '<input id="places-q" class="places-search" type="search" value="' + esc(placesQuery) + '" placeholder="Search trips, cities, countries…" autocomplete="off">' +
+      '<div class="status-pills" role="group" aria-label="Filter places by status">' + items.map(function (item) {
+        return '<button type="button" class="pill-btn" data-action="places-status" data-status="' + item[0] + '" aria-pressed="' + (placesStatus === item[0] ? "true" : "false") + '">' + item[1] + '</button>';
+      }).join("") + '</div>' +
+    '</div>';
+  }
+  function homeBaseCard() {
+    return '<button type="button" class="home-card" data-action="center-home">' +
+      '<span class="home-card-dot" aria-hidden="true"></span>' +
+      '<span class="home-card-body"><strong>Home Base</strong><small>' + esc(homeLabel()) + '</small></span>' +
+      '<span class="home-card-act">Center</span>' +
+    '</button>';
+  }
+  function timelineRows() {
+    var q = TravelGeo.norm(placesQuery);
+    var list = state.trips.slice().filter(function (trip) {
+      if (placesStatus !== "all" && tripStatus(trip) !== placesStatus) return false;
+      if (!q) return true;
+      var hay = [trip.title || "", trip.start || "", trip.end || ""].concat((trip.stops || []).map(function (s) {
+        var c = TravelGeo.country(s.country);
+        return [s.city, s.country, c && c.name, s.admin].filter(Boolean).join(" ");
+      })).join(" ");
+      return TravelGeo.norm(hay).indexOf(q) >= 0;
+    }).sort(function (a, b) {
+      return String(b.start || "").localeCompare(String(a.start || ""));
+    });
+    if (!list.length) {
+      return '<div class="section-title"><h2>Trips</h2><button type="button" class="ghost sm-btn" data-action="edit-trip">+ Add trip</button></div>' +
+        '<p class="empty">' + (q || placesStatus !== "all" ? "No matching trips." : "No trips yet. Tap + Add to log your first trip.") + '</p>';
+    }
+    return '<div class="section-title"><h2>Trips <small class="count-pill">' + list.length + '</small></h2><button type="button" class="ghost sm-btn" data-action="edit-trip">+ Add trip</button></div>' +
+      list.map(function (trip) {
+        var st = tripStatus(trip);
+        var cd = st === "upcoming" ? daysUntil(trip.start) : "";
+        var stop = tripMainStop(trip);
+        var mi = stop && stop.lat != null ? milesFromHome(stop.lat, stop.lon) : null;
+        var dates = [trip.start, trip.end && trip.end !== trip.start ? trip.end : ""].filter(Boolean).join(" → ");
+        var meta = [dates, mi != null ? formatMiles(mi) + " from home" : ""].filter(Boolean).join(" · ");
+        return '<div class="tl-trip-card">' +
+          '<button type="button" class="tl-trip-main" data-action="jump-trip" data-id="' + esc(trip.id) + '">' +
+            '<span class="st-dot st-' + st + '" aria-hidden="true"></span>' +
+            '<span class="tl-trip-text"><strong>' + esc(trip.title || (stop && stop.city) || "Trip") +
+              (cd ? ' <em class="cd-badge">' + esc(cd) + '</em>' : '') + '</strong>' +
+              '<small>' + esc(meta || "No dates yet") + '</small></span>' +
+          '</button>' +
+          (stop && stop.lat != null ? '<button type="button" class="tbtn sm-icon" data-action="fly" data-lat="' + stop.lat + '" data-lon="' + stop.lon + '" data-zoom="5.5" title="Show on map" aria-label="Show on map"><svg class="pill-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>' : '') +
+        '</div>';
+      }).join("");
   }
   function chips() {
     var items = [["all", "All time"], ["year", "This year"], ["last", "Last year"], ["6m", "6 months"], ["custom", "Custom"]];
@@ -266,31 +476,59 @@
       : '');
   }
   function countryRows() {
-    if (!stats.countries.length) return '<p class="empty">No places in this range yet.</p>';
-    return stats.countries.map(function (country) {
+    var q = TravelGeo.norm(placesQuery);
+    var list = stats.countries.filter(function (c) {
+      if (q && TravelGeo.norm(c.name + " " + c.iso).indexOf(q) < 0) return false;
+      if (placesStatus === "all") return true;
+      var hasMatch = state.trips.some(function (t) {
+        return tripStatus(t) === placesStatus && (t.stops || []).some(function (s) { return s.country === c.iso; });
+      });
+      return hasMatch || (placesStatus === "visited" && !!(state.marks.countries && state.marks.countries[c.iso]));
+    });
+    if (!list.length) return '<p class="empty">No countries match this filter.</p>';
+    return list.map(function (country) {
+      var mi = country.lat != null ? milesFromHome(country.lat, country.lon) : null;
       return '<button type="button" class="row" data-action="show-country" data-iso="' + esc(country.iso) + '"><span>' +
-        TravelGeo.flag(country.iso) + ' ' + esc(country.name) + '</span><strong class="days">' + (country.days ? country.days + "d" : "Marked") + '</strong></button>';
+        TravelGeo.flag(country.iso) + ' ' + esc(country.name) +
+        (mi ? '<br><small>' + esc(formatMiles(mi)) + ' from home</small>' : '') +
+        '</span><strong class="days">' + (country.days ? country.days + "d" : "Marked") + '</strong></button>';
     }).join("");
+  }
+  function sheetHandleHtml() {
+    var label = sheetMode === "full" ? "Show globe" : (sheetMode === "peek" ? "Expand list" : "Expand");
+    return '<button type="button" class="sheet-handle" data-action="cycle-sheet" aria-label="' + label + '"><span class="handle-bar" aria-hidden="true"></span><span class="handle-label">' + label + '</span></button>';
+  }
+  function syncArcsSwitch() {
+    var btn = document.getElementById("arcs-switch");
+    if (btn) btn.setAttribute("aria-pressed", showArcs ? "true" : "false");
   }
   function renderPanel() {
     var panel = document.getElementById("panel");
     var shellNode = document.getElementById("shell");
-    if (shellNode) shellNode.dataset.itin = itinView;
+    if (shellNode) {
+      shellNode.dataset.itin = itinView;
+      shellNode.dataset.sheet = sheetMode;
+    }
     if (!panel || !stats) return;
+    var activeId = document.activeElement && document.activeElement.id;
+    var selStart = activeId === "places-q" ? document.activeElement.selectionStart : null;
     var html = "";
     if (view === "contacts") {
-      html = '<div class="section-title"><h2>People</h2><button type="button" class="ghost" data-action="import">Import</button></div>' +
-        '<p class="muted">Pins stay encrypted on this phone.</p>' + peopleRows();
+      html = sheetHandleHtml() + '<div class="section-title"><h2>People</h2><button type="button" class="ghost sm-btn" data-action="import">Import</button></div>' +
+        '<p class="muted">Pins stay encrypted and synced with your key.</p>' + peopleRows();
     } else if (view === "places") {
-      html = statCards() + chips() +
-        '<p class="muted">' + esc(stats.continents.join(", ") || "No continents yet") + '. Percent uses ' + stats.worldCount + ' countries: the 193 UN members plus Vatican City and Palestine. Dated trips come from Itinerary.</p>' +
-        '<div class="section-title"><h2>Countries</h2></div>' + countryRows() +
-        '<div class="actions"><button type="button" class="ghost" data-action="add-country">Country</button><button type="button" class="ghost" data-action="add-state">State</button><button type="button" class="ghost" data-action="add-city">City</button></div>' +
-        stateRows() + cityRows();
+      html = sheetHandleHtml() + homeBaseCard() + statCards() + statusFilterBar() + chips() +
+        timelineRows() +
+        '<div class="section-title"><h2>Countries</h2><div class="mini-acts"><button type="button" class="ghost sm-btn" data-action="add-country">+ Country</button><button type="button" class="ghost sm-btn" data-action="add-state">+ State</button><button type="button" class="ghost sm-btn" data-action="add-city">+ City</button></div></div>' +
+        countryRows() + stateRows() + cityRows();
     } else if (view === "itinerary") html = renderItinerary();
     var keepScroll = panel.scrollTop;
     panel.innerHTML = html;
     if (view === "itinerary") { panel.scrollTop = keepScroll; hydrateThumbs(panel); }
+    if (activeId === "places-q") {
+      var pq = document.getElementById("places-q");
+      if (pq) { pq.focus(); if (selStart != null) pq.setSelectionRange(selStart, selStart); }
+    }
     var title = document.getElementById("page-title");
     if (title && TITLES[view]) title.textContent = TITLES[view][0];
     document.querySelectorAll(".tabbar button").forEach(function (btn) {
@@ -299,6 +537,7 @@
       btn.setAttribute("aria-current", on ? "page" : "false");
     });
     syncPeopleSwitch();
+    syncArcsSwitch();
   }
   function peoplePref(name) { return "wd-travel-people-" + name; }
   function contactsShown() {
@@ -328,9 +567,15 @@
     }).join("");
   }
   function cityRows() {
-    if (!stats.cities.length) return "";
-    return '<div class="section-title"><h2>Cities</h2></div>' + stats.cities.map(function (city) {
-      return '<div class="row"><span>' + esc(city.name) + '<br><small>' + esc(city.country || "") + '</small></span><strong class="days">' + (city.days ? city.days + "d" : "") + '</strong></div>';
+    var q = TravelGeo.norm(placesQuery);
+    var list = stats.cities.filter(function (c) {
+      return !q || TravelGeo.norm((c.name || "") + " " + (c.country || "")).indexOf(q) >= 0;
+    });
+    if (!list.length) return "";
+    return '<div class="section-title"><h2>Cities</h2></div>' + list.map(function (city) {
+      var mi = city.lat != null ? milesFromHome(city.lat, city.lon) : null;
+      var sub = [city.country || "", mi != null ? formatMiles(mi) : ""].filter(Boolean).join(" · ");
+      return '<button type="button" class="row" data-action="show-city" data-name="' + esc(city.name) + '" data-country="' + esc(city.country || "") + '" data-lat="' + (city.lat != null ? city.lat : "") + '" data-lon="' + (city.lon != null ? city.lon : "") + '"><span>' + esc(city.name) + '<br><small>' + esc(sub) + '</small></span><strong class="days">' + (city.days ? city.days + "d" : "") + '</strong></button>';
     }).join("");
   }
   function chosenTrip() {
@@ -1403,16 +1648,19 @@
   }
   function openSettings() {
     var home = state.home;
+    var coords = home.lat != null && home.lon != null ? (home.lat.toFixed(4) + ", " + home.lon.toFixed(4)) : "Not located";
     openSheet(
-      '<h2>Home</h2><p class="muted">Routes in the recap start here. Charlotte is the default.</p>' +
+      '<h2>Home Base</h2><p class="muted">All travel distances, map arcs, and flight recaps start from your Home Base (' + esc(coords) + ').</p>' +
       '<form class="stack" data-form="settings">' +
-        '<label>City<input name="name" value="' + esc(home.name) + '"></label>' +
+        '<label>City<input name="name" value="' + esc(home.name) + '" required></label>' +
+        '<label>State / Region<input name="admin" value="' + esc((TravelGeo.state(home.admin) || {}).name || home.admin || "") + '" placeholder="e.g. Pennsylvania"></label>' +
         '<label>Country<input name="country" value="' + esc((TravelGeo.country(home.country) || {}).name || home.country) + '"></label>' +
-        '<label>State<input name="admin" value="' + esc((TravelGeo.state(home.admin) || {}).name || home.admin || "") + '" placeholder="If it’s in the US"></label>' +
-        '<button class="primary" type="submit">Save home</button>' +
+        '<label>Street address (private, synced behind your key)<input name="address" value="' + esc(home.address || "") + '" placeholder="Optional"></label>' +
+        '<button class="primary" type="submit">Save Home Base</button>' +
       '</form>' +
-      '<p class="muted">Contacts, trips, and places are encrypted on this phone with the same key as the daily assistant. Locating a city sends that place to OpenStreetMap Nominatim, one lookup a second, and keeps the result here.</p>' +
-      '<button type="button" class="danger" data-action="erase">Erase data on this phone</button>'
+      '<div class="actions"><button type="button" class="ghost" data-action="retry-sync">Sync now</button></div>' +
+      '<p class="muted">Trips, Home Base, and places sync behind your assistant key and stay encrypted on-device. World percent uses 195 countries (193 UN members + Vatican City &amp; Palestine).</p>' +
+      '<button type="button" class="danger" data-action="erase">Erase data on this device</button>'
     );
   }
   function openCountry(iso) {
@@ -1422,12 +1670,37 @@
     var trips = state.trips.filter(function (trip) {
       return (trip.stops || []).some(function (stop) { return stop.country === iso; });
     });
+    var mi = info.lat != null ? milesFromHome(info.lat, info.lon) : null;
     openSheet(
       '<h2>' + TravelGeo.flag(iso) + ' ' + esc(info.name) + '</h2>' +
-      '<p class="muted">' + (row && row.days ? row.days + ' days in this range.' : 'Marked as visited.') + '</p>' +
-      (trips.length ? trips.map(function (trip) { return '<p>' + esc(trip.title || trip.start) + '</p>'; }).join("") : '<p class="empty">No dated trip yet.</p>') +
+      '<p class="muted">' + [row && row.days ? row.days + ' days' : 'Marked as visited', mi != null ? formatMiles(mi) + ' from Home Base' : ''].filter(Boolean).join(' · ') + '</p>' +
+      (trips.length ? trips.map(function (trip) {
+        return '<button type="button" class="row" data-action="jump-trip" data-id="' + esc(trip.id) + '"><span><strong>' + esc(trip.title || trip.start) + '</strong><br><small>' + esc([trip.start, trip.end].filter(Boolean).join(" → ")) + '</small></span><strong class="days">Open →</strong></button>';
+      }).join("") : '<p class="empty">No dated trip yet.</p>') +
       '<div class="actions"><button type="button" class="primary" data-action="toggle-country" data-iso="' + esc(iso) + '">' + (marked ? "Unmark" : "Mark visited") + '</button>' +
-      (info.lat != null ? '<button type="button" class="ghost" data-action="fly" data-lat="' + info.lat + '" data-lon="' + info.lon + '" data-zoom="3.4">Show</button>' : '') +
+      (info.lat != null ? '<button type="button" class="ghost" data-action="fly" data-lat="' + info.lat + '" data-lon="' + info.lon + '" data-zoom="3.6">Center map</button>' : '') +
+      '</div>'
+    );
+  }
+  function openCityDetail(name, country, lat, lon) {
+    var mi = lat != null && lon != null ? milesFromHome(lat, lon) : null;
+    var matchingTrips = state.trips.filter(function (trip) {
+      return (trip.stops || []).some(function (s) { return TravelGeo.norm(s.city) === TravelGeo.norm(name); });
+    });
+    var markIdx = (state.marks.cities || []).findIndex(function (c) { return TravelGeo.norm(c.name) === TravelGeo.norm(name); });
+    var markedCity = markIdx >= 0 ? state.marks.cities[markIdx] : null;
+    var statusTag = matchingTrips.length ? tripStatus(matchingTrips[0]) : (markedCity && markedCity.status || "visited");
+    openSheet(
+      '<h2>' + esc(name) + '</h2>' +
+      '<p class="muted">' + [country || "", statusTag === "upcoming" ? "Upcoming" : "Visited", mi != null ? formatMiles(mi) + " from Home Base" : ""].filter(Boolean).join(" · ") + '</p>' +
+      (markedCity && markedCity.note ? '<p>' + esc(markedCity.note) + '</p>' : '') +
+      (matchingTrips.length ? matchingTrips.map(function (trip) {
+        return '<button type="button" class="row" data-action="jump-trip" data-id="' + esc(trip.id) + '"><span><strong>' + esc(trip.title || name) + '</strong><br><small>' + esc([trip.start, trip.end].filter(Boolean).join(" → ")) + '</small></span><strong class="days">Itinerary →</strong></button>';
+      }).join("") : '<p class="empty">Pinned place.</p>') +
+      '<div class="actions">' +
+        (lat != null && lon != null ? '<button type="button" class="primary" data-action="fly" data-lat="' + lat + '" data-lon="' + lon + '" data-zoom="6">Show on map</button>' : '') +
+        (matchingTrips.length ? '<button type="button" class="ghost" data-action="edit-trip" data-id="' + esc(matchingTrips[0].id) + '">Edit trip</button>' : '') +
+        (markedCity ? '<button type="button" class="danger" data-action="delete-city" data-name="' + esc(markedCity.name) + '">Delete pin</button>' : '') +
       '</div>'
     );
   }
@@ -1458,7 +1731,17 @@
     list.innerHTML = html || '<p class="empty">No matches.</p>';
   }
   function openCityForm() {
-    openSheet('<h2>City</h2><form class="stack" data-form="city"><label>City<input name="name" required></label><label>Country<input name="country" placeholder="Country"></label><button class="primary" type="submit">Add city</button></form>');
+    openSheet(
+      '<h2>Add place</h2>' +
+      '<form class="stack" data-form="city">' +
+        '<label>City / Place<input name="name" placeholder="e.g. Kyoto" required></label>' +
+        '<label>Country<input name="country" placeholder="e.g. Japan"></label>' +
+        '<label>Status<select name="status"><option value="visited">Visited</option><option value="upcoming">Upcoming</option></select></label>' +
+        '<label>Notes<input name="note" placeholder="Optional note"></label>' +
+        '<div class="dates"><label>Lat (optional)<input name="lat" type="number" step="any" placeholder="Auto"></label><label>Lon (optional)<input name="lon" type="number" step="any" placeholder="Auto"></label></div>' +
+        '<button class="primary" type="submit">Add place</button>' +
+      '</form>'
+    );
   }
   function openTrip(id) {
     var trip = id ? findTrip(id) : { id: "", title: "", start: "", end: "", stops: [{ id: uid(), city: "", country: "", admin: "", arrive: "", depart: "" }] };
@@ -1527,6 +1810,51 @@
       refresh();
     }
     else if (action === "export-ics") exportIcs();
+    else if (action === "show-city") {
+      var clat = btn.dataset.lat ? Number(btn.dataset.lat) : null;
+      var clon = btn.dataset.lon ? Number(btn.dataset.lon) : null;
+      openCityDetail(btn.dataset.name || "", btn.dataset.country || "", clat, clon);
+    }
+    else if (action === "delete-city") {
+      var cname = btn.dataset.name || "";
+      state.marks.cities = (state.marks.cities || []).filter(function (c) { return c.name !== cname; });
+      closeSheet();
+      refresh();
+      status("Removed " + cname + ".");
+    }
+    else if (action === "center-home") {
+      if (map && state && state.home && state.home.lat != null) {
+        map.flyTo({ center: [state.home.lon, state.home.lat], zoom: 4.6, duration: 700 });
+        status("Centered on Home Base (" + homeLabel() + ").");
+      }
+    }
+    else if (action === "toggle-arcs") {
+      showArcs = !showArcs;
+      try { localStorage.setItem("wd-travel-arcs", showArcs ? "1" : "0"); } catch (e) {}
+      syncArcsSwitch();
+      syncLayers();
+      paintMap();
+    }
+    else if (action === "places-status") {
+      placesStatus = btn.dataset.status || "all";
+      refresh();
+    }
+    else if (action === "cycle-sheet") {
+      sheetMode = sheetMode === "half" ? "full" : (sheetMode === "full" ? "peek" : "half");
+      var sh = document.getElementById("shell");
+      if (sh) sh.dataset.sheet = sheetMode;
+      renderPanel();
+      if (map) setTimeout(function () { map.resize(); }, 80);
+    }
+    else if (action === "jump-trip") {
+      selectedTripId = btn.dataset.id || "";
+      closeSheet();
+      applyOpen("itinerary");
+    }
+    else if (action === "retry-sync") {
+      status("Syncing…");
+      pushCloudState().then(function () { if (!syncError) status("Synced."); });
+    }
     else if (action === "add-photos") { var photoInput = document.getElementById("photo-file"); if (photoInput && !photoBusy) photoInput.click(); }
     else if (action === "rematch-photos") rematchPhotos();
     else if (action === "photo") openPhoto(btn.dataset.pid);
@@ -1696,39 +2024,56 @@
     refresh();
   }
   function saveSettings(form) {
-    var country = TravelGeo.matchCountry(form.country.value);
-    var admin = TravelGeo.matchState(form.admin.value);
-    if (form.country.value.trim() && !country) { status("That country wasn’t recognized."); return; }
-    state.home.name = form.name.value.trim() || "Charlotte";
+    var country = TravelGeo.matchCountry(form.country.value.trim());
+    var admin = TravelGeo.matchState(form.admin.value.trim());
+    state.home.name = form.name.value.trim() || "Home";
     if (country) state.home.country = country.iso;
     state.home.admin = admin ? admin.postal : "";
-    var query = [state.home.name, admin && admin.name, country && country.name].filter(Boolean).join(", ");
+    state.home.address = (form.address && form.address.value.trim()) || "";
+    var query = [state.home.address || state.home.name, admin && admin.name, country && country.name].filter(Boolean).join(", ");
     closeSheet();
     status("Locating " + state.home.name + "…");
     TravelGeo.search(query).then(function (hit) {
       if (hit) { state.home.lat = hit.lat; state.home.lon = hit.lon; }
       refresh();
-      status("Home is " + state.home.name + ".");
-    }, function () { refresh(); status("Couldn’t locate that city. The previous pin is unchanged."); });
+      if (map && state.home.lat != null) map.flyTo({ center: [state.home.lon, state.home.lat], zoom: 4.5, duration: 700 });
+      status("Home Base set to " + homeLabel() + ".");
+    }, function () { refresh(); status("Couldn’t locate that address. Coordinates unchanged."); });
   }
   function saveCity(form) {
-    var country = TravelGeo.matchCountry(form.country.value);
     var name = form.name.value.trim();
     if (!name) return;
-    var query = [name, country && country.name].filter(Boolean).join(", ");
+    var country = TravelGeo.matchCountry(form.country.value.trim());
+    var latVal = form.lat && form.lat.value.trim() ? Number(form.lat.value) : null;
+    var lonVal = form.lon && form.lon.value.trim() ? Number(form.lon.value) : null;
+    var city = {
+      name: name,
+      country: country ? country.iso : "",
+      status: (form.status && form.status.value) || "visited",
+      note: (form.note && form.note.value.trim()) || "",
+      lat: isFinite(latVal) && latVal !== null ? latVal : null,
+      lon: isFinite(lonVal) && lonVal !== null ? lonVal : null
+    };
+    state.marks.cities.push(city);
     closeSheet();
-    TravelGeo.search(query).then(function (hit) {
-      state.marks.cities.push({
-        id: uid(),
-        name: (hit && hit.city) || name,
-        country: (country && country.iso) || (hit && hit.country) || "",
-        admin: "",
-        lat: hit ? hit.lat : null,
-        lon: hit ? hit.lon : null
-      });
-      if (country) state.marks.countries[country.iso] = true;
-      refresh();
-    }, function () { status("Couldn’t locate that city."); });
+    refresh();
+    if (city.lat != null && city.lon != null) {
+      fly({ lat: city.lat, lon: city.lon }, 5.5);
+      status(name + " added.");
+      return;
+    }
+    status("Locating " + name + "…");
+    TravelGeo.search([name, country && country.name].filter(Boolean).join(", ")).then(function (hit) {
+      if (hit) {
+        city.lat = hit.lat; city.lon = hit.lon;
+        if (!city.country && hit.country) city.country = hit.country;
+        refresh();
+        fly({ lat: city.lat, lon: city.lon }, 5.5);
+        status(name + " added.");
+      } else {
+        status("Added " + name + " — you can add coordinates later if needed.");
+      }
+    }, function () { status("Added " + name + " — couldn’t locate it yet."); });
   }
   function saveTrip(form) {
     var nodes = form.querySelectorAll(".stop");
@@ -2336,12 +2681,50 @@
     };
   }
   function cityCollection() {
-    return {
-      type: "FeatureCollection",
-      features: (stats ? stats.cities : []).filter(function (c) { return c.lat != null && c.lon != null; }).map(function (c) {
-        return { type: "Feature", properties: { name: c.name }, geometry: { type: "Point", coordinates: [c.lon, c.lat] } };
-      })
-    };
+    var features = [];
+    var seen = {};
+    (state ? state.trips : []).forEach(function (trip) {
+      var st = tripStatus(trip);
+      if (placesStatus !== "all" && st !== placesStatus) return;
+      (trip.stops || []).forEach(function (stop) {
+        if (stop.lat == null || stop.lon == null) return;
+        var k = TravelGeo.norm(stop.city) + "|" + stop.country;
+        if (seen[k]) return;
+        seen[k] = true;
+        features.push({
+          type: "Feature",
+          properties: { name: stop.city, country: stop.country || "", status: st, lat: stop.lat, lon: stop.lon },
+          geometry: { type: "Point", coordinates: [stop.lon, stop.lat] }
+        });
+      });
+    });
+    (state && state.marks ? state.marks.cities : []).forEach(function (c) {
+      if (c.lat == null || c.lon == null) return;
+      var st = c.status || "visited";
+      if (placesStatus !== "all" && st !== placesStatus) return;
+      var k = TravelGeo.norm(c.name) + "|" + (c.country || "");
+      if (seen[k]) return;
+      seen[k] = true;
+      features.push({
+        type: "Feature",
+        properties: { name: c.name, country: c.country || "", status: st, lat: c.lat, lon: c.lon },
+        geometry: { type: "Point", coordinates: [c.lon, c.lat] }
+      });
+    });
+    return { type: "FeatureCollection", features: features };
+  }
+  function homeArcsCollection() {
+    if (!state || !state.home || state.home.lat == null || state.home.lon == null) return EMPTY;
+    var cities = cityCollection().features;
+    var features = cities.map(function (f) {
+      var pt = { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
+      return {
+        type: "Feature",
+        properties: { status: f.properties.status || "visited" },
+        geometry: { type: "LineString", coordinates: greatCircleArc(state.home, pt, 36) }
+      };
+    });
+    return { type: "FeatureCollection", features: features };
   }
   function paintMap() {
     if (!map || !countriesReady || !stats) return;
@@ -2357,8 +2740,10 @@
     });
     var contacts = map.getSource("contacts");
     var cities = map.getSource("cities");
+    var homeArcs = map.getSource("home-arcs");
     if (contacts) contacts.setData(contactCollection());
     if (cities) cities.setData(cityCollection());
+    if (homeArcs) homeArcs.setData(homeArcsCollection());
     paintRoute();
   }
   function paintRoute() {
@@ -2423,6 +2808,7 @@
   function syncLayers() {
     if (!map || !map.getLayer("country-fill")) return;
     layerSet(["country-fill", "country-line", "state-fill", "state-line", "cities"], view === "places");
+    layerSet(["home-arcs-glow", "home-arcs-core"], view === "places" && showArcs);
     layerSet(["contact-pts", "clusters"], view === "contacts");
     layerSet(["contact-overlay"], contactsShown() && view !== "contacts");
     layerSet(["clusters"], contactsShown());
@@ -2432,6 +2818,8 @@
   }
   function syncHome() {
     if (!homeMarker || !state) return;
+    var el = homeMarker.getElement();
+    if (el) el.title = "Home Base · " + homeLabel();
     if (view === "places") homeMarker.setLngLat([state.home.lon, state.home.lat]).addTo(map);
     else homeMarker.remove();
   }
@@ -2543,6 +2931,7 @@
       map.addSource("cities", { type: "geojson", data: EMPTY });
       map.addSource("contacts", { type: "geojson", data: EMPTY, cluster: true, clusterRadius: 46, clusterMaxZoom: 8 });
       map.addSource("arcs", { type: "geojson", data: EMPTY });
+      map.addSource("home-arcs", { type: "geojson", data: EMPTY });
       map.addSource("route-lines", { type: "geojson", data: EMPTY });
       map.addSource("route-points", { type: "geojson", data: EMPTY });
       map.addLayer({ id: "country-fill", type: "fill", source: "countries", paint: fillPaint() });
@@ -2553,7 +2942,9 @@
       map.addLayer({ id: "arcs-core", type: "line", source: "arcs", layout: { visibility: "none" }, paint: { "line-color": "#f3fbff", "line-width": 2.2 } });
       map.addLayer({ id: "route-line", type: "line", source: "route-lines", layout: { visibility: "none" }, paint: { "line-color": "#ffb020", "line-width": 3, "line-opacity": 0.9 } });
       map.addLayer({ id: "route-stops", type: "circle", source: "route-points", layout: { visibility: "none" }, paint: { "circle-radius": 6, "circle-color": "#ffb020", "circle-stroke-width": 2, "circle-stroke-color": "#fff" } });
-      map.addLayer({ id: "cities", type: "circle", source: "cities", paint: { "circle-radius": 4.5, "circle-color": "#ffd36a", "circle-stroke-width": 1.5, "circle-stroke-color": "#ffffff" } });
+      map.addLayer({ id: "home-arcs-glow", type: "line", source: "home-arcs", layout: { visibility: showArcs ? "visible" : "none" }, paint: { "line-color": ["match", ["get", "status"], "upcoming", "#3fd39a", "#4cc3ff"], "line-width": 4.5, "line-blur": 3.5, "line-opacity": 0.28 } });
+      map.addLayer({ id: "home-arcs-core", type: "line", source: "home-arcs", layout: { visibility: showArcs ? "visible" : "none" }, paint: { "line-color": ["match", ["get", "status"], "upcoming", "#6ff2be", "#8ad8ff"], "line-width": 1.4, "line-opacity": 0.72, "line-dasharray": [2, 1.4] } });
+      map.addLayer({ id: "cities", type: "circle", source: "cities", paint: { "circle-radius": 5.5, "circle-color": ["match", ["get", "status"], "upcoming", "#3fd39a", "#ffd36a"], "circle-stroke-width": 1.8, "circle-stroke-color": "#ffffff" } });
       map.addLayer({ id: "clusters", type: "circle", source: "contacts", filter: ["has", "point_count"], paint: { "circle-color": "#1c6cff", "circle-radius": 16, "circle-stroke-width": 2, "circle-stroke-color": "#d7f3ff" } });
       map.addLayer({ id: "contact-pts", type: "circle", source: "contacts", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": 6, "circle-color": "#7fd0ff", "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });
       map.addLayer({ id: "contact-overlay", type: "circle", source: "contacts", filter: ["!", ["has", "point_count"]], layout: { visibility: "none" }, paint: { "circle-radius": 8, "circle-color": "#e456c8", "circle-stroke-width": 3, "circle-stroke-color": "#fff7fb" } });
@@ -2561,9 +2952,12 @@
         map.on("mouseenter", id, function () { map.getCanvas().style.cursor = "pointer"; });
         map.on("mouseleave", id, function () { if (!placingId) map.getCanvas().style.cursor = ""; });
       });
-      var homeEl = document.createElement("div");
+      var homeEl = document.createElement("button");
+      homeEl.type = "button";
       homeEl.className = "home-pin";
-      homeEl.title = state.home.name;
+      homeEl.title = "Home Base · " + homeLabel();
+      homeEl.setAttribute("aria-label", "Home Base: " + homeLabel());
+      homeEl.addEventListener("click", function (ev) { ev.stopPropagation(); openSettings(); });
       homeMarker = new maplibregl.Marker({ element: homeEl, anchor: "center" }).setLngLat([state.home.lon, state.home.lat]).addTo(map);
       recap = TravelRecap.create(map);
       recap.onChange(function (frame) {
@@ -2610,6 +3004,11 @@
           return;
         }
         if (feature.layer.id === "contact-pts" || feature.layer.id === "contact-overlay") { openContact(feature.properties.id); return; }
+        if (feature.layer.id === "cities") {
+          var cp = feature.properties || {};
+          openCityDetail(cp.name || "Place", cp.country || "", Number(cp.lat), Number(cp.lon));
+          return;
+        }
         if (feature.layer.id === "state-fill") { fly({ lat: event.lngLat.lat, lon: event.lngLat.lng }, 5); return; }
         if (feature.layer.id === "country-fill") {
           var iso = feature.properties.iso || feature.id;
@@ -2646,7 +3045,18 @@
     document.body.appendChild(document.getElementById("sheet"));
     document.addEventListener("click", onClick);
     document.addEventListener("submit", onSubmit);
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape") {
+        var dlg = document.getElementById("sheet");
+        if (dlg && dlg.open) { event.preventDefault(); requestClose(); }
+      }
+    });
     document.addEventListener("input", function (event) {
+      if (event.target && event.target.id === "places-q") {
+        placesQuery = event.target.value;
+        renderPanel();
+        return;
+      }
       if (event.target.id === "place-q") filterPlaceList(event.target.value);
       if (event.target.id === "q") {
         var q = TravelGeo.norm(event.target.value);
@@ -2877,16 +3287,28 @@
         keySecret = secret;
         return TravelVault.open(secret).then(function (opened) {
           vault = opened;
-          return opened.load();
-        }).then(function (data) {
-          state = normalize(data || blank());
+          var localP = opened.load().catch(function (err) {
+            vaultLocked = true;
+            return { __err: err };
+          });
+          var remoteP = window.WdApi
+            ? WdApi.request("recipes", STATE_PATH).then(function (r) { return r && r.ok && r.json ? r.json.state : null; }, function () { return null; })
+            : Promise.resolve(null);
+          return Promise.all([localP, remoteP]);
+        }).then(function (pair) {
+          var localData = pair[0] && pair[0].__err ? null : pair[0];
+          var localErr = pair[0] && pair[0].__err ? pair[0].__err : null;
+          var remoteData = pair[1];
+          state = mergeRemoteState(localData, remoteData);
           start();
-        }, function (err) {
-          vaultLocked = true;
-          state = blank();
-          start();
-          if (err && err.code === "format") status("Saved travel data decrypted but wasn’t valid. It was left untouched.");
-          else status("Saved travel data on this phone didn’t open with this key. It was left untouched.");
+          if (localErr) {
+            if (localErr.code === "format") status("Local travel vault wasn’t valid; loaded cloud state.");
+            else status("Local travel vault didn’t open with this key; loaded cloud state.");
+          } else if (remoteData && vault && !vaultLocked) {
+            vault.save(state).catch(function () {});
+          } else if (!remoteData && localData && !vaultLocked) {
+            pushCloudState();
+          }
         });
       }
     });

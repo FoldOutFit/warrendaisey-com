@@ -974,3 +974,330 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
   .ph-bar .tbtn { margin-left: 0; min-height: 40px; font-size: 13px; padding: 0 8px; }
   .ph-add { padding: 0 12px; }
 }
+
+
+/* ===== Travel v20 Overhaul: Clean Layout, Home Base, Arcs, Mobile Drawer ===== */
+.only-places { display: none; }
+.shell[data-open="places"] .only-places { display: inline-flex; align-items: center; justify-content: center; }
+.tbtn-accent {
+  background: var(--blue-2);
+  border-color: transparent;
+  color: #fff;
+  font-weight: 700;
+}
+.tbtn-accent:hover { background: #2c78ff; }
+
+.banner-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(255, 107, 107, 0.14);
+  border: 1px solid rgba(255, 107, 107, 0.36);
+  color: #ffd0cc;
+  font-size: 13px;
+}
+.banner-btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
+
+/* Compact map quick-controls bar (Home, Arcs, People) */
+.map-bar {
+  position: absolute;
+  z-index: 4;
+  top: 10px;
+  left: max(10px, var(--safe-l));
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.shell[data-open="contacts"] .map-bar,
+.shell[data-open="recap"] .map-bar { display: none; }
+.map-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(10, 15, 24, 0.84);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  color: #e8f0fa;
+  font-size: 12.5px;
+  font-weight: 650;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.map-pill:hover { background: rgba(20, 30, 46, 0.94); }
+.map-pill[aria-pressed="true"] {
+  background: rgba(28, 108, 255, 0.34);
+  border-color: rgba(76, 195, 255, 0.7);
+  color: #fff;
+}
+.map-pill.people-pill[aria-pressed="true"] {
+  background: rgba(228, 86, 200, 0.32);
+  border-color: rgba(228, 86, 200, 0.8);
+}
+
+/* Home Base pin with pulse */
+.home-pin {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 3.5px solid #1c6cff;
+  box-shadow: 0 0 0 5px rgba(28, 108, 255, 0.3), 0 3px 12px rgba(0, 0, 0, 0.5);
+  cursor: pointer;
+}
+.home-pin:after {
+  content: "";
+  position: absolute;
+  inset: -9px;
+  border: 2px solid rgba(76, 195, 255, 0.7);
+  border-radius: 50%;
+  animation: ping 2.2s ease-out infinite;
+  pointer-events: none;
+}
+
+/* Home Base summary card inside Places panel */
+.home-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  margin: 0 0 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(76, 195, 255, 0.28);
+  background: linear-gradient(135deg, rgba(28, 108, 255, 0.14), rgba(16, 24, 36, 0.7));
+  text-align: left;
+}
+.home-card-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #fff;
+  border: 2.5px solid #1c6cff;
+  box-shadow: 0 0 0 3px rgba(28, 108, 255, 0.3);
+  flex: none;
+}
+.home-card-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.home-card-body strong { font-size: 13px; font-weight: 750; color: #fff; }
+.home-card-body small { font-size: 12px; color: #b9cde6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-card-act {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--blue);
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(76, 195, 255, 0.12);
+}
+
+/* Compact 3-column stats on wide panels, 2-column on narrow */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+.stat { padding: 8px 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+.stat b { display: block; font-size: 1.2rem; line-height: 1.15; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.stat span { color: var(--muted); font-size: 11px; }
+
+/* Places search & status filter pills */
+.places-tools { display: flex; flex-direction: column; gap: 7px; margin: 0 0 4px; }
+.places-search {
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 14px;
+}
+.status-pills { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; padding: 3px; border-radius: 11px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); }
+.pill-btn {
+  min-height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+.pill-btn[aria-pressed="true"] { background: rgba(28, 108, 255, 0.3); color: #fff; }
+
+/* Chronological Trip Timeline cards */
+.tl-trip-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+}
+.tl-trip-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  text-align: left;
+}
+.tl-trip-main:hover { background: rgba(255, 255, 255, 0.06); }
+.tl-trip-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tl-trip-text strong { font-size: 13.5px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tl-trip-text small { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.st-visited { background: #ffd36a; box-shadow: 0 0 0 3px rgba(255, 211, 106, 0.2); }
+.st-upcoming { background: #3fd39a; box-shadow: 0 0 0 3px rgba(63, 211, 154, 0.22); }
+.cd-badge {
+  font-style: normal;
+  font-size: 10.5px;
+  font-weight: 750;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(63, 211, 154, 0.18);
+  color: #6ff2be;
+  border: 1px solid rgba(63, 211, 154, 0.35);
+}
+.count-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.07);
+  padding: 1px 6px;
+  border-radius: 999px;
+  margin-left: 4px;
+}
+.mini-acts { display: flex; gap: 4px; flex-wrap: wrap; }
+.sm-btn { min-height: 30px; padding: 0 8px; font-size: 12px; border-radius: 8px; }
+.sm-icon { min-width: 36px; min-height: 36px; padding: 0; font-size: 16px; border-radius: 10px; flex: none; }
+
+/* Mobile sheet handle (hidden on desktop) */
+.sheet-handle { display: none; }
+
+/* ===== Mobile & Duo Layout Fix (<= 839px) ===== */
+@media (max-width: 839px) {
+  .shell[data-open="places"] .body,
+  .shell[data-open="contacts"] .body {
+    display: flex;
+    flex-direction: column-reverse;
+    min-height: 0;
+  }
+  .shell[data-open="places"] .stage,
+  .shell[data-open="contacts"] .stage {
+    position: relative !important;
+    inset: auto !important;
+    flex: 1 1 44%;
+    min-height: 200px;
+    width: 100%;
+  }
+  .shell[data-open="places"] .panel,
+  .shell[data-open="contacts"] .panel {
+    position: relative !important;
+    left: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    flex: 1 1 56%;
+    max-height: none !important;
+    border-radius: 18px 18px 0 0;
+    border-left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    padding: 6px 12px 14px;
+  }
+  .shell[data-open="places"][data-sheet="full"] .stage,
+  .shell[data-open="contacts"][data-sheet="full"] .stage {
+    flex: 0 0 120px;
+    min-height: 110px;
+  }
+  .shell[data-open="places"][data-sheet="full"] .panel,
+  .shell[data-open="contacts"][data-sheet="full"] .panel {
+    flex: 1 1 auto;
+  }
+  .shell[data-open="places"][data-sheet="peek"] .stage,
+  .shell[data-open="contacts"][data-sheet="peek"] .stage {
+    flex: 1 1 auto;
+  }
+  .shell[data-open="places"][data-sheet="peek"] .panel,
+  .shell[data-open="contacts"][data-sheet="peek"] .panel {
+    flex: 0 0 54px;
+    overflow: hidden;
+  }
+  .sheet-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 30px;
+    margin: 0 0 6px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 650;
+  }
+  .handle-bar {
+    width: 36px;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.25);
+  }
+  /* Clean Itinerary on mobile/Duo: full panel for Calendar/Places/Days, full map for Map */
+  .shell[data-open="itinerary"]:not([data-itin="map"]) .stage {
+    display: none !important;
+  }
+  .shell[data-open="itinerary"]:not([data-itin="map"]) .panel {
+    flex: 1 1 auto !important;
+    max-height: none !important;
+  }
+  .shell[data-open="itinerary"][data-itin="map"] .panel {
+    flex: 0 0 auto !important;
+    max-height: 150px !important;
+  }
+  .shell[data-open="itinerary"][data-itin="map"] .stage {
+    display: block !important;
+    flex: 1 1 auto !important;
+    min-height: 220px !important;
+  }
+}
+
+/* Landscape Duo (678x466): keep compact side-by-side layout clean */
+@media (orientation: landscape) and (max-height: 500px) {
+  .shell[data-open="places"] .body,
+  .shell[data-open="contacts"] .body {
+    display: grid !important;
+    grid-template-columns: minmax(250px, 44%) minmax(0, 1fr) !important;
+  }
+  .shell[data-open="places"] .stage,
+  .shell[data-open="contacts"] .stage {
+    min-height: 0 !important;
+    height: 100% !important;
+  }
+  .shell[data-open="places"] .panel,
+  .shell[data-open="contacts"] .panel {
+    border-radius: 0 !important;
+    border-right: 1px solid var(--line) !important;
+    height: 100% !important;
+  }
+  .sheet-handle { display: none !important; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-pin:after { animation: none; }
+}
+
+/* Polish pass: crisp SVG icons, strict .only-places visibility, compact mobile attribution */
+.shell:not([data-open="places"]) .only-places { display: none !important; }
+.pill-ico { width: 14px; height: 14px; flex: none; display: block; }
+.sm-icon { display: inline-flex; align-items: center; justify-content: center; }
+.sm-icon .pill-ico { width: 16px; height: 16px; }
+@media (max-width: 839px) {
+  .maplibregl-ctrl-attrib { font-size: 9.5px !important; opacity: 0.78; padding: 1px 6px !important; }
+}

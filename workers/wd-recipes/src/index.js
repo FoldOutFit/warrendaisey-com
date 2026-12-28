@@ -1075,6 +1075,36 @@ export default {
     if (url.pathname === "/api/travel/health" && request.method === "GET") {
       return json({ ok: true, ai: !!env.AI }, 200, origin);
     }
+    if (url.pathname === "/api/travel/state" && request.method === "GET") {
+      if (!env.RECIPES) return json({ error: "Storage is not bound on wd-recipes." }, 503, origin);
+      try {
+        const stored = await env.RECIPES.get("travel:state", "json");
+        return json({ ok: true, state: stored || null }, 200, origin);
+      } catch (err) {
+        return json({ error: "Couldn’t load travel data." }, 502, origin);
+      }
+    }
+    if (url.pathname === "/api/travel/state" && request.method === "PUT") {
+      if (!env.RECIPES) return json({ error: "Storage is not bound on wd-recipes." }, 503, origin);
+      const length = Number(request.headers.get("content-length") || 0);
+      if (length > 2000000) return json({ error: "Travel data is too large to sync." }, 413, origin);
+      const input = await request.json().catch(() => null);
+      const incoming = plainObject(input) && plainObject(input.state) ? input.state : (plainObject(input) ? input : null);
+      if (!incoming) return json({ error: "Send travel data as JSON." }, 400, origin);
+      try {
+        const prev = await env.RECIPES.get("travel:state", "json");
+        if (prev) {
+          try { await env.RECIPES.put("travel:state:bak", JSON.stringify({ savedAt: Date.now(), state: prev })); }
+          catch { /* backup failure never blocks save */ }
+        }
+        const next = { ...incoming, v: 1, updatedAt: Number(incoming.updatedAt) || Date.now() };
+        await env.RECIPES.put("travel:state", JSON.stringify(next));
+        return json({ ok: true, state: next }, 200, origin);
+      } catch (err) {
+        if (/limit|429|too many/i.test(String(err && err.message || ""))) return json({ error: "Sync is busy. Try again in a few minutes." }, 503, origin);
+        return json({ error: "Couldn’t save travel data." }, 502, origin);
+      }
+    }
     if (url.pathname === "/api/travel/parse" && request.method === "POST") {
       if (!env.AI) return json({ error: "Workers AI is not bound on wd-recipes." }, 503, origin);
       const length = Number(request.headers.get("content-length") || 0);
