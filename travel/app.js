@@ -204,16 +204,73 @@
     for (var i = 0; i < stops.length; i++) if (stops[i].lat != null && stops[i].lon != null) return stops[i];
     return stops[0] || null;
   }
+  var TRAVEL_MODE_ORDER = ["plane", "car", "train", "boat"];
+  var TRAVEL_MODES = {
+    plane: {
+      label: "Plane",
+      color: "#4cc3ff",
+      svg: '<svg class="mode-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/></svg>'
+    },
+    car: {
+      label: "Car",
+      color: "#f5a623",
+      svg: '<svg class="mode-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"/><path d="M3 17h18"/><circle cx="7.5" cy="17.5" r="1.5"/><circle cx="16.5" cy="17.5" r="1.5"/><path d="M6.5 12h11"/></svg>'
+    },
+    train: {
+      label: "Train",
+      color: "#b78bfa",
+      svg: '<svg class="mode-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14"/><path d="M9 17l-2 4M15 17l2 4"/><circle cx="9" cy="14" r="1"/><circle cx="15" cy="14" r="1"/></svg>'
+    },
+    boat: {
+      label: "Boat",
+      color: "#2dd4bf",
+      svg: '<svg class="mode-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 18c1.5 1 3 1 4.5 0s3-1 4.5 0 3 1 4.5 0 3-1 4.5 0"/><path d="M4 15l2-6h12l2 6"/><path d="M9 9V5h6v4"/></svg>'
+    }
+  };
+  function tripMode(trip) {
+    return window.TravelStats && TravelStats.normalizeMode ? TravelStats.normalizeMode(trip && trip.mode) : ((trip && TRAVEL_MODES[trip.mode]) ? trip.mode : "plane");
+  }
+  function modeBadgeHtml(trip) {
+    var m = tripMode(trip);
+    var info = TRAVEL_MODES[m] || TRAVEL_MODES.plane;
+    return '<button type="button" class="mode-badge mode-' + m + '" data-action="cycle-trip-mode" data-id="' + esc(trip.id) + '" title="Travel mode: ' + info.label + ' (tap to switch)" aria-label="Travel mode ' + info.label + ', tap to change">' +
+      info.svg + '<span>' + info.label + '</span></button>';
+  }
+  function modePickerHtml(selected, tripId) {
+    var cur = TRAVEL_MODES[selected] ? selected : "plane";
+    var act = tripId ? 'set-trip-mode" data-id="' + esc(tripId) : 'pick-form-mode';
+    return '<div class="mode-picker" role="group" aria-label="Travel mode">' +
+      TRAVEL_MODE_ORDER.map(function (key) {
+        var info = TRAVEL_MODES[key];
+        return '<button type="button" class="mode-opt mode-' + key + '" data-action="' + act + '" data-mode="' + key + '" aria-pressed="' + (cur === key ? "true" : "false") + '">' +
+          info.svg + '<span>' + info.label + '</span></button>';
+      }).join("") +
+    '</div>';
+  }
+  function tripRouteMiles(trip) {
+    if (!trip || !state) return null;
+    if (window.TravelStats && TravelStats.tripLegs) {
+      var legs = TravelStats.tripLegs(trip, state.home);
+      if (legs.length) {
+        var km = 0;
+        for (var i = 0; i < legs.length; i++) km += legs[i].km;
+        return Math.round(km * 0.621371);
+      }
+    }
+    var stop = tripMainStop(trip);
+    if (stop && stop.lat != null && stop.lon != null) {
+      var mi = milesFromHome(stop.lat, stop.lon);
+      return mi != null ? mi * 2 : null;
+    }
+    return null;
+  }
   function totalHomeMiles() {
     if (!state || !state.trips) return 0;
     var sum = 0;
     state.trips.forEach(function (trip) {
       if (placesStatus !== "all" && tripStatus(trip) !== placesStatus) return;
-      var stop = tripMainStop(trip);
-      if (stop && stop.lat != null && stop.lon != null) {
-        var mi = milesFromHome(stop.lat, stop.lon);
-        if (mi) sum += mi * 2;
-      }
+      var mi = tripRouteMiles(trip);
+      if (mi) sum += mi;
     });
     return sum;
   }
@@ -456,9 +513,9 @@
         var st = tripStatus(trip);
         var cd = st === "upcoming" ? daysUntil(trip.start) : "";
         var stop = tripMainStop(trip);
-        var mi = stop && stop.lat != null ? milesFromHome(stop.lat, stop.lon) : null;
+        var mi = tripRouteMiles(trip);
         var dates = [trip.start, trip.end && trip.end !== trip.start ? trip.end : ""].filter(Boolean).join(" → ");
-        var meta = [dates, mi != null ? formatMiles(mi) + " from home" : ""].filter(Boolean).join(" · ");
+        var meta = [dates, mi != null ? formatMiles(mi) : ""].filter(Boolean).join(" · ");
         return '<div class="tl-trip-card">' +
           '<button type="button" class="tl-trip-main" data-action="jump-trip" data-id="' + esc(trip.id) + '">' +
             '<span class="st-dot st-' + st + '" aria-hidden="true"></span>' +
@@ -466,6 +523,7 @@
               (cd ? ' <em class="cd-badge">' + esc(cd) + '</em>' : '') + '</strong>' +
               '<small>' + esc(meta || "No dates yet") + '</small></span>' +
           '</button>' +
+          modeBadgeHtml(trip) +
           (stop && stop.lat != null ? '<button type="button" class="tbtn sm-icon" data-action="fly" data-lat="' + stop.lat + '" data-lon="' + stop.lon + '" data-zoom="5.5" title="Show on map" aria-label="Show on map"><svg class="pill-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>' : '') +
         '</div>';
       }).join("");
@@ -1541,7 +1599,8 @@
     ensureLegs(trip);
     var route = (trip.stops || []).map(function (stop) { return stop.city; }).filter(Boolean).join(" → ");
     var tripHead = '<div class="section-title"><h2>' + esc(trip.title || "Trip") + '</h2><button type="button" class="ghost" data-action="edit-trip" data-id="' + esc(trip.id) + '">Destinations</button></div>' +
-      '<p class="muted">' + esc(trip.start ? shortDay(trip.start) : "") + (trip.end ? " – " + esc(shortDay(trip.end)) : "") + (route ? " · " + esc(route) : "") + '</p>';
+      '<p class="muted">' + esc(trip.start ? shortDay(trip.start) : "") + (trip.end ? " – " + esc(shortDay(trip.end)) : "") + (route ? " · " + esc(route) : "") + '</p>' +
+      '<div class="itin-mode-row">' + modePickerHtml(tripMode(trip), trip.id) + '</div>';
     if (itinView === "calendar") return viewToggle() + photoBar(true) + renderCalendar(trip);
     if (itinView === "places") {
       return viewToggle() + chipsHtml + tripHead +
@@ -1778,6 +1837,7 @@
       '<form class="stack" data-form="trip" data-id="' + esc(trip.id || "") + '">' +
         '<label>Title<input name="title" value="' + esc(trip.title || "") + '"></label>' +
         '<div class="dates"><label>Start<input name="start" type="date" value="' + esc(trip.start || "") + '" required></label><label>End<input name="end" type="date" value="' + esc(trip.end || "") + '"></label></div>' +
+        '<div class="mode-field"><span class="mode-field-lbl">Travel mode</span><input type="hidden" name="mode" value="' + esc(tripMode(trip)) + '">' + modePickerHtml(tripMode(trip), "") + '</div>' +
         '<div id="stops">' + stops + '</div>' +
         '<button type="button" class="ghost" data-action="add-stop">Add stop</button>' +
         '<button class="primary" type="submit">Save trip</button>' +
@@ -1791,6 +1851,39 @@
     if (!btn) return;
     var action = btn.dataset.action;
     if (action === "close-sheet") requestClose();
+    else if (action === "cycle-trip-mode") {
+      var cTrip = findTrip(btn.dataset.id);
+      if (cTrip) {
+        var curM = tripMode(cTrip);
+        var nextM = TRAVEL_MODE_ORDER[(TRAVEL_MODE_ORDER.indexOf(curM) + 1) % TRAVEL_MODE_ORDER.length];
+        cTrip.mode = nextM;
+        refresh();
+        status((cTrip.title || "Trip") + " · " + TRAVEL_MODES[nextM].label);
+      }
+    }
+    else if (action === "set-trip-mode") {
+      var sTrip = findTrip(btn.dataset.id);
+      var targetM = TravelStats.normalizeMode(btn.dataset.mode);
+      if (sTrip && tripMode(sTrip) !== targetM) {
+        sTrip.mode = targetM;
+        refresh();
+        status((sTrip.title || "Trip") + " · " + TRAVEL_MODES[targetM].label);
+      }
+    }
+    else if (action === "pick-form-mode") {
+      var picker = btn.closest(".mode-picker");
+      var fieldWrap = btn.closest(".mode-field");
+      var pickedM = TravelStats.normalizeMode(btn.dataset.mode);
+      if (picker) {
+        Array.prototype.forEach.call(picker.querySelectorAll(".mode-opt"), function (el) {
+          el.setAttribute("aria-pressed", el.dataset.mode === pickedM ? "true" : "false");
+        });
+      }
+      if (fieldWrap) {
+        var hidden = fieldWrap.querySelector('input[name="mode"]');
+        if (hidden) hidden.value = pickedM;
+      }
+    }
     else if (action === "open") applyOpen(btn.dataset.section, false);
     else if (action === "itin-view") {
       itinView = btn.dataset.view || "calendar";
@@ -2121,6 +2214,7 @@
       title: form.title.value.trim(),
       start: form.start.value,
       end: form.end.value || form.start.value,
+      mode: TravelStats.normalizeMode(form.mode && form.mode.value),
       stops: stops
     };
     if (trip.end < trip.start) { status("The end date is before the start."); return; }
@@ -2732,15 +2826,39 @@
     return { type: "FeatureCollection", features: features };
   }
   function homeArcsCollection() {
-    if (!state || !state.home || state.home.lat == null || state.home.lon == null) return EMPTY;
-    var cities = cityCollection().features;
-    var features = cities.map(function (f) {
-      var pt = { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
-      return {
-        type: "Feature",
-        properties: { status: f.properties.status || "visited" },
-        geometry: { type: "LineString", coordinates: greatCircleArc(state.home, pt, 36) }
-      };
+    if (!state || !state.trips || !state.trips.length) return EMPTY;
+    var allLegs = [];
+    state.trips.forEach(function (trip) {
+      var st = tripStatus(trip);
+      if (placesStatus !== "all" && st !== placesStatus) return;
+      var m = tripMode(trip);
+      var legs = window.TravelStats && TravelStats.tripLegs ? TravelStats.tripLegs(trip, state.home) : [];
+      legs.forEach(function (leg) {
+        allLegs.push({
+          from: leg.from,
+          to: leg.to,
+          km: leg.km,
+          status: st,
+          mode: m,
+          tripId: trip.id || ""
+        });
+      });
+    });
+    if (!allLegs.length) return EMPTY;
+    var offsets = window.TravelRecap && TravelRecap.computeOffsets ? TravelRecap.computeOffsets(allLegs) : allLegs.map(function () { return 0; });
+    var features = [];
+    allLegs.forEach(function (leg, idx) {
+      var parts = window.TravelRecap && TravelRecap.arcLine
+        ? TravelRecap.arcLine(leg.from, leg.to, 44, offsets[idx] || 0)
+        : [greatCircleArc(leg.from, leg.to, 36)];
+      parts.forEach(function (coords) {
+        if (coords.length < 2) return;
+        features.push({
+          type: "Feature",
+          properties: { status: leg.status, mode: leg.mode, tripId: leg.tripId },
+          geometry: { type: "LineString", coordinates: coords }
+        });
+      });
     });
     return { type: "FeatureCollection", features: features };
   }
@@ -2776,16 +2894,22 @@
     if (!map || !map.getSource("route-lines")) return;
     var trip = view === "itinerary" ? chosenTrip() : null;
     var stops = trip ? routePoints(trip) : [];
-    var lines = [];
+    var mode = trip ? tripMode(trip) : "plane";
+    var rawLegs = [];
     for (var i = 1; i < stops.length; i++) {
       var distance = window.TravelGeo ? TravelGeo.haversine(stops[i - 1], stops[i]) : 999;
-      if (distance < 80) lines.push([[stops[i - 1].lon, stops[i - 1].lat], [stops[i].lon, stops[i].lat]]);
-      else if (window.TravelRecap) TravelRecap.arcLine(stops[i - 1], stops[i], 32).forEach(function (part) { lines.push(part); });
+      if (distance >= 0.5) rawLegs.push({ from: stops[i - 1], to: stops[i], km: distance });
     }
+    var offsets = window.TravelRecap && TravelRecap.computeOffsets ? TravelRecap.computeOffsets(rawLegs) : rawLegs.map(function () { return 0; });
+    var lines = [];
+    rawLegs.forEach(function (leg, idx) {
+      if (leg.km < 60 && !offsets[idx]) lines.push([[leg.from.lon, leg.from.lat], [leg.to.lon, leg.to.lat]]);
+      else if (window.TravelRecap) TravelRecap.arcLine(leg.from, leg.to, 36, offsets[idx] || 0).forEach(function (part) { lines.push(part); });
+    });
     map.getSource("route-lines").setData({
       type: "FeatureCollection",
       features: lines.map(function (line) {
-        return { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: line } };
+        return { type: "Feature", properties: { mode: mode }, geometry: { type: "LineString", coordinates: line } };
       })
     });
     map.getSource("route-points").setData({
@@ -2908,12 +3032,17 @@
   function syncLayers() {
     if (!map || !map.getLayer("country-fill")) return;
     layerSet(["country-fill", "country-line", "country-upcoming-line", "state-fill", "state-line", "cities"], view === "places");
-    layerSet(["home-arcs-glow", "home-arcs-core"], view === "places" && showArcs);
+    layerSet([
+      "home-arcs-plane-glow", "home-arcs-plane-core",
+      "home-arcs-car-glow", "home-arcs-car-core",
+      "home-arcs-train-glow", "home-arcs-train-core",
+      "home-arcs-boat-glow", "home-arcs-boat-core"
+    ], view === "places" && showArcs);
     layerSet(["contact-pts", "clusters"], view === "contacts");
     layerSet(["contact-overlay"], contactsShown() && view !== "contacts");
     layerSet(["clusters"], contactsShown());
-    layerSet(["arcs-glow", "arcs-core"], view === "recap");
-    layerSet(["route-line", "route-stops"], view === "itinerary");
+    layerSet(["arcs-glow", "arcs-core-plane", "arcs-core-car", "arcs-core-train", "arcs-core-boat"], view === "recap");
+    layerSet(["route-line-plane", "route-line-car", "route-line-train", "route-line-boat", "route-stops"], view === "itinerary");
     paintRoute();
   }
   function syncHome() {
@@ -3049,12 +3178,25 @@
       } });
       map.addLayer({ id: "state-fill", type: "fill", source: "states", paint: fillPaint(), minzoom: 3.2 });
       map.addLayer({ id: "state-line", type: "line", source: "states", paint: linePaint(), minzoom: 3.2 });
-      map.addLayer({ id: "arcs-glow", type: "line", source: "arcs", layout: { visibility: "none" }, paint: { "line-color": "#3d8bff", "line-width": 8, "line-blur": 5, "line-opacity": 0.75 } });
-      map.addLayer({ id: "arcs-core", type: "line", source: "arcs", layout: { visibility: "none" }, paint: { "line-color": "#f3fbff", "line-width": 2.2 } });
-      map.addLayer({ id: "route-line", type: "line", source: "route-lines", layout: { visibility: "none" }, paint: { "line-color": "#ffb020", "line-width": 3, "line-opacity": 0.9 } });
+      var arcVis = showArcs ? "visible" : "none";
+      map.addLayer({ id: "arcs-glow", type: "line", source: "arcs", layout: { visibility: "none" }, paint: { "line-color": ["match", ["get", "mode"], "car", "#f5a623", "train", "#b78bfa", "boat", "#2dd4bf", "#3d8bff"], "line-width": 8, "line-blur": 5, "line-opacity": 0.7 } });
+      map.addLayer({ id: "arcs-core-plane", type: "line", source: "arcs", filter: ["==", ["get", "mode"], "plane"], layout: { visibility: "none", "line-cap": "round" }, paint: { "line-color": "#e4f6ff", "line-width": 2.2 } });
+      map.addLayer({ id: "arcs-core-car", type: "line", source: "arcs", filter: ["==", ["get", "mode"], "car"], layout: { visibility: "none", "line-cap": "round" }, paint: { "line-color": "#ffd074", "line-width": 2.4 } });
+      map.addLayer({ id: "arcs-core-train", type: "line", source: "arcs", filter: ["==", ["get", "mode"], "train"], layout: { visibility: "none" }, paint: { "line-color": "#e0ccff", "line-width": 2.3, "line-dasharray": [4, 2.5] } });
+      map.addLayer({ id: "arcs-core-boat", type: "line", source: "arcs", filter: ["==", ["get", "mode"], "boat"], layout: { visibility: "none", "line-cap": "round" }, paint: { "line-color": "#9ef8ec", "line-width": 2.5, "line-dasharray": [1.1, 2.2] } });
+      map.addLayer({ id: "route-line-plane", type: "line", source: "route-lines", filter: ["==", ["get", "mode"], "plane"], layout: { visibility: "none", "line-cap": "round" }, paint: { "line-color": "#4cc3ff", "line-width": 2.8, "line-opacity": 0.92 } });
+      map.addLayer({ id: "route-line-car", type: "line", source: "route-lines", filter: ["==", ["get", "mode"], "car"], layout: { visibility: "none", "line-cap": "round" }, paint: { "line-color": "#f5a623", "line-width": 3.2, "line-opacity": 0.95 } });
+      map.addLayer({ id: "route-line-train", type: "line", source: "route-lines", filter: ["==", ["get", "mode"], "train"], layout: { visibility: "none" }, paint: { "line-color": "#b78bfa", "line-width": 3, "line-opacity": 0.95, "line-dasharray": [4.5, 2.5] } });
+      map.addLayer({ id: "route-line-boat", type: "line", source: "route-lines", filter: ["==", ["get", "mode"], "boat"], layout: { visibility: "none", "line-cap": "round" }, paint: { "line-color": "#2dd4bf", "line-width": 3.2, "line-opacity": 0.95, "line-dasharray": [1.1, 2.2] } });
       map.addLayer({ id: "route-stops", type: "circle", source: "route-points", layout: { visibility: "none" }, paint: { "circle-radius": 6, "circle-color": "#ffb020", "circle-stroke-width": 2, "circle-stroke-color": "#fff" } });
-      map.addLayer({ id: "home-arcs-glow", type: "line", source: "home-arcs", layout: { visibility: showArcs ? "visible" : "none" }, paint: { "line-color": ["match", ["get", "status"], "upcoming", "#3fd39a", "#4cc3ff"], "line-width": 4.5, "line-blur": 3.5, "line-opacity": 0.28 } });
-      map.addLayer({ id: "home-arcs-core", type: "line", source: "home-arcs", layout: { visibility: showArcs ? "visible" : "none" }, paint: { "line-color": ["match", ["get", "status"], "upcoming", "#6ff2be", "#8ad8ff"], "line-width": 1.4, "line-opacity": 0.72, "line-dasharray": [2, 1.4] } });
+      map.addLayer({ id: "home-arcs-plane-glow", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "plane"], layout: { visibility: arcVis, "line-cap": "round" }, paint: { "line-color": ["match", ["get", "status"], "upcoming", "#3fd39a", "#4cc3ff"], "line-width": 4.8, "line-blur": 3.8, "line-opacity": 0.26 } });
+      map.addLayer({ id: "home-arcs-plane-core", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "plane"], layout: { visibility: arcVis, "line-cap": "round" }, paint: { "line-color": ["match", ["get", "status"], "upcoming", "#6ff2be", "#7cd4ff"], "line-width": 1.6, "line-opacity": 0.78 } });
+      map.addLayer({ id: "home-arcs-car-glow", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "car"], layout: { visibility: arcVis, "line-cap": "round" }, paint: { "line-color": "#f5a623", "line-width": 5.5, "line-blur": 3.8, "line-opacity": 0.34 } });
+      map.addLayer({ id: "home-arcs-car-core", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "car"], layout: { visibility: arcVis, "line-cap": "round" }, paint: { "line-color": "#ffd074", "line-width": 2.1, "line-opacity": 0.92 } });
+      map.addLayer({ id: "home-arcs-train-glow", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "train"], layout: { visibility: arcVis }, paint: { "line-color": "#b78bfa", "line-width": 5.5, "line-blur": 3.8, "line-opacity": 0.34 } });
+      map.addLayer({ id: "home-arcs-train-core", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "train"], layout: { visibility: arcVis }, paint: { "line-color": "#d8c2ff", "line-width": 2.0, "line-opacity": 0.94, "line-dasharray": [4, 2.4] } });
+      map.addLayer({ id: "home-arcs-boat-glow", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "boat"], layout: { visibility: arcVis, "line-cap": "round" }, paint: { "line-color": "#2dd4bf", "line-width": 5.5, "line-blur": 3.8, "line-opacity": 0.34 } });
+      map.addLayer({ id: "home-arcs-boat-core", type: "line", source: "home-arcs", filter: ["==", ["get", "mode"], "boat"], layout: { visibility: arcVis, "line-cap": "round" }, paint: { "line-color": "#80f5e6", "line-width": 2.2, "line-opacity": 0.95, "line-dasharray": [1.1, 2.2] } });
       map.addLayer({ id: "cities", type: "circle", source: "cities", paint: { "circle-radius": 5.5, "circle-color": ["match", ["get", "status"], "upcoming", "#3fd39a", "#ffd36a"], "circle-stroke-width": 1.8, "circle-stroke-color": "#ffffff" } });
       map.addLayer({ id: "clusters", type: "circle", source: "contacts", filter: ["has", "point_count"], paint: { "circle-color": "#1c6cff", "circle-radius": 16, "circle-stroke-width": 2, "circle-stroke-color": "#d7f3ff" } });
       map.addLayer({ id: "contact-pts", type: "circle", source: "contacts", filter: ["!", ["has", "point_count"]], paint: { "circle-radius": 6, "circle-color": "#7fd0ff", "circle-stroke-width": 2, "circle-stroke-color": "#ffffff" } });

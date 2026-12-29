@@ -1308,3 +1308,99 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
 /* v21: itinerary trip chips wrap so full trip names stay readable. */
 .shell[data-open="itinerary"] .panel > .chips { flex-wrap: wrap; overflow-x: visible; }
 .shell[data-open="itinerary"] .panel > .chips .chip { flex: 0 1 auto; max-width: 100%; white-space: normal; text-align: left; line-height: 1.25; padding-top: 6px; padding-bottom: 6px; }
+
+/* Travel mode badges, 4-way segmented picker, and recap mode marker */
+.mode-ico {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.mode-badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
+}
+.mode-badge:active { transform: scale(0.96); }
+.mode-badge.mode-plane { color: #7cd4ff; border-color: rgba(76, 195, 255, 0.36); background: rgba(76, 195, 255, 0.12); }
+.mode-badge.mode-car   { color: #ffd074; border-color: rgba(245, 166, 35, 0.42); background: rgba(245, 166, 35, 0.14); }
+.mode-badge.mode-train { color: #d8c2ff; border-color: rgba(183, 139, 250, 0.42); background: rgba(183, 139, 250, 0.14); }
+.mode-badge.mode-boat  { color: #80f5e6; border-color: rgba(45, 212, 191, 0.42); background: rgba(45, 212, 191, 0.14); }
+.mode-badge:hover { filter: brightness(1.14); }
+
+.mode-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mode-field-lbl {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.itin-mode-row {
+  margin: 8px 0 12px;
+}
+.mode-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+}
+.mode-opt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+.mode-opt:hover { color: var(--ink); background: rgba(255, 255, 255, 0.05); }
+.mode-opt[aria-pressed="true"].mode-plane { color: #e8f8ff; background: rgba(76, 195, 255, 0.24); border-color: rgba(76, 195, 255, 0.55); }
+.mode-opt[aria-pressed="true"].mode-car   { color: #fff4dd; background: rgba(245, 166, 35, 0.24); border-color: rgba(245, 166, 35, 0.6); }
+.mode-opt[aria-pressed="true"].mode-train { color: #f4ecff; background: rgba(183, 139, 250, 0.24); border-color: rgba(183, 139, 250, 0.6); }
+.mode-opt[aria-pressed="true"].mode-boat  { color: #e4fffb; background: rgba(45, 212, 191, 0.24); border-color: rgba(45, 212, 191, 0.6); }
+
+.pulse-mark.has-icon {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(7, 11, 18, 0.9);
+  border: 2px solid #7cd4ff;
+  box-shadow: 0 0 14px rgba(76, 195, 255, 0.75);
+}
+.pulse-mark.has-icon.mode-car   { border-color: #ffd074; box-shadow: 0 0 14px rgba(245, 166, 35, 0.75); color: #ffd074; }
+.pulse-mark.has-icon.mode-train { border-color: #d8c2ff; box-shadow: 0 0 14px rgba(183, 139, 250, 0.75); color: #d8c2ff; }
+.pulse-mark.has-icon.mode-boat  { border-color: #80f5e6; box-shadow: 0 0 14px rgba(45, 212, 191, 0.75); color: #80f5e6; }
+.pulse-mark.has-icon.mode-plane { color: #8ad8ff; }
+.pulse-ico { display: flex; align-items: center; justify-content: center; width: 16px; height: 16px; }
+.pulse-ico svg { width: 15px; height: 15px; }
+
+@media (max-width: 420px) {
+  .mode-badge { padding: 4px 7px; font-size: 11px; gap: 4px; }
+  .mode-opt { font-size: 11.5px; gap: 4px; padding: 5px 4px; }
+}

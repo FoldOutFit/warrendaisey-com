@@ -228,45 +228,76 @@
     };
   }
 
-  function legs(state) {
-    var home = state.home || {};
+  var VALID_MODES = { plane: true, car: true, train: true, boat: true };
+
+  function normalizeMode(mode) {
+    var m = String(mode || "").toLowerCase();
+    return VALID_MODES[m] ? m : "plane";
+  }
+
+  /* Build sequential chained legs for one trip:
+     Home -> Stop 1 -> Stop 2 -> ... -> Last Stop -> Home. */
+  function tripLegs(trip, home) {
+    if (!trip) return [];
+    home = home || {};
+    var hasHome = home.lat != null && home.lon != null && isFinite(home.lat) && isFinite(home.lon);
+    var homePt = hasHome ? { name: home.name || "Home", country: home.country || "", lat: Number(home.lat), lon: Number(home.lon) } : null;
+    var validStops = (trip.stops || []).filter(function (stop) {
+      return stop && stop.lat != null && stop.lon != null && isFinite(stop.lat) && isFinite(stop.lon);
+    });
+    if (!validStops.length) return [];
+
+    var mode = normalizeMode(trip.mode);
+    var points = [];
+    if (homePt) {
+      var firstDist = global.TravelGeo.haversine(homePt, validStops[0]);
+      if (firstDist >= 15) points.push(homePt);
+    }
+    validStops.forEach(function (stop) {
+      var pt = { name: stop.city || "Stop", country: stop.country || "", lat: Number(stop.lat), lon: Number(stop.lon) };
+      if (points.length) {
+        var d = global.TravelGeo.haversine(points[points.length - 1], pt);
+        if (d < 2) return;
+      }
+      points.push(pt);
+    });
+    if (homePt && points.length) {
+      var lastDist = global.TravelGeo.haversine(points[points.length - 1], homePt);
+      if (lastDist >= 15) points.push(homePt);
+    }
+
     var out = [];
-    var trips = (state.trips || []).slice().sort(function (a, b) {
+    for (var i = 1; i < points.length; i++) {
+      var from = points[i - 1];
+      var to = points[i];
+      var km = global.TravelGeo.haversine(from, to);
+      if (km >= 2) {
+        out.push({
+          from: { name: from.name, country: from.country, lat: from.lat, lon: from.lon },
+          to: { name: to.name, country: to.country, lat: to.lat, lon: to.lon },
+          km: km,
+          mode: mode,
+          tripId: trip.id || "",
+          tripTitle: trip.title || ""
+        });
+      }
+    }
+    return out;
+  }
+
+  function legs(state) {
+    var home = (state && state.home) || {};
+    var out = [];
+    var trips = ((state && state.trips) || []).slice().sort(function (a, b) {
       return String(a.start || "").localeCompare(String(b.start || ""));
     });
     trips.forEach(function (trip) {
-      /* Flights on the itinerary are the real routes, so they win over the
-         city-to-city guess when both ends are on the map. */
-      var flights = (trip.items || []).filter(function (item) {
-        return item.kind === "flight" && item.fromLat != null && item.toLat != null;
-      }).sort(function (a, b) {
-        return String(a.date || "").localeCompare(String(b.date || "")) || String(a.time || "").localeCompare(String(b.time || ""));
-      });
-      if (flights.length) {
-        flights.forEach(function (item) {
-          var from = { name: item.fromName || item.from || "Departure", country: item.fromCountry || "", lat: item.fromLat, lon: item.fromLon };
-          var to = { name: item.toName || item.to || "Arrival", country: item.toCountry || "", lat: item.toLat, lon: item.toLon };
-          var km = global.TravelGeo.haversine(from, to);
-          if (km >= 40) out.push({ from: from, to: to, km: km });
-        });
-        return;
-      }
-      var prev = { name: home.name || "Home", country: home.country, lat: home.lat, lon: home.lon };
-      (trip.stops || []).forEach(function (stop) {
-        if (stop.lat == null || stop.lon == null || prev.lat == null) return;
-        var km = global.TravelGeo.haversine(prev, stop);
-        if (km >= 40) {
-          out.push({
-            from: { name: prev.name, country: prev.country, lat: prev.lat, lon: prev.lon },
-            to: { name: stop.city || "Stop", country: stop.country, lat: stop.lat, lon: stop.lon },
-            km: km
-          });
-        }
-        prev = { name: stop.city || prev.name, country: stop.country || prev.country, lat: stop.lat, lon: stop.lon };
+      tripLegs(trip, home).forEach(function (leg) {
+        if (leg.km >= 20) out.push(leg);
       });
     });
     return out;
   }
 
-  global.TravelStats = { compute: compute, legs: legs, daysBetween: daysBetween };
+  global.TravelStats = { compute: compute, legs: legs, tripLegs: tripLegs, normalizeMode: normalizeMode, daysBetween: daysBetween };
 })(window);
