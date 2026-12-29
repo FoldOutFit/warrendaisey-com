@@ -139,6 +139,17 @@
     data.marks.countries = data.marks.countries || {};
     data.marks.states = data.marks.states || {};
     data.marks.cities = data.marks.cities || [];
+    // A dated Disney Cruise stop replaces the legacy undated US Virgin Islands pin.
+    var hasDatedVirginIslands = data.trips.some(function (trip) {
+      return (trip.stops || []).some(function (stop) {
+        return stop.country === "VI" && !!stop.arrive;
+      });
+    });
+    if (hasDatedVirginIslands) {
+      data.marks.cities = data.marks.cities.filter(function (city) {
+        return !(city && city.country === "VI" && city.name === "U.S. Virgin Islands" && city.note === "Dates unrecorded");
+      });
+    }
     data.geoCache = data.geoCache || {};
     data.photos = Array.isArray(data.photos) ? data.photos : [];
     data.period = data.period || "all";
@@ -352,7 +363,7 @@
     });
     merged.photos = local.photos || [];
     merged.updatedAt = Math.max(local.updatedAt || 0, remote.updatedAt || 0);
-    return merged;
+    return normalize(merged);
   }
   function persist() {
     if (!ready || previewMode || !vault || vaultLocked) return;
