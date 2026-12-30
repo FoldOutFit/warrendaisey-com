@@ -1,11 +1,11 @@
-var CACHE = "wd-gifts-v3";
+var CACHE = "wd-gifts-v4";
 var SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=3",
-  "./gifts.css?v=4",
-  "./gate.js?v=4",
-  "./gifts.js?v=4",
+  "./styles.css?v=4",
+  "./gifts.css?v=5",
+  "./gate.js?v=5",
+  "./gifts.js?v=5",
   "./manifest.webmanifest",
   "./favicon.svg",
   "./apple-touch-icon.png",
