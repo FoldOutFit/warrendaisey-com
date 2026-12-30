@@ -256,10 +256,12 @@
     var pages = ['<div class="j-page">', '<div class="j-page">'];
     var weights = [0, 0];
     var total = groups.reduce(function (sum, g) { return sum + 1 + g.items.length * 2.2; }, 0);
+    var onRight = false;
     groups.forEach(function (group) {
       // Keep days in reading order: earlier days on the left page, later days on the right.
       var w = 1 + group.items.length * 2.2;
-      var side = weights[0] === 0 || weights[0] + w / 2 <= total / 2 ? 0 : 1;
+      if (!onRight && weights[0] > 0 && weights[0] + w / 2 > total / 2) onRight = true;
+      var side = onRight ? 1 : 0;
       var body = dayHeader(group.ymd, group.items.length, ctx, ctx.today);
       group.items.forEach(function (event) { body += cardHtml(event, index++, ctx); });
       pages[side] += '<section class="j-day" data-j-day="' + esc(group.ymd) + '">' + body + "</section>";
