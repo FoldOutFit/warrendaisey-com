@@ -78,3 +78,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,su
 .lb-prev{left:-8px}
 .lb-next{right:-8px}
 .lb-nav[hidden]{display:none}
+
+/* iPhone Duo unfolded (short landscape): the tall hero pushed the memories
+   below the fold. Compact the header and put search, filters and sort on one row. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .hero{padding:max(12px, calc(env(safe-area-inset-top,0px) + 8px)) 20px 6px}
+  .eyebrow{margin-bottom:2px;font-size:.72rem}
+  .hero h1{font-size:1.9rem;margin-bottom:4px}
+  .lede{font-size:.92rem;max-width:640px}
+  .count{margin-top:6px;padding:3px 14px;font-size:.85rem}
+  .controls{flex-direction:row;flex-wrap:wrap;align-items:center;gap:6px 10px;padding-top:6px;padding-bottom:2px}
+  .search{flex:1 1 100%}
+  .search input{padding:10px 0}
+  .filters{margin-right:auto}
+  .filters{flex:0 1 auto;padding-bottom:2px}
+  .sortrow{flex:0 0 auto}
+}

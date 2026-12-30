@@ -1,8 +1,8 @@
-var CACHE = "wd-collection-v5";
+var CACHE = "wd-collection-v6";
 var SHELL = [
   "./",
   "./index.html",
-  "./style.css?v=5",
+  "./style.css?v=6",
   "./app.js?v=4",
   "./manifest.webmanifest",
   "./favicon.svg",
