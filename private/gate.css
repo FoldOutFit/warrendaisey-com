@@ -128,3 +128,15 @@ html.theme-hud .gate .text-btn { color: #d5eef8; }
   .gate .btn { background: var(--accent, #d5e2ff); color: var(--accent-ink, #121722); }
   .gate-status[data-state="error"], .gate-err { color: var(--danger, #ffb4ad); }
 }
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .gate { padding-top: calc(10px + env(safe-area-inset-top, 0px)); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px)); }
+  .gate-card { padding: 14px 18px 14px; }
+  .gate h1 { font-size: 1.35rem; margin-bottom: 4px; }
+  .gate form { margin-top: 10px; }
+  .file-pick { padding: 10px 12px; }
+  .gate-or { margin-top: 10px; }
+  .gate .field { margin-top: 8px; }
+  .gate .btn { margin-top: 10px; min-height: 42px; }
+  .device-note { margin-top: 8px; font-size: 12px; }
+}

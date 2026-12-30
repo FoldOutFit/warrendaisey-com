@@ -147,7 +147,7 @@ button, input, textarea, select {
   font-size: 0.75rem;
   font-weight: 600;
   padding: 0.32rem 0.56rem;
-  min-height: 1.85rem;
+  min-height: 36px;
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
@@ -2560,3 +2560,32 @@ button, input, textarea, select {
 /* Apple Books page-curl stage layering inside Bullet Journal */
 #bujo .pc-stage { z-index: 15; overflow: hidden; border-radius: 0.85rem; }
 #bujo .pc-stage.is-cover-stage { z-index: 18; }
+
+/* iPhone Duo folded (466x678) & landscape (678x466): single-row scrollable top chrome */
+@media (max-width: 720px), (max-height: 520px) {
+  .book-chrome {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    justify-content: flex-start;
+    gap: 0.35rem;
+    padding-bottom: 2px;
+  }
+  .book-chrome::-webkit-scrollbar { display: none; }
+  .chrome-group {
+    flex-wrap: nowrap;
+    flex: 0 0 auto;
+    gap: 0.3rem;
+  }
+  .chrome-btn {
+    min-height: 40px;
+    padding: 0 0.62rem;
+    font-size: 0.8rem;
+  }
+  .seg-pill button {
+    min-height: 36px;
+    padding: 0.25rem 0.58rem;
+    font-size: 0.78rem;
+  }
+}

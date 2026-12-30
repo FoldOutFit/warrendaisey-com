@@ -1,8 +1,8 @@
-const CACHE = "wd-money-v17";
+const CACHE = "wd-money-v18";
 const SHELL = [
   "/money/",
   "/money/index.html",
-  "/money/app.css?v=15",
+  "/money/app.css?v=16",
   "/money/app.js?v=9",
   "/money/favicon.svg",
   "/money/favicon.ico",

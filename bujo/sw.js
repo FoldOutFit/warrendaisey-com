@@ -1,9 +1,9 @@
 /* Offline-friendly shell cache for /bujo/. Never caches encrypted briefings or worker API calls. */
-var CACHE = "wd-bujo-v14";
+var CACHE = "wd-bujo-v15";
 var SHELL = [
   "/bujo/",
   "/bujo/index.html",
-  "/bujo/app.css?v=11",
+  "/bujo/app.css?v=12",
   "/bujo/page-curl.css?v=1",
   "/bujo/page-curl.js?v=1",
   "/bujo/app.js?v=13",
