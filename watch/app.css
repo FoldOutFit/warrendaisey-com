@@ -369,3 +369,9 @@ button:focus-visible, input:focus-visible, .chip:focus-visible, .w-tabs button:f
   .sheet, .sheet-bg { transition: none !important; }
 }
 .wl-btn .wl-type { font-size: .68rem; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; opacity: .82; background: rgba(0,0,0,.25); padding: 2px 6px; border-radius: 999px; }
+
+/* iPhone Duo / touch: the detail sheet's "Refresh" watch-links button was
+   forced to 28px by an inline style. Give it a 40px tap target. */
+@media (pointer: coarse), (max-width: 900px) {
+  .sheet .wl-sec-h .btn.sm { min-height: 40px !important; padding: 6px 12px !important; font-size: .82rem !important; }
+}
