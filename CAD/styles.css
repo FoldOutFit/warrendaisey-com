@@ -797,3 +797,9 @@ html.cad-unlocked #gallery-content { display: block; }
   .gallery-search-empty { background: #171c26; border-color: #2d3444; }
   .gallery-search-empty-title { color: #f3f1ea; }
 }
+
+/* iPhone Duo / touch: section list rows were ~33px tall; counts were 10.5px. */
+@media (pointer: coarse), (max-width: 900px) {
+  .section-nav-list a { min-height: 44px; align-items: center; }
+  .section-nav-count { font-size: .75rem; }
+}
