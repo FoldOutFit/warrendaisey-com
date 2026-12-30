@@ -830,3 +830,38 @@ dialog {
     line-height: 1.12;
   }
 }
+
+/* Day view on phones, Duo and iPad: a busy day splits into up to 7 side-by-side
+   columns ~49px wide, so titles broke one letter per line. Cascade overlapping
+   columns instead: each later column starts a little further right and runs to
+   the right edge, leaving a tappable strip of every earlier event. */
+@media (max-width: 980px) {
+  .event.block:not(.wk):not([data-cols="1"]) {
+    left: 0 !important;
+    width: calc(100% - 2px) !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+  }
+  .event.block:not(.wk)[data-col="1"] { left: 14px !important; width: calc(100% - 16px) !important; z-index: 2; }
+  .event.block:not(.wk)[data-col="2"] { left: 28px !important; width: calc(100% - 30px) !important; z-index: 3; }
+  .event.block:not(.wk)[data-col="3"] { left: 42px !important; width: calc(100% - 44px) !important; z-index: 4; }
+  .event.block:not(.wk)[data-col="4"] { left: 56px !important; width: calc(100% - 58px) !important; z-index: 5; }
+  .event.block:not(.wk)[data-col="5"] { left: 70px !important; width: calc(100% - 72px) !important; z-index: 6; }
+  .event.block:not(.wk)[data-col="6"] { left: 84px !important; width: calc(100% - 86px) !important; z-index: 7; }
+  .event.block:not(.wk)[data-col="7"] { left: 98px !important; width: calc(100% - 100px) !important; z-index: 8; }
+  .event.block:not(.wk)[data-col="8"] { left: 112px !important; width: calc(100% - 114px) !important; z-index: 9; }
+  .event.block:not(.wk):not([data-cols="1"]) {
+    box-shadow: -3px 0 6px rgba(40, 30, 20, 0.10), var(--shadow);
+  }
+  .event.block:not(.wk):not([data-cols="1"]) b,
+  .event.block:not(.wk):not([data-cols="1"]) span {
+    overflow-wrap: normal;
+    word-break: normal;
+  }
+  .event.block.under:not(.wk) b,
+  .event.block.under:not(.wk) span {
+    visibility: hidden;
+  }
+}

@@ -259,7 +259,12 @@
       var weekCol = showAxis === "week";
       var gap = weekCol ? (item.cols > 1 ? "1px" : "2px") : "0.35rem";
       var startClock = start ? clock(start) : "";
-      return '<button type="button" class="event block' + (weekCol ? " wk" : "") + (weekCol && item.cols > 1 ? " split" : "") + (weekCol && item.cols > 1 && item.col === item.cols - 1 ? " front" : "") + '" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" data-cols="' + item.cols + '" data-col="' + item.col + '" title="' + esc((event.title || "(no title)") + (whenText(event) ? " · " + whenText(event) : "")) + '" style="top:' + top.toFixed(3) + "%;height:" + height.toFixed(3) + "%;left:" + left.toFixed(3) + "%;width:calc(" + width.toFixed(3) + "% - " + gap + ");border-left-color:" + esc(color) + '">' +
+      // Day view cascade: an event whose top (where its title sits) is covered by a
+      // later overlapping column only shows a narrow strip, so hide its sliced text.
+      var under = !weekCol && item.cols > 1 && placed.some(function (other) {
+        return other !== item && other.col > item.col && other.start <= item.start + 10 && other.end > item.start;
+      });
+      return '<button type="button" class="event block' + (under ? " under" : "") + (weekCol ? " wk" : "") + (weekCol && item.cols > 1 ? " split" : "") + (weekCol && item.cols > 1 && item.col === item.cols - 1 ? " front" : "") + '" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" data-cols="' + item.cols + '" data-col="' + item.col + '" title="' + esc((event.title || "(no title)") + (whenText(event) ? " · " + whenText(event) : "")) + '" style="top:' + top.toFixed(3) + "%;height:" + height.toFixed(3) + "%;left:" + left.toFixed(3) + "%;width:calc(" + width.toFixed(3) + "% - " + gap + ");border-left-color:" + esc(color) + '">' +
         "<b>" + esc(event.title || "(no title)") + "</b><span>" + esc(weekCol ? startClock : whenText(event)) + "</span></button>";
     }).join("");
     var ticks = "";
