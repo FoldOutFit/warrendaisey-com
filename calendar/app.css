@@ -794,3 +794,39 @@ dialog {
 .week-board .event.block.wk {
   background: color-mix(in srgb, var(--card, #fffdf8) 78%, #d9d3c7);
 }
+
+/* Phone week: overlapping events were stacked on the same left edge, so the
+   later rule that reset every split column to left:0 beat the cascade offset.
+   Offset later columns and hide the covered title so letters are not sliced. */
+@media (max-width: 560px) {
+  .week-board .event.block.wk.split[data-col="1"],
+  .week-board .event.block.wk.split[data-cols="2"][data-col="1"],
+  .week-board .event.block.wk.split[data-cols="3"][data-col="1"] {
+    left: 9px !important;
+    width: calc(100% - 10px) !important;
+    z-index: 2;
+  }
+  .week-board .event.block.wk.split[data-col="2"],
+  .week-board .event.block.wk.split[data-cols="3"][data-col="2"] {
+    left: 18px !important;
+    width: calc(100% - 19px) !important;
+    z-index: 3;
+  }
+  .week-board .event.block.wk.split:not(.front) b,
+  .week-board .event.block.wk.split:not(.front) span {
+    visibility: hidden;
+  }
+  .week-board .event.block.wk.split.front b {
+    visibility: visible;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    overflow-wrap: normal;
+    word-break: normal;
+    font-size: 0.64rem;
+    line-height: 1.12;
+  }
+}
