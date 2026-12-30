@@ -256,8 +256,11 @@
       var height = Math.max(3.2, Math.min(100 - top, (endMs - startMs) / spanMs * 100));
       var width = 100 / item.cols;
       var left = item.col * width;
-      return '<button type="button" class="event block" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" style="top:' + top.toFixed(3) + "%;height:" + height.toFixed(3) + "%;left:" + left.toFixed(3) + "%;width:calc(" + width.toFixed(3) + "% - 0.35rem);border-left-color:" + esc(color) + '">' +
-        "<b>" + esc(event.title || "(no title)") + "</b><span>" + esc(whenText(event)) + "</span></button>";
+      var weekCol = showAxis === "week";
+      var gap = weekCol ? (item.cols > 1 ? "1px" : "2px") : "0.35rem";
+      var startClock = start ? clock(start) : "";
+      return '<button type="button" class="event block' + (weekCol ? " wk" : "") + (weekCol && item.cols > 1 ? " split" : "") + (weekCol && item.cols > 1 && item.col === item.cols - 1 ? " front" : "") + '" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" data-cols="' + item.cols + '" data-col="' + item.col + '" title="' + esc((event.title || "(no title)") + (whenText(event) ? " · " + whenText(event) : "")) + '" style="top:' + top.toFixed(3) + "%;height:" + height.toFixed(3) + "%;left:" + left.toFixed(3) + "%;width:calc(" + width.toFixed(3) + "% - " + gap + ");border-left-color:" + esc(color) + '">' +
+        "<b>" + esc(event.title || "(no title)") + "</b><span>" + esc(weekCol ? startClock : whenText(event)) + "</span></button>";
     }).join("");
     var ticks = "";
     win.ticks.forEach(function (tick) {
@@ -268,8 +271,8 @@
       ticks += '<div class="tick">' + extra + "<time>" + esc(tick.label) + "</time></div>";
     });
     return '<div class="day-main">' +
-      (banner.length ? '<div class="all-day">' + banner.map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>" : "") +
-      '<div class="grid ' + (showAxis ? "has-axis" : "no-axis") + (secondZone ? " has-zone2" : "") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
+      (banner.length && showAxis !== "week" ? '<div class="all-day">' + banner.map(function (event) { return eventButton(event, "chip"); }).join("") + "</div>" : "") +
+      '<div class="grid ' + (showAxis === true ? "has-axis" : "no-axis") + (secondZone ? " has-zone2" : "") + '" data-day="' + esc(ymd) + '"><div class="ticks">' + ticks +
       '</div><div class="canvas" style="--rows:' + rows + '" data-start="' + bounds.startHour + '" data-end="' + bounds.endHour + '" data-start-ms="' + win.startMs + '" data-end-ms="' + win.endMs + '">' + blocks + "</div></div></div>";
   }
   function paintBody() {
@@ -283,21 +286,47 @@
   function weekHtml() {
     var start = L.weekStart(cursor);
     var days = [];
-    var strip = "";
-    var columns = "";
     var today = L.ymd(new Date());
     for (var i = 0; i < 7; i++) days.push(L.addDays(start, i));
     computeBounds(days);
+    var win = L.hourTicks(days[0], bounds.startHour, bounds.endHour);
+    var heads = "";
+    var alls = "";
+    var cols = "";
+    var allByDay = days.map(function (ymd) {
+      return eventsOn(ymd).filter(function (event) { return event.allDay; });
+    });
+    var anyAllDay = allByDay.some(function (list) { return list.length > 0; });
     days.forEach(function (ymd, i) {
       var name = L.label(ymd, { weekday: "short" });
       var num = Number(ymd.slice(8));
-      var cls = (ymd === cursor ? " on" : "") + (ymd === today ? " today" : "");
-      strip += '<button type="button" class="day-chip' + cls + '" data-jump="' + ymd + '"><span>' + esc(name) + "</span><b>" + num + "</b></button>";
-      columns += '<section class="week-day"><h2>' + esc(name + " " + num) + "</h2>" + timeGrid(ymd, i === 0) + "</section>";
+      var cls = (ymd === today ? " today" : "") + (ymd === cursor ? " on" : "");
+      heads += '<button type="button" class="wb-head' + cls + '" data-open-day="' + esc(ymd) + '" aria-label="' + esc(dayLabel(ymd)) + '">' +
+        '<span class="wb-dow"><span class="wb-letter">' + esc(name.charAt(0)) + '</span><span class="wb-short">' + esc(name) + "</span></span>" +
+        "<b>" + num + "</b></button>";
+      alls += '<div class="wb-all" data-day="' + esc(ymd) + '">' + allByDay[i].map(function (event) {
+        var color = /^#[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(event.color || "") ? event.color : "#c4553a";
+        var allTitle = event.title || "(no title)";
+        var wrapCls = /\s/.test(allTitle) ? " allday-wrap" : "";
+        return '<button type="button" class="event chip" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '" title="' + esc(allTitle + " · " + whenText(event)) + '" style="--chip:' + esc(color) + ';border-left-color:' + esc(color) + '"><b class="' + wrapCls.trim() + '">' + esc(allTitle) + "</b></button>";
+      }).join("") + "</div>";
+      cols += '<div class="wb-col">' + timeGrid(ymd, "week") + "</div>";
     });
-    return '<div class="week-wrap"><div class="week-strip" role="tablist">' + strip + '</div><div class="week-one day-layout">' +
-      timeGrid(cursor, true) + '<aside class="day-side">' + dayList(cursor, dayLabel(cursor)) + "</aside></div>" +
-      '<div class="week-columns">' + columns + "</div></div>";
+    var ticks = "";
+    win.ticks.forEach(function (tick) {
+      var extra = "";
+      if (secondZone) {
+        extra = '<time class="zone2">' + esc(new Date(tick.ms).toLocaleTimeString("en-US", { timeZone: secondZone, hour: "numeric" })) + "</time>";
+      }
+      var label = tick.label.replace(/\s*AM$/i, "a").replace(/\s*PM$/i, "p");
+      ticks += '<div class="tick">' + extra + '<time><span class="tick-full">' + esc(tick.label) + '</span><span class="tick-compact">' + esc(label) + "</span></time></div>";
+    });
+    return '<div class="week-board' + (anyAllDay ? " has-allday" : "") + (secondZone ? " has-zone2" : "") + '" style="--rows:' + win.ticks.length + '">' +
+      '<div class="wb-corner" aria-hidden="true"></div>' + heads +
+      (anyAllDay ? '<div class="wb-all-label" aria-hidden="true"></div>' + alls : "") +
+      '<div class="wb-axis ticks" aria-hidden="true">' + ticks + "</div>" +
+      cols +
+      "</div>";
   }
   function agendaHtml() {
     var html = "";
@@ -372,7 +401,7 @@
       var label = name.charAt(0).toUpperCase() + name.slice(1);
       return '<button type="button" data-view="' + name + '" aria-pressed="' + (view === name ? "true" : "false") + '">' + label + "</button>";
     }).join("");
-    return '<div class="app' + (view === "month" ? " is-month" : "") + (editMode ? " is-edit" : "") + '">' +
+    return '<div class="app' + (view === "month" ? " is-month" : "") + (view === "week" && !searchQuery ? " is-week" : "") + (editMode ? " is-edit" : "") + '">' +
       '<header class="top"><div><h1>Calendar</h1><p>Google Calendar, on this phone</p></div>' +
       '<div class="row"><div class="mode-seg" role="group" aria-label="Calendar mode">' +
       '<button type="button" id="mode-view" data-mode="view" aria-pressed="' + (!editMode ? "true" : "false") + '">View</button>' +
@@ -532,6 +561,7 @@
     if (onDay) onDay.scrollIntoView({ inline: "center", block: "nearest" });
     if (keep) window.scrollTo(0, y);
     painted = viewSig();
+    syncWeekSticky();
     placeNowBar(!keep);
   }
   function bindPush() {
@@ -1136,11 +1166,51 @@
     }
     return bars[0] || null;
   }
+  function syncWeekSticky() {
+    var board = document.querySelector(".week-board");
+    if (!board) return;
+    var nav = document.querySelector(".nav-days");
+    var head = board.querySelector(".wb-head");
+    if (nav) board.style.setProperty("--nav-h", Math.round(nav.getBoundingClientRect().height) + "px");
+    if (head) board.style.setProperty("--wb-head-h", Math.round(head.getBoundingClientRect().height) + "px");
+  }
+  function placeWeekBoard() {
+    var board = document.querySelector(".week-board");
+    if (!board) return;
+    syncWeekSticky();
+    var nav = document.querySelector(".nav-days");
+    var navH = nav ? nav.getBoundingClientRect().height : 0;
+    var boardTop = board.getBoundingClientRect().top + window.scrollY;
+    var target = Math.max(0, boardTop - navH - 4);
+    var canvas = board.querySelector(".canvas");
+    var ticks = board.querySelectorAll(".wb-axis .tick");
+    var startHour = canvas ? Number(canvas.dataset.start) : 0;
+    var index = 7 - startHour;
+    if (index > 0 && ticks[index]) {
+      var head = board.querySelector(".wb-head");
+      var headH = head ? head.getBoundingClientRect().height : 40;
+      var all = board.querySelector(".wb-all");
+      var allH = all ? all.getBoundingClientRect().height : 0;
+      var tickTop = ticks[index].getBoundingClientRect().top + window.scrollY;
+      var room = window.innerHeight - navH - headH - allH - 8;
+      var gridBottom = board.getBoundingClientRect().bottom + window.scrollY;
+      if (gridBottom - tickTop > room && tickTop - headH - allH - navH > target) {
+        target = Math.max(target, tickTop - headH - allH - navH - 2);
+      }
+    }
+    window.scrollTo(0, target);
+  }
   function placeNowBar(allowScroll) {
     var shown = syncNowBar();
-    if (!shown || !allowScroll) return;
+    if (!allowScroll) return;
     var key = scrollKey();
     if (scrolledKey === key) return;
+    if (view === "week" && !searchQuery && document.querySelector(".week-board")) {
+      scrolledKey = key;
+      requestAnimationFrame(placeWeekBoard);
+      return;
+    }
+    if (!shown) return;
     scrolledKey = key;
     requestAnimationFrame(function () {
       var bar = visibleBar();
