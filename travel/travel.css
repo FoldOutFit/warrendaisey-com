@@ -250,3 +250,11 @@ body.is-results .filters{display:none}
 @media (prefers-reduced-motion:reduce){
   .card,.card.fly,.progress-bar > span,.act{transition:none}
 }
+
+/* iPhone Duo / touch: results "flip" buttons were 21px tall with 8.8px text,
+   and Copy/Export buttons ~27px. Make them comfortable tap targets. */
+@media (pointer: coarse), (max-width: 900px) {
+  .row .flip{min-height:40px;min-width:64px;font-size:.7rem;padding:.3rem .7rem}
+  .copy-btn,.ghost-btn{min-height:40px;font-size:.78rem;padding:.4rem .9rem}
+  .place-label,.list-head .count{font-size:.72rem}
+}
