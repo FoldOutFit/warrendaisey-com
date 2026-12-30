@@ -888,3 +888,74 @@ html, body {
   .m-table-desktop { display: none; }
   .m-tx-mobile { display: flex; flex-direction: column; gap: 10px; }
 }
+
+/* Touch screens: keep category dropdowns, filters and form fields at least 44px tall. */
+@media (pointer: coarse) {
+  #money-app .m-input, #money-app .m-select,
+  #money-modal-root .m-input, #money-modal-root .m-select {
+    min-height: 44px;
+    max-width: 100%;
+  }
+  #money-app .m-inline-select {
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 100%;
+    height: auto;
+  }
+  #money-app .m-table-desktop .m-inline-select { max-width: 155px; }
+  #money-app .m-seg-btn,
+  #money-app .m-btn,
+  #money-modal-root .m-btn { min-width: 44px; min-height: 44px; }
+  #money-modal-root .m-swatch { width: 44px; height: 44px; }
+  #money-app input[type="file"] { min-height: 44px; max-width: 100%; }
+}
+
+/* Phones and Duo: keep the account switcher to one swipeable row so the tabs start on screen. */
+@media (max-width: 520px), (max-height: 520px) and (pointer: coarse) {
+  #money-app .m-acct-bar {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+  }
+  #money-app .m-acct-chip {
+    flex: 0 0 auto;
+    max-width: 82%;
+    scroll-snap-align: start;
+  }
+}
+
+/* Unfolded Duo: keep transaction filters and Export CSV on one row. */
+@media (pointer: coarse) and (min-width: 521px) and (max-width: 900px) {
+  #money-app .m-filters > .m-search { flex: 1 1 180px; min-width: 0; }
+}
+
+/* Modals stay inside the safe area and scroll without covering the first or last field. */
+@media (pointer: coarse), (max-height: 720px) {
+  .m-backdrop {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) calc(8px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
+  }
+  .m-modal {
+    flex: 0 1 auto;
+    min-height: 0;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--kb, 0px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  .m-modal form { padding-bottom: 0; }
+  .m-modal .m-form-grid { padding-bottom: 0; }
+  .m-modal-head {
+    position: sticky;
+    top: 0;
+    z-index: 3;
+    gap: 8px;
+    background: var(--m-surface);
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+  .m-modal-foot { z-index: 3; }
+}
