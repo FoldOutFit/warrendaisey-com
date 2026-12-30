@@ -1404,3 +1404,130 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, 0.55); }
   .mode-badge { padding: 4px 7px; font-size: 11px; gap: 4px; }
   .mode-opt { font-size: 11.5px; gap: 4px; padding: 5px 4px; }
 }
+
+/* ===== Touch controls on Duo, iPhone and iPad ===== */
+@media (pointer: coarse) {
+  #shell button:not(.maplibregl-marker):not(.cal-cell):not(.tl-trip-main):not(.row) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  #shell .panel button,
+  #shell .topbar button,
+  #shell .tabbar button,
+  #shell dialog.sheet button {
+    min-height: 44px;
+  }
+  #shell .tl .item-tools .tbtn.icon,
+  #shell .tbtn.icon { width: 44px; min-width: 44px; }
+  #shell .sm-icon { min-width: 44px; width: 44px; }
+  #shell input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="file"]),
+  #shell select {
+    min-height: 44px;
+    max-width: 100%;
+  }
+  #shell .cal-cell { min-height: 44px; }
+  #shell .dates label, #shell .dates input { min-width: 0; width: 100%; }
+  #shell .map-bar { max-width: calc(100% - 20px); flex-wrap: wrap; right: max(10px, var(--safe-r)); align-content: flex-start; }
+  #shell .maplibregl-ctrl-group button { width: 44px; height: 44px; }
+  #shell .maplibregl-ctrl-attrib-button { position: relative; }
+  #shell .maplibregl-ctrl-attrib-button::after,
+  #shell button.badge.maplibregl-marker::after,
+  #shell button.home-pin.maplibregl-marker::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+  #shell.shell dialog.sheet {
+    max-height: calc(100dvh - 16px - var(--safe-t) - var(--safe-b));
+    max-width: calc(100vw - 16px - var(--safe-l) - var(--safe-r));
+    overflow: hidden;
+  }
+  #shell.shell dialog.sheet .sheet-body {
+    max-height: calc(100dvh - 18px - var(--safe-t) - var(--safe-b));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  @supports (height: 88dvh) {
+    #shell.shell dialog.sheet {
+      max-height: min(92dvh, calc(100dvh - 16px - var(--safe-t) - var(--safe-b)));
+    }
+  }
+  #shell .panel {
+    padding-bottom: 14px;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  #shell .top-row { min-width: 0; }
+  #shell #page-title { min-width: 0; }
+  #shell .banner-error { flex-wrap: wrap; }
+}
+
+/* Landscape: preserve full-size controls and keep sync errors from pushing Lock off-screen. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  #shell .topbar { flex-wrap: wrap; gap: 4px 8px; }
+  #shell .topbar > .top-row { flex: 1 1 320px; }
+  #shell .topbar > .banner-error {
+    order: 3;
+    flex: 1 1 100%;
+    max-height: 64px;
+    overflow-y: auto;
+    padding: 2px 8px;
+    flex-wrap: nowrap;
+  }
+  #shell .tabbar { padding-top: 1px; padding-bottom: max(2px, var(--safe-b)); }
+  #shell .map-bar { top: 6px; }
+  #shell .panel { min-height: 0; }
+  #shell[data-open="places"] .tl-trip-card,
+  #shell[data-open="contacts"] .tl-trip-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--line);
+  }
+  #shell[data-open="places"] .tl-trip-card > .tl-trip-main { grid-column: 1 / -1; }
+  #shell[data-open="places"] .tl-trip-card > .mode-badge { justify-self: start; }
+}
+
+@media (max-width: 839px) and (orientation: portrait) {
+  #shell.shell[data-sheet="peek"] .panel { flex-basis: 64px; }
+  #shell .sheet-handle { margin-bottom: 2px; flex: none; }
+  #shell .map-bar { top: 8px; }
+}
+
+/* Opened dialogs are attached to the document body, outside the Travel shell. */
+@media (pointer: coarse) {
+  dialog#sheet.sheet {
+    max-height: calc(100dvh - 16px - var(--safe-t) - var(--safe-b));
+    max-width: calc(100vw - 16px - var(--safe-l) - var(--safe-r));
+    overflow: hidden;
+  }
+  dialog#sheet.sheet .sheet-body {
+    max-height: calc(100dvh - 18px - var(--safe-t) - var(--safe-b));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+  dialog#sheet.sheet button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  dialog#sheet.sheet input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="hidden"]):not([type="file"]),
+  dialog#sheet.sheet select {
+    min-height: 44px;
+    max-width: 100%;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  #shell .panel > .seg {
+    background: #0d131c;
+  }
+  #shell .panel { scroll-padding-top: 60px; }
+}
