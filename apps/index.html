@@ -283,6 +283,11 @@
       .act{width:2.6rem;height:2.6rem}
       .act.undo-fab{width:2.5rem;height:2.5rem}
     }
+    /* iPhone Duo / touch: results Copy / Export buttons were ~24px tall with 9.6px text. */
+    @media (pointer: coarse), (max-width: 900px) {
+      .copy-btn,.ghost-btn{min-height:40px;font-size:.72rem;padding:.4rem .9rem}
+      .list-head .count{font-size:.72rem}
+    }
   </style>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -665,7 +670,7 @@
   })();
   </script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=4").catch(function () {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=5").catch(function () {});
   </script>
 </body>
 </html>
