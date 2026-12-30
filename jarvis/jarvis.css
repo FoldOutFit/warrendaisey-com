@@ -65,3 +65,48 @@ input[type="datetime-local"] {
 @media (prefers-color-scheme: dark) {
   .halo i { border-color: rgba(170, 210, 255, 0.45); }
 }
+
+/* Duo and other touch screens: keep every control comfortably tappable. */
+@media (pointer: coarse), (max-width: 1024px) {
+  .app button, .app input, .app textarea, .app select { min-width: 44px; min-height: 44px; }
+  .app .task button { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+}
+.task .row, .task-actions, .switches { max-width: 100%; }
+.task button, .switches button { overflow-wrap: anywhere; }
+.summary { overflow-wrap: anywhere; }
+#toast, .toast {
+  left: max(16px, var(--safe-l));
+  right: max(16px, var(--safe-r));
+}
+
+/* Short landscape screens: bring tasks up into the first view. */
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 560px) {
+  .app {
+    max-width: 46rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 12px;
+    padding-top: calc(0.5rem + var(--safe-t));
+  }
+  .app > * { grid-column: 1 / -1; min-width: 0; }
+  .app > .top { grid-column: 1; align-items: center; margin-bottom: 0.5rem; }
+  .app > .top h1 { font-size: 1.4rem; line-height: 1.15; }
+  .app > .halo {
+    grid-column: 2;
+    width: 4.25rem;
+    height: 3rem;
+    margin: 0 0 0.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    order: 0;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+  }
+  .app > .halo i { display: none; }
+  .app > .halo strong { position: static; font-size: 0.75rem; letter-spacing: 0; }
+  .summary, .composer, .task { padding: 0.75rem 0.9rem; }
+  .summary h2 { margin-bottom: 0.15rem; }
+  .summary p { margin: 0 0 0.5rem; }
+  .switches { margin: 0.25rem 0 0.5rem; }
+}
