@@ -126,6 +126,15 @@
       (bad && !feed ? '<button type="button" class="text-btn" id="retry-load">Retry</button>' : "") +
       body + "</div>";
     document.getElementById("lock").addEventListener("click", function () { WdGate.lock(); });
+    mount.querySelectorAll('.tabs .seg, .feature-row').forEach(function (row) {
+      var active = row.querySelector('[aria-pressed="true"]');
+      if (!active || row.scrollWidth <= row.clientWidth + 1) return;
+      var outer = row.getBoundingClientRect();
+      var inner = active.getBoundingClientRect();
+      if (inner.left < outer.left + 4 || inner.right > outer.right - 4) {
+        row.scrollLeft += inner.left - outer.left - (row.clientWidth - inner.width) / 2;
+      }
+    });
     var find = document.getElementById("find");
     find.addEventListener("input", function () {
       query = find.value;

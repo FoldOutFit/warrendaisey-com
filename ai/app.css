@@ -117,3 +117,101 @@
   .story h2, .tool h2 { font-size: 1.22rem; }
   .links a { flex: 1 1 auto; justify-content: center; }
 }
+
+/* Duo polish: balanced tabs and less space above the content. */
+@media (max-width: 599px) {
+  .top > div { min-width: 0; }
+  .top .status { margin: 0.2rem 0 0; }
+}
+
+@media (min-width: 350px) and (max-width: 599px) {
+  /* A single swipeable row keeps all tab labels readable and saves two rows. */
+  .tabs .seg, .feature-row {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    overscroll-behavior-x: contain;
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+  .tabs .seg button, .feature-row button {
+    flex: 0 0 auto;
+    padding: 0 14px;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+}
+
+.askbar {
+  background: var(--bg);
+  z-index: 2;
+}
+.askbar button { min-width: 44px; }
+.kicker { font-size: 0.75rem; }
+.price, .kicker, .meta { overflow-wrap: anywhere; max-width: 100%; }
+.links a { max-width: 100%; overflow-wrap: anywhere; }
+.story, .tool, .bubble { scroll-margin-bottom: calc(80px + var(--safe-b)); }
+.toast {
+  left: max(16px, var(--safe-l));
+  right: max(16px, var(--safe-r));
+}
+
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 560px) {
+  .app:has(> .tabs) {
+    max-width: 56rem;
+    padding-top: calc(0.4rem + var(--safe-t));
+  }
+  .app:has(> .tabs) > .top {
+    align-items: center;
+    margin-bottom: 0.35rem;
+  }
+  .app:has(> .tabs) > .top > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 12px;
+    min-width: 0;
+  }
+  .app:has(> .tabs) > .top h1 { font-size: 1.4rem; margin: 0; }
+  .app:has(> .tabs) > .top p { margin: 0; font-size: 0.85rem; }
+  .search { height: 44px; padding-top: 6px; padding-bottom: 6px; margin: 0 0 0.4rem; }
+  .tabs { margin-bottom: 0.35rem; }
+  .tabs .seg, .feature-row {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .tabs .seg button, .feature-row button {
+    flex: 1 0 auto;
+    padding: 0 8px;
+    font-size: 0.875rem;
+    white-space: nowrap;
+  }
+  .lede { margin-bottom: 0.35rem; font-size: 0.88rem; line-height: 1.3; }
+  #refresh { margin-bottom: 0.1rem; }
+  .askbar { padding-top: 0.3rem; padding-bottom: calc(0.3rem + var(--safe-b)); }
+}
+
+/* Put the refresh action beside its description to save a row. */
+@media (max-width: 1024px) {
+  .app:has(> .tabs) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+  }
+  .app:has(> .tabs) > * { grid-column: 1 / -1; min-width: 0; }
+  .app:has(> #refresh) > .lede:has(+ #refresh) { grid-column: 1; align-self: center; }
+  .app:has(> .tabs) > #refresh { grid-column: 2; align-self: center; margin: 0 0 0.7rem; padding: 0 12px; }
+}
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 560px) {
+  .app:has(> .tabs) > #refresh { margin-bottom: 0.4rem; }
+}
+
+.tabs .seg button, .feature-row button { min-width: 44px; }
