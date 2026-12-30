@@ -51,7 +51,7 @@ html, body {
 #nfc-root {
   max-width: 1120px;
   margin: 0 auto;
-  padding: max(18px, env(safe-area-inset-top)) 16px max(48px, env(safe-area-inset-bottom));
+  padding: max(18px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(48px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
 }
 
 /* Header */
@@ -143,8 +143,9 @@ html, body {
   border-color: transparent;
 }
 .btn-sm {
-  padding: 7px 11px;
-  font-size: 0.82rem;
+  padding: 9px 12px;
+  min-height: 40px;
+  font-size: 0.85rem;
   border-radius: 10px;
 }
 

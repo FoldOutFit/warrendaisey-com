@@ -1,9 +1,9 @@
-var CACHE = "wd-gifts-v2";
+var CACHE = "wd-gifts-v3";
 var SHELL = [
   "./",
   "./index.html",
-  "./styles.css?v=2",
-  "./gifts.css?v=3",
+  "./styles.css?v=3",
+  "./gifts.css?v=4",
   "./gate.js?v=4",
   "./gifts.js?v=4",
   "./manifest.webmanifest",

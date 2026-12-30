@@ -1,9 +1,9 @@
 /* Offline shell cache for /nfc/. Never caches encrypted briefings or worker API calls. */
-const CACHE = "wd-nfc-shell-v13";
+const CACHE = "wd-nfc-shell-v14";
 const ASSETS = [
   "/nfc/",
   "/nfc/index.html",
-  "/nfc/app.css?v=7",
+  "/nfc/app.css?v=8",
   "/nfc/app.js?v=12",
   "/nfc/qr.js?v=1",
   "/nfc/favicon.svg",

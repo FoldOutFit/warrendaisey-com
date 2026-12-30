@@ -1,8 +1,8 @@
-var CACHE = "wd-watch-v20";
+var CACHE = "wd-watch-v21";
 var SHELL = [
   "/watch/",
   "/watch/index.html",
-  "/watch/app.css?v=16",
+  "/watch/app.css?v=17",
   "/watch/app.js?v=15",
   "/watch/favicon.svg",
   "/watch/favicon.ico",
