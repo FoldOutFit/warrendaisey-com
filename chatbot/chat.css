@@ -248,3 +248,179 @@ button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid va
   .dots i,.suggestions button{animation:none;transition:none}
   .suggestions button:hover{transform:none;box-shadow:none}
 }
+
+/* Duo polish: touch-sized controls, scrollable menu and more room for messages. */
+@media (pointer: coarse), (max-width: 1240px) {
+  .chat-page .site-header,
+  .chat-page .chat-hero { flex-shrink: 0; }
+  .chat-page .site-header {
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    background: var(--cream, #fff7ec);
+  }
+  .chat-page .logo { min-height: 44px; min-width: 44px; }
+  .chat-page .nav-toggle {
+    min-height: 44px;
+    min-width: 44px;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .chat-page .text-btn, .chat-page .suggestions button, .chat-page .send {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .chat-page .suggestions button { font-size: .75rem; padding: .4rem .75rem; }
+  .chat-page .composer textarea { min-width: 0; font-size: 16px; }
+  .chat-page .composer { flex-shrink: 0; gap: .45rem .6rem; }
+  .chat-page .log { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+  .chat-page .msg { flex-shrink: 0; }
+  .chat-page .bubble > a { overflow-wrap: anywhere; }
+
+  .chat-page #site-nav.open {
+    max-height: calc(100dvh - 4.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+    box-shadow: 0 12px 24px rgba(19,33,60,.18);
+  }
+  .chat-page #site-nav .nav-list {
+    display: grid;
+    grid-template-columns: minmax(0,1fr);
+    align-items: stretch;
+    padding: .4rem .8rem .8rem;
+    gap: .1rem;
+  }
+  .chat-page #site-nav .nav-list li { display: flex; min-width: 0; }
+  .chat-page #site-nav .nav-list a {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 44px;
+    min-height: 44px;
+    padding: .4rem .7rem;
+    border-bottom: 0;
+    border-left: 3px solid transparent;
+    border-radius: 8px;
+  }
+  .chat-page #site-nav .nav-list a.nav-cta {
+    border-radius: 12px;
+    border-left: 3px solid transparent;
+    margin-left: 0;
+  }
+  .chat-page .composer-note a {
+    padding-block: .6rem;
+  }
+  .chat-page .chat-hero .lead a,
+  .chat-page .site-footer .footer-links a {
+    display: inline-flex;
+    align-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (min-width: 600px) and (max-width: 1240px) {
+  .chat-page #site-nav .nav-list { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .1rem .6rem; }
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .chat-page .suggestions {
+    display: grid;
+    grid-template-columns: repeat(2,minmax(0,1fr));
+    gap: .4rem;
+    flex-shrink: 0;
+    padding-bottom: .4rem;
+  }
+  .chat-page .suggestions button {
+    max-width: none;
+    border-radius: 16px;
+    line-height: 1.2;
+    font-size: .75rem;
+    letter-spacing: .01em;
+  }
+  .chat-page .panel-bar { padding-top: .4rem; padding-bottom: .4rem; }
+}
+
+@media (max-width: 720px) {
+  .chat-page .chat-layout {
+    margin-left: calc(.4rem + env(safe-area-inset-left,0px));
+    margin-right: calc(.6rem + env(safe-area-inset-right,0px));
+    width: calc(100% - 1rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));
+  }
+  .chat-page .chat-hero .wrap {
+    padding-left: max(1rem,env(safe-area-inset-left,0px));
+  }
+}
+
+@media (min-width: 721px) and (max-width: 1240px) {
+  .chat-page .chat-layout {
+    width: min(920px,calc(100% - 2rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)));
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .chat-page .site-header .header-inner { min-height: 3.1rem; padding-block: .1rem; }
+  .chat-page .chat-hero { padding: .15rem 0; }
+  .chat-page .chat-hero .script, .chat-page .chat-hero .lead { display: none; }
+  .chat-page .chat-hero h1 { font-size: 1.1rem; margin: 0; line-height: 1.2; }
+  .chat-page .chat-layout { margin-top: .3rem; margin-bottom: .4rem; }
+  .chat-page .chat-panel {
+    display: grid;
+    grid-template-columns: minmax(0,1fr) auto;
+    grid-template-rows: auto minmax(0,1fr) auto;
+  }
+  .chat-page .panel-bar { display: contents; }
+  .chat-page .panel-bar .kicker {
+    position: absolute;
+    width: 1px; height: 1px; overflow: hidden;
+    clip: rect(0,0,0,0); white-space: nowrap;
+  }
+  .chat-page .chat-panel { position: relative; }
+  .chat-page #suggestions {
+    grid-column: 1;
+    grid-row: 1;
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    min-width: 0;
+    padding: .3rem .5rem;
+    gap: .4rem;
+    background: var(--blush);
+    border-bottom: 2px solid var(--line);
+    scrollbar-width: thin;
+  }
+  .chat-page #suggestions button { flex: 0 0 auto; white-space: nowrap; max-width: none; border-radius: 999px; }
+  .chat-page #reset {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    margin-inline: .35rem .5rem;
+    padding-inline: .65rem;
+    letter-spacing: .06em;
+  }
+  .chat-page #log { grid-column: 1 / -1; grid-row: 2; padding: .45rem .75rem .6rem; gap: .5rem; }
+  .chat-page #composer { grid-column: 1 / -1; grid-row: 3; padding: .35rem .5rem calc(.35rem + env(safe-area-inset-bottom,0px)); }
+  .chat-page .composer textarea { min-height: 44px; max-height: 6rem; padding: .5rem .75rem; }
+  .chat-page .send { padding-block: .5rem; }
+  .chat-page .composer-note { display: none; }
+  .chat-page .bubble { padding: .5rem .75rem; line-height: 1.4; }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  .chat-page .chat-panel::before {
+    content: "";
+    grid-column: 1 / -1;
+    grid-row: 1;
+    background: var(--blush);
+    border-bottom: 2px solid var(--line);
+    pointer-events: none;
+  }
+  .chat-page #suggestions {
+    background: transparent;
+    scrollbar-width: none;
+    padding-right: .7rem;
+  }
+  .chat-page #suggestions::-webkit-scrollbar { display: none; }
+}
