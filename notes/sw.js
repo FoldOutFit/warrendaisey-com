@@ -1,9 +1,9 @@
 /* Offline-friendly shell cache for /notes/. Only touches caches named wd-notes-*; never caches worker API calls. */
-var CACHE = "wd-notes-v1";
+var CACHE = "wd-notes-v2";
 var SHELL = [
   "/notes/",
   "/notes/index.html",
-  "/notes/app.css?v=1",
+  "/notes/app.css?v=2",
   "/notes/app.js?v=1",
   "/notes/favicon.svg",
   "/notes/apple-touch-icon.png",

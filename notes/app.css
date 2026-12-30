@@ -127,3 +127,11 @@ button { cursor: pointer; touch-action: manipulation; }
 @media (min-width: 1100px) {
   .n-shell .n-list-pane { width: 400px; }
 }
+
+/* iPhone Duo / touch: editor Save/Delete, list-format buttons and reorder arrows were 38-40px. Give them 44px tap targets. */
+@media (pointer: coarse), (max-width: 900px) {
+  .n-text-btn { min-height: 44px; }
+  .n-tools button { min-height: 44px; }
+  .n-reorder button { min-width: 44px; }
+  .n-banner button { min-height: 44px; }
+}
