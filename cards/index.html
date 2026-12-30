@@ -279,6 +279,56 @@
       opacity: 0.4;
       cursor: not-allowed;
     }
+
+    /* Duo polish */
+    .app { height: 100dvh; }
+    .counter { white-space: nowrap; flex: none; }
+    .jump-select {
+      min-height: 44px;
+      min-width: 44px;
+      flex: 0 1 220px;
+      text-overflow: ellipsis;
+    }
+    .card { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+    .card > div { flex-shrink: 0; min-width: 0; }
+    .field { min-width: 0; }
+    .label { font-size: 0.75rem; }
+    .note-text { overflow-wrap: anywhere; }
+    .controls { padding-bottom: 0; }
+    .controls button { min-height: 44px; }
+    @media (pointer: coarse) {
+      .jump-select { font-size: 16px; }
+    }
+
+    @media (orientation: landscape) and (max-height: 500px) {
+      .app { max-width: 900px; gap: 6px; }
+      .top-bar { gap: 8px; }
+      .card { padding: 12px 18px; }
+      .card > div {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        gap: 10px 20px;
+        align-content: start;
+      }
+      .card-header {
+        grid-column: 1 / -1;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 2px 12px;
+        padding-bottom: 8px;
+        margin-bottom: 0;
+      }
+      .student-name { font-size: 1.6rem; margin: 0; overflow-wrap: anywhere; }
+      .fields { display: contents; }
+      .field-row { grid-template-columns: 2fr 1fr; }
+      .value { font-size: 1.05rem; }
+      .note-box { grid-column: 1 / -1; margin-top: 0; padding: 8px 12px; }
+      .note-text { font-size: 1rem; margin-top: 2px; }
+      .tap-hint { display: block; margin-top: 8px; padding-top: 8px; }
+    }
+
   </style>
   <meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)">
@@ -1029,7 +1079,7 @@
     render();
   </script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=6").catch(function () {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=7").catch(function () {});
   </script>
 </body>
 </html>
