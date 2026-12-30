@@ -880,3 +880,11 @@ html, body {
   max-width: calc(100vw - 32px);
   text-align: center;
 }
+
+/* iPad portrait (e.g. 820px): the transactions table is ~970px wide, so the
+   Amount and Edit/Del columns sat off-screen to the right. Use the card list
+   (same as phones) up to 1000px, where the full table fits. */
+@media (min-width: 721px) and (max-width: 1000px) {
+  .m-table-desktop { display: none; }
+  .m-tx-mobile { display: flex; flex-direction: column; gap: 10px; }
+}
