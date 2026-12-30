@@ -836,3 +836,73 @@ html.cropper-open, html.cropper-open body { overflow: hidden !important; }
   .crop-photo-btn { background: rgba(38, 46, 61, 0.9); color: #e6c98a; border-color: rgba(230, 201, 138, 0.4); }
   .edit-crop-btn { background: #c4a15a; color: #1c2230; border-color: #c4a15a; }
 }
+
+/* Touch layout only: preserve the v14 Cookbook appearance and enlarge hit areas. */
+@media (pointer: coarse) {
+  .book .search-modes button,
+  .page input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]),
+  .page select,
+  .page .ink-link,
+  .crop-photo-btn,
+  .book-wrap .crop-photo-btn,
+  .method .crop-photo-btn,
+  .edit-step-photo .crop-photo-btn,
+  .photo-shot-tools button,
+  .crop-chip {
+    min-height: 44px;
+    box-sizing: border-box;
+  }
+  .book .search-modes button,
+  .page .ink-link,
+  .page .edit-page,
+  .crop-chip { min-width: 44px; }
+  .crop-chip { padding-left: 0.6rem; padding-right: 0.6rem; }
+  .cropper-panel { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .cropper-panel > * { flex-shrink: 0; }
+  .cropper-panel > .cropper-stage { flex: 1 1 auto; min-height: 140px; }
+}
+@media (pointer: coarse) and (max-width: 480px) {
+  .cropper-panel {
+    padding-left: max(10px, env(safe-area-inset-left));
+    padding-right: max(10px, env(safe-area-inset-right));
+  }
+}
+
+/* Duo landscape: leave enough room beside the view toggle and Lock button. */
+@media (max-height: 520px) and (orientation: landscape) {
+  .book-find {
+    left: 8.15rem;
+    right: 4.75rem;
+    column-gap: 0.4rem;
+    row-gap: 0.3rem;
+  }
+  .book.ai-open .book-find { right: 0.45rem; }
+  .book:has(.add-page) .book-find { top: 3.4rem; left: 0.45rem; right: 0.45rem; }
+  .book-find input[type="search"] { flex: 1 1 8rem; min-width: 7rem; }
+}
+
+/* Folded Duo: put the search filters beside Single page and Lock. */
+@media (pointer: coarse) and (min-width: 440px) and (max-width: 560px) and (orientation: portrait) {
+  .book-find {
+    top: 0.4rem;
+    display: grid;
+    grid-template-columns: 7.35rem minmax(0, 1fr);
+    column-gap: 0.35rem;
+    row-gap: 0.35rem;
+  }
+  .book-find .search-modes {
+    grid-column: 2;
+    grid-row: 1;
+    margin: 0 4.35rem 0 0;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+  }
+  .book.ai-open .book-find .search-modes { margin-right: 0; }
+  .book-find input[type="search"] { grid-column: 1 / -1; grid-row: 2; }
+  .book-find .search-tools { grid-column: 1 / -1; grid-row: 3; margin-top: 0; }
+}
+
+@media (pointer: coarse) and (min-width: 440px) and (max-width: 560px) and (orientation: portrait) {
+  .book:has(.add-page) .book-find { display: flex; top: 3.25rem; }
+  .book:has(.add-page) .book-find .search-modes { margin: 0.35rem 0 0; justify-content: flex-start; flex-wrap: wrap; }
+}
