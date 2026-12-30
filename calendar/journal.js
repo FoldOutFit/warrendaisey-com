@@ -116,7 +116,7 @@
       req.onerror = function () { reject(req.error); };
     });
   }
-  function load() {
+  function loadExtras() {
     if (loaded) return Promise.resolve();
     if (loading) return loading;
     loading = openDb().then(function (db) {
@@ -137,6 +137,9 @@
       version += 1;
     });
     return loading;
+  }
+  function load() {
+    return Promise.all([loadExtras(), loadPlaces()]);
   }
   function put(key, value) {
     var empty = !value || (!value.photo && typeof value.note !== "string");
@@ -159,6 +162,127 @@
     var url = URL.createObjectURL(blob);
     urls[key] = { blob: blob, url: url };
     return url;
+  }
+
+  // ---- Place photos (calendar/journal/places/index.json) ----
+  var PLACES_BASE = "journal/places/";
+  var places = null;
+  var placesLoading = null;
+  var idHashes = {};
+  function escapeRe(k) { return k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+  function loadPlaces() {
+    if (places) return Promise.resolve();
+    if (placesLoading) return placesLoading;
+    placesLoading = fetch(PLACES_BASE + "index.json?v=2", { credentials: "same-origin" }).then(function (res) {
+      return res.ok ? res.json() : null;
+    }).then(function (json) {
+      places = json && Array.isArray(json.places) ? json : { places: [], byId: {} };
+      places.byId = places.byId || {};
+      places._matchers = places.places.map(function (p) {
+        var words = (p.keywords || []).map(function (kw) {
+          var k = String(kw).toLowerCase().trim();
+          // whole words only, so "mad" never matches inside "Mady"
+          return new RegExp("(^|[^a-z0-9])" + escapeRe(k) + "(?![a-z0-9])", "i");
+        });
+        var codes = (p.codes || []).map(function (code) {
+          // airport codes match only as uppercase whole words: LHR, MAD, JFK...
+          return new RegExp("(^|[^A-Za-z0-9])" + escapeRe(String(code).trim().toUpperCase()) + "(?![A-Za-z0-9])");
+        });
+        return { words: words, codes: codes };
+      });
+      version += 1;
+    }).catch(function () {
+      places = { places: [], byId: {}, _matchers: [] };
+    });
+    return placesLoading;
+  }
+  function placeByFile(file) {
+    if (!places) return null;
+    for (var i = 0; i < places.places.length; i++) if (places.places[i].file === file) return places.places[i];
+    return { file: file };
+  }
+  function matchText(text, looseCodes) {
+    if (!places || !text) return null;
+    var raw = String(text);
+    var lower = raw.toLowerCase();
+    for (var i = 0; i < places.places.length; i++) {
+      var m = places._matchers[i];
+      var j;
+      for (j = 0; j < m.words.length; j++) if (m.words[j].test(lower)) return places.places[i];
+      for (j = 0; j < m.codes.length; j++) if (m.codes[j].test(raw)) return places.places[i];
+      // In flight-like events a lowercase code is fine, but still only as a whole word ("lax", never "Mady").
+      if (looseCodes) {
+        var codes = places.places[i].codes || [];
+        for (j = 0; j < codes.length; j++) {
+          var c = String(codes[j]).toLowerCase();
+          if (new RegExp("(^|[^a-z0-9])" + escapeRe(c) + "(?![a-z0-9])").test(lower)) return places.places[i];
+        }
+      }
+    }
+    return null;
+  }
+  function isTravelCalendar(event) {
+    return /travel|trip/i.test(String(event.calendarName || ""));
+  }
+  // Outside the Travel calendar, only flights, hotels/stays, transfers, and flight check-ins get place photos.
+  function clearlyTravel(event) {
+    if (isTravelCalendar(event)) return true;
+    var title = String(event.title || "");
+    if (/\b(flight|flights|airport|hotel|hostel|airbnb|resort|layover|transfer|taxi)\b/i.test(title)) return true;
+    if (/\bstay at\b/i.test(title)) return true;
+    if (/→/.test(title)) return true;
+    if (/\bcheck[\s-]?in\b/i.test(title) && (/\b(online|flight|airline|airport)\b/i.test(title) || /\b[A-Z0-9]{2}\s?\d{1,4}\b/.test(title) || /→/.test(title))) return true;
+    if (/\b(bus|train|shuttle|limousine)\b.*\bairport\b/i.test(title)) return true;
+    return false;
+  }
+  function isFlightLike(event) {
+    var title = String(event.title || "");
+    return /\b(flight|flights|airport|transfer|taxi|layover|bus|train|shuttle)\b/i.test(title) || /→|->/.test(title) || /✈/.test(title) || /\bcheck[\s-]?in\b/i.test(title);
+  }
+  // Final destination of a route: text after the last arrow, or after the last " to " in a flight-like title.
+  function destinationOf(event) {
+    var fields = [String(event.title || ""), String(event.location || "")];
+    for (var i = 0; i < fields.length; i++) {
+      var parts = fields[i].split(/\s*(?:→|->|➔|➜|=>)\s*/);
+      if (parts.length > 1) return parts[parts.length - 1];
+    }
+    if (isFlightLike(event)) {
+      var m = /\bto\s+(.+)$/i.exec(fields[0]);
+      if (m) return m[1];
+    }
+    return "";
+  }
+  function hashIds(list) {
+    if (!window.crypto || !crypto.subtle) return Promise.resolve();
+    var todo = list.filter(function (ev) { return ev && ev.id && !idHashes[ev.id]; });
+    if (!todo.length) return Promise.resolve();
+    return Promise.all(todo.map(function (ev) {
+      return crypto.subtle.digest("SHA-256", new TextEncoder().encode(String(ev.id))).then(function (buf) {
+        idHashes[ev.id] = Array.prototype.map.call(new Uint8Array(buf), function (b) { return (b < 16 ? "0" : "") + b.toString(16); }).join("");
+      });
+    })).then(function () { version += 1; onChange(); });
+  }
+  function hashFallback(event) {
+    if (!isTravelCalendar(event)) return null;
+    var h = idHashes[event.id];
+    if (h && places.byId[h]) return placeByFile(places.byId[h]);
+    return null;
+  }
+  function placeFor(event) {
+    if (!places || !clearlyTravel(event)) return null;
+    var hit = null;
+    var dest = destinationOf(event);
+    if (dest) {
+      hit = matchText(dest, isFlightLike(event));
+      // A named destination with no photo must not fall back to the origin city.
+      if (!hit) return hashFallback(event);
+      return hit;
+    }
+    hit = matchText(event.title, isFlightLike(event));
+    if (!hit) hit = matchText(event.location, isFlightLike(event));
+    if (!hit) hit = matchText(event.description, isFlightLike(event));
+    if (!hit) return hashFallback(event);
+    return hit;
   }
 
   function autoNote(event, ctx) {
@@ -201,7 +325,9 @@
     var tilt = [-1.3, 1.1, -0.6, 1.5, 0.8, -1.6][index % 6];
     var tape = TAPES[hash(key) % TAPES.length];
     var own = e && e.photo;
-    var src = own ? photoUrl(key, e.photo) : ART_BASE + cat + ".svg" + ART_V;
+    var placePhoto = own ? null : placeFor(event);
+    var src = own ? photoUrl(key, e.photo) : placePhoto ? PLACES_BASE + placePhoto.file + "?v=1" : ART_BASE + cat + ".svg" + ART_V;
+    var credit = placePhoto && placePhoto.credit && !/^(cc0|public domain)/i.test(placePhoto.license || "") ? placePhoto.credit : "";
     var note = noteFor(event, ctx);
     var when = ctx.whenText(event);
     var place = String(event.location || "").trim();
@@ -211,6 +337,7 @@
       '<button type="button" class="j-photo" data-j-photo="' + esc(key) + '" aria-label="' + esc("Change the picture for " + (event.title || "this event")) + '">' +
         '<img src="' + esc(src) + '" alt="" loading="lazy" decoding="async" draggable="false">' +
         '<span class="j-corner j-corner-tl" aria-hidden="true"></span><span class="j-corner j-corner-br" aria-hidden="true"></span>' +
+        (credit ? '<span class="j-credit" title="' + esc(credit) + '">' + esc(credit) + "</span>" : "") +
         '<span class="j-photo-hint" aria-hidden="true">' + (own ? "📷 Change photo" : "📷 Add photo") + "</span>" +
       "</button>" +
       '<button type="button" class="event j-open" data-id="' + esc(event.id) + '" data-cal="' + esc(event.calendarId) + '">' +
@@ -240,6 +367,11 @@
     var groups = [];
     var seen = {};
     var index = 0;
+    if (places && places.byId && Object.keys(places.byId).length) {
+      var todo = [];
+      ctx.days.forEach(function (ymd) { ctx.eventsOn(ymd).forEach(function (ev) { if (isTravelCalendar(ev)) todo.push(ev); }); });
+      if (todo.some(function (ev) { return ev.id && !idHashes[ev.id]; })) hashIds(todo);
+    }
     ctx.days.forEach(function (ymd) {
       var items = ctx.eventsOn(ymd).filter(function (event) {
         var k = String(event.calendarId) + "|" + String(event.id);
@@ -339,8 +471,9 @@
     var form = dlg.querySelector("form");
     var e = cache[key];
     var own = !!(e && e.photo);
+    var sheetPlace = own ? null : placeFor(event);
     form.innerHTML = "<h2>Journal picture</h2><p class=\"j-sheet-title\">" + esc(event.title || "(no title)") + "</p>" +
-      '<div class="j-sheet-preview"><img src="' + esc(own ? photoUrl(key, e.photo) : ART_BASE + category(event) + ".svg" + ART_V) + '" alt=""></div>' +
+      '<div class="j-sheet-preview"><img src="' + esc(own ? photoUrl(key, e.photo) : sheetPlace ? PLACES_BASE + sheetPlace.file + "?v=1" : ART_BASE + category(event) + ".svg" + ART_V) + '" alt=""></div>' +
       '<div class="row editor-actions"><button class="btn" type="button" id="j-pick">' + (own ? "Choose a different photo" : "Choose my own photo") + "</button>" +
       (own ? '<button class="text-btn" type="button" id="j-unpick">Use the cute picture again</button>' : "") +
       '<button class="text-btn" type="button" id="j-close">Close</button></div>' +
@@ -413,7 +546,9 @@
     category: category,
     keyOf: keyOf,
     version: function () { return version; },
-    isLoaded: function () { return loaded; },
-    setOnChange: function (fn) { onChange = fn; }
+    isLoaded: function () { return loaded && !!places; },
+    setOnChange: function (fn) { onChange = fn; },
+    placeFor: placeFor,
+    hashIds: hashIds
   };
 })();

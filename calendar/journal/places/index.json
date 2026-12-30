@@ -1,0 +1,452 @@
+{
+  "version": 1,
+  "note": "Place keywords -> bundled photo. 'keywords' match case-insensitively as whole words against title, location and description. 'codes' are airport codes and match only as uppercase whole words. For routes (A → B, or 'X to Y' in a flight/transfer title) the final destination is tried first, and if the destination is named but has no photo, no origin photo is used. 'byId' maps the SHA-256 hex of a Travel-calendar event id to a photo file, for events no keyword can match. Order matters: list specific places before their city.",
+  "places": [
+    {
+      "file": "roque-nublo.jpg",
+      "name": "Roque Nublo, Gran Canaria",
+      "keywords": [
+        "roque nublo",
+        "tejeda",
+        "la gorra"
+      ],
+      "author": "MiljenkoSuljic",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Roque_Nublo_2024-12-14.jpg",
+      "credit": "📷 MiljenkoSuljic / CC BY-SA 4.0"
+    },
+    {
+      "file": "majorelle-garden.jpg",
+      "name": "Jardin Majorelle, Marrakech",
+      "keywords": [
+        "majorelle",
+        "jardin majorelle",
+        "ysl museum"
+      ],
+      "author": "Viault",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Le_jardin_des_majorelle_40.JPG",
+      "credit": "📷 Viault / CC BY-SA 3.0"
+    },
+    {
+      "file": "agafay-desert.jpg",
+      "name": "Agafay Desert",
+      "keywords": [
+        "agafay"
+      ],
+      "author": "Jakub Hałun",
+      "license": "CC BY 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Dromedaries_in_the_Agafay_Desert%2C_Morocco%2C_20250125_1751_7271.jpg",
+      "credit": "📷 Jakub Hałun / CC BY 4.0"
+    },
+    {
+      "file": "madrid-royal-palace.jpg",
+      "name": "Royal Palace of Madrid",
+      "keywords": [
+        "royal palace",
+        "palacio real"
+      ],
+      "author": "Tim Adams",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Palacio_Real_de_Madrid_Julio_2016_%28cropped%29.jpg",
+      "credit": "📷 Tim Adams / CC BY-SA 4.0"
+    },
+    {
+      "file": "madrid-flamenco.jpg",
+      "name": "Flamenco in Madrid",
+      "keywords": [
+        "flamenco",
+        "tablao"
+      ],
+      "author": "János Korom Dr.",
+      "license": "CC BY-SA 2.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Flamenco_Show_480DSC_0334_%2849925690292%29.jpg",
+      "credit": "📷 János Korom Dr. / CC BY-SA 2.0"
+    },
+    {
+      "file": "essaouira.jpg",
+      "name": "Essaouira",
+      "keywords": [
+        "essaouira",
+        "mogador"
+      ],
+      "author": "Holger Uwe Schmitt",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:%22Ein_bemerkenswertes_historisches_Denkmal%22._16.jpg",
+      "credit": "📷 Holger Uwe Schmitt / CC BY-SA 4.0",
+      "codes": [
+        "ESU"
+      ]
+    },
+    {
+      "file": "agadir.jpg",
+      "name": "Agadir",
+      "keywords": [
+        "agadir"
+      ],
+      "author": "Abdeaitali",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:South_view_sea_side_from_Kasbah_of_Agadir_Oufella_%28cropped%29.jpg",
+      "credit": "📷 Abdeaitali / CC BY-SA 4.0",
+      "codes": [
+        "AGA"
+      ]
+    },
+    {
+      "file": "marrakech.jpg",
+      "name": "Marrakech",
+      "keywords": [
+        "marrakech",
+        "marrakesh",
+        "hammam",
+        "jemaa",
+        "koutoubia",
+        "menara"
+      ],
+      "author": "Boris Macek",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Djemaa_el_Fna.jpg",
+      "credit": "📷 Boris Macek / CC BY-SA 3.0",
+      "codes": [
+        "RAK"
+      ]
+    },
+    {
+      "file": "gran-canaria.jpg",
+      "name": "Las Palmas de Gran Canaria",
+      "keywords": [
+        "gran canaria",
+        "las palmas",
+        "canteras",
+        "maspalomas"
+      ],
+      "author": "Bengt Nyman",
+      "license": "CC BY 2.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Canteras_EM1B2907_%2840642755393%29.jpg",
+      "credit": "📷 Bengt Nyman / CC BY 2.0",
+      "codes": [
+        "LPA"
+      ]
+    },
+    {
+      "file": "madrid.jpg",
+      "name": "Madrid",
+      "keywords": [
+        "madrid",
+        "barajas"
+      ],
+      "author": "Zarateman",
+      "license": "CC0",
+      "source": "https://commons.wikimedia.org/wiki/File:Madrid_-_Sky_Bar_360%C2%BA_%28Hotel_Riu_Plaza_Espa%C3%B1a%29%2C_vistas_19.jpg",
+      "codes": [
+        "MAD"
+      ]
+    },
+    {
+      "file": "london.jpg",
+      "name": "London",
+      "keywords": [
+        "london",
+        "heathrow",
+        "gatwick",
+        "tower bridge",
+        "big ben"
+      ],
+      "author": "Fuzzypiggy",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Tower_Bridge_at_Dawn.jpg",
+      "credit": "📷 Fuzzypiggy / CC BY-SA 3.0",
+      "codes": [
+        "LHR",
+        "LGW"
+      ]
+    },
+    {
+      "file": "jfk.jpg",
+      "name": "JFK Airport, New York",
+      "keywords": [
+        "kennedy airport",
+        "prime park"
+      ],
+      "author": "Roland Arhelger",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Ehemaliges_TWA-Terminal_am_John_F._Kennedy_International_Airport_in_New_York.JPG",
+      "credit": "📷 Roland Arhelger / CC BY-SA 4.0",
+      "codes": [
+        "JFK"
+      ]
+    },
+    {
+      "file": "philadelphia.jpg",
+      "name": "Philadelphia",
+      "keywords": [
+        "philadelphia",
+        "philly"
+      ],
+      "codes": [
+        "PHL"
+      ],
+      "author": "颐园居",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Philadelphia_skyline_20240528_%28cropped_2-1%29.jpg",
+      "credit": "📷 颐园居 / CC BY-SA 4.0"
+    },
+    {
+      "file": "brussels.jpg",
+      "name": "Brussels",
+      "keywords": [
+        "brussels",
+        "bruxelles",
+        "brussel"
+      ],
+      "codes": [
+        "BRU"
+      ],
+      "author": "Francisco Conde Sánchez",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Grand_Place_Bruselas_2.jpg",
+      "credit": "📷 Francisco Conde Sánchez / CC BY-SA 3.0"
+    },
+    {
+      "file": "los-angeles.jpg",
+      "name": "Los Angeles",
+      "keywords": [
+        "los angeles",
+        "hollywood"
+      ],
+      "codes": [
+        "LAX"
+      ],
+      "author": "Gnaphron",
+      "license": "CC BY-SA 2.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Hollywood_sign_%288485145044%29.jpg",
+      "credit": "📷 Gnaphron / CC BY-SA 2.0"
+    },
+    {
+      "file": "tokyo.jpg",
+      "name": "Tokyo",
+      "keywords": [
+        "tokyo",
+        "shinjuku",
+        "kabukicho",
+        "haneda",
+        "narita"
+      ],
+      "codes": [
+        "HND",
+        "NRT"
+      ],
+      "author": "Morio",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Skyscrapers_of_Shinjuku_2009_January.jpg",
+      "credit": "📷 Morio / CC BY-SA 3.0"
+    },
+    {
+      "file": "osaka.jpg",
+      "name": "Osaka",
+      "keywords": [
+        "osaka",
+        "nipponbashi"
+      ],
+      "codes": [
+        "KIX",
+        "ITM"
+      ],
+      "author": "663highland",
+      "license": "CC BY 2.5",
+      "source": "https://commons.wikimedia.org/wiki/File:Osaka_Castle_03bs3200.jpg",
+      "credit": "📷 663highland / CC BY 2.5"
+    },
+    {
+      "file": "miami.jpg",
+      "name": "Miami",
+      "keywords": [
+        "miami"
+      ],
+      "codes": [
+        "MIA"
+      ],
+      "author": "Sharon Hahn Darlin",
+      "license": "CC BY 2.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Little_Havana%2C_Miami%2C_Florida_2021_-_Welcome.jpg",
+      "credit": "📷 Sharon Hahn Darlin / CC BY 2.0"
+    },
+    {
+      "file": "san-jose.jpg",
+      "name": "San Jose",
+      "keywords": [
+        "san jose",
+        "santana row"
+      ],
+      "codes": [
+        "SJC"
+      ],
+      "author": "Payton Chung",
+      "license": "CC BY 2.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Valencia_Hotel%2C_Santana_Row_%28cropped%29.jpg",
+      "credit": "📷 Payton Chung / CC BY 2.0"
+    },
+    {
+      "file": "phoenix.jpg",
+      "name": "Phoenix",
+      "keywords": [
+        "phoenix"
+      ],
+      "codes": [
+        "PHX"
+      ],
+      "author": "DPPed",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Downtown_Phoenix_Aerial_Looking_Northeast.jpg",
+      "credit": "📷 DPPed / CC BY-SA 3.0"
+    },
+    {
+      "file": "chicago.jpg",
+      "name": "Chicago",
+      "keywords": [
+        "chicago",
+        "o'hare"
+      ],
+      "codes": [
+        "ORD",
+        "MDW"
+      ],
+      "author": "John Picken",
+      "license": "CC BY 2.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Chicago_River_ferry_b.jpg",
+      "credit": "📷 John Picken / CC BY 2.0"
+    },
+    {
+      "file": "evansville.jpg",
+      "name": "Evansville",
+      "keywords": [
+        "evansville"
+      ],
+      "codes": [
+        "EVV"
+      ],
+      "author": "Nyttend",
+      "license": "Public domain",
+      "source": "https://commons.wikimedia.org/wiki/File:Ford_Center_from_Main_Street.jpg"
+    },
+    {
+      "file": "frankfurt.jpg",
+      "name": "Frankfurt",
+      "keywords": [
+        "frankfurt"
+      ],
+      "codes": [
+        "FRA"
+      ],
+      "author": "Dr. Thomas Liptak",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Frankfurt_am_Main%2C_Central_business_district_%282024%29.jpg",
+      "credit": "📷 Dr. Thomas Liptak / CC BY-SA 4.0"
+    },
+    {
+      "file": "berlin.jpg",
+      "name": "Berlin",
+      "keywords": [
+        "berlin"
+      ],
+      "codes": [
+        "BER"
+      ],
+      "author": "Kasa Fue",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Museumsinsel_Berlin_Juli_2021_1_%28cropped%29_b.jpg",
+      "credit": "📷 Kasa Fue / CC BY-SA 4.0"
+    },
+    {
+      "file": "newark.jpg",
+      "name": "Newark",
+      "keywords": [
+        "newark"
+      ],
+      "codes": [
+        "EWR"
+      ],
+      "author": "Famartin",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:2025-09-12_12_24_59_Aerial_view_of_downtown_in_Newark%2C_Essex_County%2C_New_Jersey_from_an_aircraft_which_just_departed_from_Newark_Liberty_International_Airport.jpg",
+      "credit": "📷 Famartin / CC BY-SA 4.0"
+    },
+    {
+      "file": "washington-dc.jpg",
+      "name": "Washington, D.C.",
+      "keywords": [
+        "washington"
+      ],
+      "codes": [
+        "IAD",
+        "DCA"
+      ],
+      "author": "Ralf Roletschek",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:12-07-13-washington-by-RalfR-08.jpg",
+      "credit": "📷 Ralf Roletschek / CC BY-SA 3.0"
+    },
+    {
+      "file": "new-york.jpg",
+      "name": "New York City",
+      "keywords": [
+        "new york",
+        "manhattan",
+        "queens",
+        "long island city",
+        "brooklyn"
+      ],
+      "codes": [
+        "LGA",
+        "NYC"
+      ],
+      "author": "Dllu",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:View_of_Empire_State_Building_from_Rockefeller_Center_New_York_City_dllu_%28cropped%29.jpg",
+      "credit": "📷 Dllu / CC BY-SA 4.0"
+    },
+    {
+      "file": "cologne.jpg",
+      "name": "Cologne",
+      "keywords": [
+        "cologne",
+        "köln",
+        "koln"
+      ],
+      "codes": [
+        "CGN"
+      ],
+      "author": "Martin Falbisoner",
+      "license": "CC BY-SA 4.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Kranh%C3%A4user_Cologne%2C_April_2018_-01.jpg",
+      "credit": "📷 Martin Falbisoner / CC BY-SA 4.0"
+    },
+    {
+      "file": "indianapolis.jpg",
+      "name": "Indiana",
+      "keywords": [
+        "indiana",
+        "indianapolis"
+      ],
+      "codes": [
+        "IND"
+      ],
+      "author": "Daniel Schwen",
+      "license": "CC BY-SA 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:StateCapitolIndiana.jpg",
+      "credit": "📷 Daniel Schwen / CC BY-SA 3.0"
+    },
+    {
+      "file": "ocean-city-md.jpg",
+      "name": "Ocean City, Maryland",
+      "keywords": [
+        "ocean city"
+      ],
+      "author": "Notyourbroom",
+      "license": "CC BY 3.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Ocean_City_MD_Boardwalk_August_2009_1.jpg",
+      "credit": "📷 Notyourbroom / CC BY 3.0"
+    }
+  ],
+  "byId": {}
+}

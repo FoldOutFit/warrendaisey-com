@@ -1132,3 +1132,19 @@ dialog {
 @media (prefers-reduced-motion: no-preference) {
   .j-card { transition: transform 0.18s ease, box-shadow 0.18s ease; }
 }
+.j-credit {
+  position: absolute;
+  left: 0.8rem;
+  bottom: 0.8rem;
+  max-width: 60%;
+  font: 500 0.58rem/1.2 var(--font, system-ui, sans-serif);
+  color: rgba(255, 255, 255, 0.92);
+  background: rgba(20, 16, 12, 0.42);
+  border-radius: 999px;
+  padding: 0.12rem 0.4rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.j-photo img[src*="places/"] { background: #e9e1d2; }
