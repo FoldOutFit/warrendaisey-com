@@ -75,10 +75,11 @@
       color: var(--text-main);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 6px 10px;
+      padding: 8px 12px;
+      min-height: 42px;
       font-size: 0.9rem;
       font-weight: 500;
-      max-width: 210px;
+      max-width: 220px;
     }
 
     .jump-select:focus-visible,
@@ -240,9 +241,12 @@
     }
 
     @media (orientation: landscape) and (max-height: 500px) {
-      .app { gap: 8px; padding-top: 8px; padding-bottom: 8px; }
-      .card { padding: 14px 16px; }
-      .controls button, .controls .btn { padding-top: 10px; padding-bottom: 10px; }
+      .app { gap: 8px; padding-top: max(8px, env(safe-area-inset-top, 0px)); padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); }
+      .card { padding: 12px 16px; overflow-y: auto; }
+      .fields { gap: 8px; }
+      .note-box { margin-top: 4px; padding: 8px 12px; }
+      .tap-hint { display: none; }
+      .controls button, .controls .btn { padding-top: 10px; padding-bottom: 10px; min-height: 44px; }
     }
 
     button {
@@ -1025,7 +1029,7 @@
     render();
   </script>
   <script>
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=5").catch(function () {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js?v=6").catch(function () {});
   </script>
 </body>
 </html>

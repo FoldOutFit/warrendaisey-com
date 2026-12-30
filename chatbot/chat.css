@@ -48,7 +48,7 @@
 .panel-bar .kicker{margin:0}
 .text-btn{
   font-family:var(--label);
-  font-size:.72rem;
+  font-size:.75rem;
   letter-spacing:.12em;
   text-transform:uppercase;
   font-weight:700;
@@ -56,9 +56,11 @@
   background:#fff;
   border:2px solid var(--navy);
   border-radius:999px;
-  padding:.4rem .8rem;
+  padding:.45rem .85rem;
+  min-height:40px;
   cursor:pointer;
 }
+.chat-page .nav-toggle{min-height:40px}
 .text-btn:hover{background:var(--sun)}
 
 .suggestions{
@@ -108,7 +110,7 @@
 .msg.bot{align-self:flex-start;align-items:flex-start}
 .who{
   font-family:var(--label);
-  font-size:.66rem;
+  font-size:.75rem;
   letter-spacing:.14em;
   text-transform:uppercase;
   font-weight:700;
@@ -205,7 +207,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid va
   .chat-hero .script{font-size:1.55rem}
   .chat-hero h1{font-size:2.05rem}
   .chat-hero .lead{margin-top:.35rem;font-size:.95rem}
-  .chat-layout{width:calc(100% - .8rem);margin:.55rem auto .45rem;min-height:0}
+  .chat-layout{width:calc(100% - .8rem - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));margin:.55rem auto .45rem;min-height:0}
   .chat-panel{
     height:auto;
     min-height:0;
@@ -221,6 +223,7 @@ button:focus-visible,a:focus-visible,textarea:focus-visible{outline:3px solid va
 }
 @media (max-width:420px){
   .composer-note{font-size:.78rem}
+  .composer-note a{display:inline-block;padding:6px 2px}
 }
 @media (orientation:landscape) and (max-height:500px){
   .chat-hero{padding:.28rem 0 .22rem}
