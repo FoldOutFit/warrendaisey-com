@@ -6,15 +6,18 @@
   var ENDPOINT = "https://wd-bujo.wtdaisey.workers.dev";
   var STORAGE_KEY = "wd-bujo-state-v1";
   var LAYOUT_KEY = "wd-bujo-layout-v1";
+  var THEME_MODE_KEY = "wd-bujo-theme-mode-v1";
   var WELCOME_ID = "pg_welcome";
 
   var THEMES = [
+    { id: "white", label: "White Paper", dot: "#ffffff" },
     { id: "cream", label: "Warm Cream", dot: "#fbf7ee" },
     { id: "matcha", label: "Pastel Matcha", dot: "#eff6e8" },
     { id: "lavender", label: "Lavender Grid", dot: "#f4eefb" },
     { id: "kraft", label: "Kraft Paper", dot: "#e5d2b5" },
     { id: "peach", label: "Soft Peach", dot: "#fdf0e7" },
-    { id: "midnight", label: "Dark Ink", dot: "#1e1d28" }
+    { id: "sky", label: "Sky Mist", dot: "#edf5fc" },
+    { id: "midnight", label: "Dark Ink", dot: "#1b1d28" }
   ];
 
   var WASHIS = ["coral", "mint", "sunshine", "lilac", "sky", "rose"];
@@ -28,14 +31,22 @@
     { id: "stressed", emoji: "🌧️", label: "Stressed" }
   ];
 
-  var SIG_ORDER = ["task", "done", "migrated", "event", "note"];
-  var SIG_GLYPH = { task: "•", done: "×", migrated: ">", event: "○", note: "—" };
+  var SIG_ORDER = ["task", "done", "migrated", "scheduled", "event", "note"];
+  var SIG_GLYPH = { task: "•", done: "×", migrated: ">", scheduled: "<", event: "○", note: "–" };
   var SIG_TITLE = {
-    task: "Task (tap to mark done)",
-    done: "Done (tap to migrate)",
-    migrated: "Migrated (tap for event)",
-    event: "Event (tap for note)",
-    note: "Note (tap for task)"
+    task: "Task • (tap to mark done)",
+    done: "Done × (tap to migrate)",
+    migrated: "Migrated > (tap for scheduled)",
+    scheduled: "Scheduled < (tap for event)",
+    event: "Event ○ (tap for note)",
+    note: "Note – (tap for task)"
+  };
+  var FLAG_ORDER = ["", "priority", "inspiration"];
+  var FLAG_GLYPH = { "": "", priority: "*", inspiration: "!" };
+  var FLAG_TITLE = {
+    "": "Add signifier (* priority, ! inspiration)",
+    priority: "Priority * (tap for inspiration)",
+    inspiration: "Inspiration ! (tap to clear)"
   };
 
   var INK_COLORS = [
@@ -323,6 +334,49 @@
 
   var PAGE_TEMPLATES = [
     {
+      id: "future-log",
+      name: "Future Log",
+      icon: "🔭",
+      tag: "6-Month",
+      desc: "Classic 6-month BuJo Future Log for upcoming events, goals & trips",
+      build: function () {
+        var now = Date.now();
+        var d = new Date();
+        var y = d.getFullYear();
+        var m0 = d.getMonth();
+        var secs = [];
+        for (var i = 0; i < 6; i++) {
+          var mi = (m0 + i) % 12;
+          var yi = y + Math.floor((m0 + i) / 12);
+          secs.push({
+            id: uid("sec"),
+            type: "tasks",
+            title: MONTH_NAMES[mi] + " " + yi,
+            washi: WASHIS[i % WASHIS.length],
+            items: [
+              { id: uid("it"), signifier: "event", text: "" },
+              { id: uid("it"), signifier: "task", text: "" }
+            ]
+          });
+        }
+        return [{
+          id: uid("pg"),
+          title: "Future Log · " + y,
+          subtitle: "Upcoming milestones, trips & scheduled tasks",
+          date: todayIso(),
+          theme: "white",
+          washiColor: "sky",
+          mood: "focused",
+          energy: 4,
+          sections: secs,
+          stickers: [],
+          strokes: [],
+          createdAt: now,
+          updatedAt: now
+        }];
+      }
+    },
+    {
       id: "monthly-cal",
       name: "Monthly Calendar",
       icon: "🗓️",
@@ -337,7 +391,7 @@
           title: MONTH_NAMES[d.getMonth()] + " Calendar",
           subtitle: "Tap a day number to cycle Golden X cross-off or YAY highlight",
           date: todayIso(),
-          theme: "cream",
+          theme: "white",
           washiColor: "coral",
           mood: "happy",
           energy: 4,
@@ -361,13 +415,13 @@
         var d = todayIso();
         var left = {
           id: uid("pg"), title: "One Line a Day", subtitle: "One memory or highlight for each day of the month", date: d,
-          theme: "cream", washiColor: "sunshine", mood: "calm", energy: 4,
+          theme: "white", washiColor: "sunshine", mood: "calm", energy: 4,
           sections: [makeOneLineDaySection()],
           stickers: [], strokes: [], createdAt: now + 1, updatedAt: now + 1
         };
         var right = {
           id: uid("pg"), title: "Monthly Habits", subtitle: "Tap any day to cycle ✓ Good or ✕ Bad", date: d,
-          theme: "cream", washiColor: "mint", mood: "focused", energy: 4,
+          theme: "white", washiColor: "mint", mood: "focused", energy: 4,
           sections: [makeMiniHabitsSection()],
           stickers: [], strokes: [], createdAt: now, updatedAt: now
         };
@@ -386,13 +440,13 @@
         var d = todayIso();
         var left = {
           id: uid("pg"), title: "This Week (Sun–Wed)", subtitle: "Day notes on the left, quick checklists on the right", date: d,
-          theme: "cream", washiColor: "sky", mood: "focused", energy: 4,
+          theme: "white", washiColor: "sky", mood: "focused", energy: 4,
           sections: [makeWeeklyDayBox("SUN"), makeWeeklyDayBox("MON"), makeWeeklyDayBox("TUE"), makeWeeklyDayBox("WED")],
           stickers: [], strokes: [], createdAt: now + 1, updatedAt: now + 1
         };
         var right = {
           id: uid("pg"), title: "This Week (Thu–Sat)", subtitle: "Finish strong + capture open thoughts below", date: d,
-          theme: "cream", washiColor: "mint", mood: "energized", energy: 4,
+          theme: "white", washiColor: "mint", mood: "energized", energy: 4,
           sections: [
             makeWeeklyDayBox("THU"),
             makeWeeklyDayBox("FRI"),
@@ -415,7 +469,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Habit Tracker", subtitle: "Tap any day number: empty → ✓ Good → ✕ Bad", date: todayIso(),
-          theme: "cream", washiColor: "mint", mood: "focused", energy: 4,
+          theme: "white", washiColor: "mint", mood: "focused", energy: 4,
           sections: [makeMiniHabitsSection()],
           stickers: [], strokes: [], createdAt: now, updatedAt: now
         }];
@@ -432,7 +486,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Horizontal Habit Grid", subtitle: "Tap any day cell to mark an X", date: todayIso(),
-          theme: "cream", washiColor: "sky", mood: "energized", energy: 4,
+          theme: "white", washiColor: "sky", mood: "energized", energy: 4,
           sections: [makeHorizHabitsSection()],
           stickers: [], strokes: [], createdAt: now, updatedAt: now
         }];
@@ -449,7 +503,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "One Line a Day", subtitle: "Capture one line for every day of the month", date: todayIso(),
-          theme: "cream", washiColor: "sunshine", mood: "calm", energy: 4,
+          theme: "white", washiColor: "sunshine", mood: "calm", energy: 4,
           sections: [makeOneLineDaySection()],
           stickers: [], strokes: [], createdAt: now, updatedAt: now
         }];
@@ -466,7 +520,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Things to Get", subtitle: "Wish list & gear tracker with automatic total", date: todayIso(),
-          theme: "cream", washiColor: "coral", mood: "happy", energy: 4,
+          theme: "white", washiColor: "coral", mood: "happy", energy: 4,
           sections: [{
             id: uid("sec"),
             type: "wishlist",
@@ -492,7 +546,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Daily Routine", subtitle: "Anchor your day with clean time blocks", date: todayIso(),
-          theme: "cream", washiColor: "sky", mood: "focused", energy: 4,
+          theme: "white", washiColor: "sky", mood: "focused", energy: 4,
           sections: [{
             id: uid("sec"),
             type: "routine",
@@ -521,7 +575,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Goals & Actions", subtitle: "Pair every big goal with a concrete next action", date: todayIso(),
-          theme: "cream", washiColor: "mint", mood: "energized", energy: 5,
+          theme: "white", washiColor: "mint", mood: "energized", energy: 5,
           sections: [{
             id: uid("sec"),
             type: "goals-actions",
@@ -548,7 +602,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Book List", subtitle: "Books to read, facts, or bucket list ideas", date: todayIso(),
-          theme: "cream", washiColor: "lilac", mood: "calm", energy: 4,
+          theme: "white", washiColor: "lilac", mood: "calm", energy: 4,
           sections: [{
             id: uid("sec"),
             type: "numbered-list",
@@ -577,7 +631,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Music", subtitle: "Favorite tracks & discoveries", date: todayIso(),
-          theme: "cream", washiColor: "rose", mood: "happy", energy: 4,
+          theme: "white", washiColor: "rose", mood: "happy", energy: 4,
           sections: [{
             id: uid("sec"),
             type: "music-list",
@@ -605,7 +659,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Quotes", subtitle: "Lines worth keeping — or switch to Write mode to hand-letter!", date: todayIso(),
-          theme: "cream", washiColor: "sunshine", mood: "happy", energy: 4,
+          theme: "white", washiColor: "sunshine", mood: "happy", energy: 4,
           sections: [{
             id: uid("sec"),
             type: "quotes-wall",
@@ -632,7 +686,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Daily Log", subtitle: "One joyful step at a time", date: todayIso(),
-          theme: "cream", washiColor: "coral", mood: "focused", energy: 4,
+          theme: "white", washiColor: "coral", mood: "focused", energy: 4,
           sections: [
             { id: uid("sec"), type: "tasks", title: "Top Priorities", washi: "coral", items: [
               { id: uid("it"), signifier: "task", text: "Most important thing today" },
@@ -662,7 +716,7 @@
         var now = Date.now();
         return [{
           id: uid("pg"), title: "Dot-Grid Sketch", subtitle: "Switch to Write mode for Apple Pencil sketching & room layouts", date: todayIso(),
-          theme: "cream", washiColor: "sky", mood: "calm", energy: 4,
+          theme: "white", washiColor: "sky", mood: "calm", energy: 4,
           sections: [],
           stickers: [],
           strokes: [],
@@ -680,7 +734,7 @@
       title: "Welcome to Your Bullet Journal",
       subtitle: "Flip through pages like your Cookbook, speak to generate spreads, or draw with Apple Pencil ✨",
       date: todayIso(),
-      theme: "cream",
+      theme: "white",
       washiColor: "coral",
       mood: "happy",
       energy: 4,
@@ -745,6 +799,8 @@
     view: "book",          // "book" | "cover"
     slotIndex: 0,          // 0 = Index/TOC, 1..N = pages[0..N-1]
     layoutPref: loadLayoutPref(), // "auto" | "spread" | "single"
+    themeMode: loadThemeMode(),   // "auto" | "white" | "dark"
+    tocFilter: "all",             // "all" | "future" | "monthly" | "weekly" | "daily" | "collections"
     mode: "edit",          // "edit" | "draw"
     tool: "pen",           // "pen" | "highlighter" | "eraser"
     inkColor: INK_COLORS[0].hex,
@@ -791,6 +847,54 @@
   function saveLayoutPref(v) {
     S.layoutPref = v;
     try { localStorage.setItem(LAYOUT_KEY, v); } catch (e) {}
+  }
+  function loadThemeMode() {
+    try {
+      var v = localStorage.getItem(THEME_MODE_KEY);
+      if (v === "auto" || v === "white" || v === "dark") return v;
+    } catch (e) {}
+    return "auto";
+  }
+  function saveThemeMode(v) {
+    if (v !== "auto" && v !== "white" && v !== "dark") v = "auto";
+    S.themeMode = v;
+    try { localStorage.setItem(THEME_MODE_KEY, v); } catch (e) {}
+    applyThemeModeToDoc();
+  }
+  function effectivePageTheme(pg) {
+    if (S.themeMode === "white") return "white";
+    if (S.themeMode === "dark") return "dark";
+    if (!pg || !pg.theme) return "white";
+    if (pg.theme === "cream" && !pg.themePicked) return "white";
+    return pg.theme;
+  }
+  function isPageDark(pg) {
+    var t = effectivePageTheme(pg);
+    return t === "dark" || t === "midnight";
+  }
+  function applyThemeModeToDoc() {
+    var docEl = document.documentElement;
+    if (docEl) docEl.setAttribute("data-theme-mode", S.themeMode);
+    var dark = S.themeMode === "dark";
+    var color = dark ? "#14131a" : "#efe6d8";
+    var single = document.querySelector('meta[name="theme-color"]:not([media])');
+    if (single) {
+      single.setAttribute("content", color);
+    } else {
+      var m = document.createElement("meta");
+      m.setAttribute("name", "theme-color");
+      m.setAttribute("content", color);
+      document.head.appendChild(m);
+    }
+  }
+  function pageCategory(pg) {
+    var t = ((pg && pg.title) || "").toLowerCase();
+    var secs = (pg && pg.sections) || [];
+    if (t.indexOf("future log") !== -1 || t.indexOf("future") !== -1) return "future";
+    if (t.indexOf("month") !== -1 || secs.some(function (s) { return s.type === "monthly-cal" || s.type === "one-line-day"; })) return "monthly";
+    if (t.indexOf("week") !== -1 || secs.some(function (s) { return s.type === "weekly-day"; })) return "weekly";
+    if (t.indexOf("daily") !== -1 || t.indexOf("today") !== -1 || t.indexOf("routine") !== -1 || secs.some(function (s) { return s.type === "schedule" || s.type === "routine"; })) return "daily";
+    return "collections";
   }
 
   /* ---------- Responsive Duo / iPad Spread Detection ---------- */
@@ -867,7 +971,9 @@
     try { return window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch (e) { return false; }
   }
   function bujoDarkMode() {
-    try { return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches; } catch (e) { return false; }
+    if (S.themeMode === "dark") return true;
+    if (S.themeMode === "white") return false;
+    return isPageDark(primaryVisiblePage());
   }
   function bujoCornerFromY(el, clientY) {
     if (!el || clientY == null) return "bottom";
@@ -1822,7 +1928,7 @@
       body: {
         prompt: prompt,
         date: todayIso(),
-        theme: cur ? cur.theme : "cream",
+        theme: cur && cur.theme ? cur.theme : "white",
         mode: S.genMode,
         existingTitle: cur ? cur.title : ""
       }
@@ -1986,7 +2092,7 @@
       }
       drawing = true;
       var color = S.inkColor;
-      if (pg.theme === "midnight" && color === "#2a211a") color = "#f4eee4";
+      if (isPageDark(pg) && color === "#2a211a") color = "#f4eee4";
       var pressureBoost = (ev.pointerType === "pen" && ev.pressure > 0) ? (0.7 + ev.pressure * 0.7) : 1;
       activeStroke = {
         id: uid("str"),
@@ -2137,7 +2243,29 @@
       }, "1-Page")
     );
 
+    var themePill = h("div", { cls: "seg-pill theme-pill", role: "group", "aria-label": "Paper theme mode" },
+      h("button", {
+        type: "button",
+        title: "White mode — clean white dot-grid paper everywhere",
+        "aria-pressed": S.themeMode === "white" ? "true" : "false",
+        on: { click: function () { saveThemeMode("white"); render(); } }
+      }, "☀ White"),
+      h("button", {
+        type: "button",
+        title: "Dark mode — dark dot-grid journal paper",
+        "aria-pressed": S.themeMode === "dark" ? "true" : "false",
+        on: { click: function () { saveThemeMode("dark"); render(); } }
+      }, "☾ Dark"),
+      h("button", {
+        type: "button",
+        title: "Auto mode — uses each page’s chosen color (defaults to White)",
+        "aria-pressed": S.themeMode === "auto" ? "true" : "false",
+        on: { click: function () { saveThemeMode("auto"); render(); } }
+      }, "Auto")
+    );
+
     var rightGroup = h("div", { cls: "chrome-group" },
+      themePill,
       modePill,
       layoutPill,
       h("button", {
@@ -2431,19 +2559,57 @@
 
   function buildTocLeaf(side) {
     var q = S.tocQuery.trim().toLowerCase();
-    var list = S.pages.map(function (pg, i) { return { pg: pg, num: i + 1 }; }).filter(function (row) {
+    var filters = [
+      { id: "all", label: "All" },
+      { id: "future", label: "Future Log" },
+      { id: "monthly", label: "Monthly" },
+      { id: "weekly", label: "Weekly" },
+      { id: "daily", label: "Daily" },
+      { id: "collections", label: "Collections" }
+    ];
+    var list = S.pages.map(function (pg, i) { return { pg: pg, num: i + 1, cat: pageCategory(pg) }; }).filter(function (row) {
+      if (S.tocFilter && S.tocFilter !== "all" && row.cat !== S.tocFilter) return false;
       if (!q) return true;
       var hay = ((row.pg.title || "") + " " + (row.pg.subtitle || "") + " " + (row.pg.date || "")).toLowerCase();
       return hay.indexOf(q) !== -1;
     });
 
-    var body = h("div", { cls: "page-body" },
+    var keyLegend = h("div", { cls: "bujo-key-card", "aria-label": "Bullet Journal Key" },
+      h("span", { cls: "bujo-key-label", text: "Key" }),
+      h("div", { cls: "bujo-key-items" },
+        h("span", { cls: "bujo-key-chip" }, h("b", { text: "•" }), " Task"),
+        h("span", { cls: "bujo-key-chip" }, h("b", { text: "×" }), " Done"),
+        h("span", { cls: "bujo-key-chip" }, h("b", { text: ">" }), " Migrated"),
+        h("span", { cls: "bujo-key-chip" }, h("b", { text: "<" }), " Scheduled"),
+        h("span", { cls: "bujo-key-chip" }, h("b", { text: "○" }), " Event"),
+        h("span", { cls: "bujo-key-chip" }, h("b", { text: "–" }), " Note"),
+        h("span", { cls: "bujo-key-chip is-flag" }, h("b", { text: "*" }), " Priority"),
+        h("span", { cls: "bujo-key-chip is-flag" }, h("b", { text: "!" }), " Idea")
+      )
+    );
+
+    var filterBar = h("div", { cls: "toc-filters", role: "tablist", "aria-label": "Index sections" },
+      filters.map(function (f) {
+        return h("button", {
+          type: "button",
+          role: "tab",
+          cls: "toc-filter-chip" + (S.tocFilter === f.id ? " is-on" : ""),
+          "aria-selected": S.tocFilter === f.id ? "true" : "false",
+          text: f.label,
+          on: { click: function () { S.tocFilter = f.id; render(); } }
+        });
+      })
+    );
+
+    var body = h("div", { cls: "page-body", "data-scroll-key": "toc" },
       h("div", { cls: "page-canvas-stage" },
         h("p", { cls: "toc-kicker", text: "Warren's Bullet Journal" }),
         h("div", { cls: "toc-header" },
           h("h2", { text: "Index" }),
           h("span", { cls: "pg-folio-tag", text: S.pages.length + (S.pages.length === 1 ? " page" : " pages") })
         ),
+        keyLegend,
+        filterBar,
         h("input", {
           type: "search",
           cls: "toc-search",
@@ -2452,7 +2618,6 @@
           on: {
             input: function (e) {
               S.tocQuery = e.target.value;
-              // Re-render only list smoothly by re-rendering book
               var sel = e.target.selectionStart;
               render();
               var nextInp = document.querySelector(".toc-search");
@@ -2464,22 +2629,27 @@
           list.length
             ? list.map(function (row) {
                 var moodObj = MOODS.filter(function (m) { return m.id === row.pg.mood; })[0];
+                var pgColor = (row.pg.theme === "cream" && !row.pg.themePicked) ? "white" : (row.pg.theme || "white");
+                var themeObj = THEMES.filter(function (t) { return t.id === pgColor; })[0] || THEMES[0];
+                var numStr = row.num < 10 ? ("0" + row.num) : String(row.num);
                 return h("li", null,
                   h("button", {
                     type: "button",
                     cls: "toc-item",
                     on: { click: function () { jumpToPageId(row.pg.id); } }
                   },
-                    h("span", { cls: "toc-pnum", text: "p. " + row.num }),
+                    h("span", { cls: "toc-color-dot", style: "background:" + themeObj.dot, title: themeObj.label }),
                     h("span", { cls: "toc-title-wrap" },
                       h("span", { cls: "toc-title", text: row.pg.title || "Untitled Page" }),
                       h("span", { cls: "toc-sub", text: (row.pg.date || "") + (row.pg.sections ? " · " + row.pg.sections.length + " blocks" : "") })
                     ),
-                    h("span", { cls: "toc-mood", text: moodObj ? moodObj.emoji : "✨" })
+                    h("span", { cls: "toc-leader", "aria-hidden": "true" }),
+                    h("span", { cls: "toc-mood", text: moodObj ? moodObj.emoji : "✨" }),
+                    h("span", { cls: "toc-pnum", text: "p. " + numStr })
                   )
                 );
               })
-            : [h("li", { style: "padding:0.8rem 0.4rem;color:var(--bj-ink-soft);font-size:0.86rem" }, "No pages match your search.")]
+            : [h("li", { cls: "toc-empty" }, "No pages match this filter.")]
         ),
         h("div", { cls: "toc-cta-row" },
           h("button", { type: "button", cls: "chrome-btn accent", on: { click: function () { rememberModalFocus(); S.modal = "templates"; render(); } } }, "＋ Add New Page"),
@@ -2489,7 +2659,7 @@
       )
     );
 
-    return h("article", { cls: "page", "data-theme": "cream" },
+    return h("article", { cls: "page is-index", "data-theme": effectivePageTheme(null) },
       h("div", { cls: "washi washi-sunshine" }),
       body,
       buildPageFooter(side, "Index")
@@ -2497,7 +2667,7 @@
   }
 
   function buildEndpaperLeaf() {
-    return h("article", { cls: "page", "data-theme": "cream" },
+    return h("article", { cls: "page", "data-theme": effectivePageTheme(null) },
       h("div", { cls: "washi washi-mint" }),
       h("div", { cls: "page-body" },
         h("div", { cls: "endpaper-body" },
@@ -3119,13 +3289,30 @@
 
     if (sec.type === "tasks") {
       var list = h("div", { cls: "task-list" });
-      (sec.items || []).forEach(function (it) {
+      (sec.items || []).forEach(function (it, itemIdx) {
         var sig = it.signifier || "task";
-        var row = h("div", { cls: "task-row" },
+        var flag = it.flag || "";
+        var row = h("div", { cls: "task-row" + (flag ? " has-flag-" + flag : "") },
+          h("button", {
+            type: "button",
+            cls: "flag-btn" + (flag ? " is-" + flag : ""),
+            title: FLAG_TITLE[flag] || FLAG_TITLE[""],
+            "aria-label": FLAG_TITLE[flag] || FLAG_TITLE[""],
+            text: FLAG_GLYPH[flag] || "·",
+            on: {
+              click: function () {
+                var fi = FLAG_ORDER.indexOf(it.flag || "");
+                it.flag = FLAG_ORDER[(fi + 1) % FLAG_ORDER.length];
+                touchPage(pg);
+                render();
+              }
+            }
+          }),
           h("button", {
             type: "button",
             cls: "sig-btn sig-" + sig,
             title: SIG_TITLE[sig] || "Cycle bullet",
+            "aria-label": SIG_TITLE[sig] || "Cycle bullet",
             text: SIG_GLYPH[sig] || "•",
             on: {
               click: function () {
@@ -3139,12 +3326,37 @@
           (function () {
             var ta = h("textarea", {
               rows: 1,
-              cls: "task-input" + (sig === "done" ? " is-done" : ""),
+              cls: "task-input" + (sig === "done" ? " is-done" : "") + (sig === "migrated" || sig === "scheduled" ? " is-moved" : ""),
               value: it.text || "",
-              placeholder: "Write a bullet…",
+              placeholder: "Rapid-log bullet…",
+              "data-item-id": it.id,
               on: {
                 input: function (e) { it.text = e.target.value; autoResize(e.target); touchPage(pg); },
-                keydown: function (e) { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } }
+                keydown: function (e) {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    var nextId = uid("it");
+                    sec.items.splice(itemIdx + 1, 0, { id: nextId, signifier: "task", flag: "", text: "" });
+                    touchPage(pg);
+                    render();
+                    requestAnimationFrame(function () {
+                      var el = document.querySelector('textarea[data-item-id="' + nextId + '"]');
+                      if (el) el.focus();
+                    });
+                  } else if (e.key === "Backspace" && !e.target.value && sec.items.length > 1) {
+                    e.preventDefault();
+                    var prevId = itemIdx > 0 ? sec.items[itemIdx - 1].id : "";
+                    sec.items.splice(itemIdx, 1);
+                    touchPage(pg);
+                    render();
+                    if (prevId) {
+                      requestAnimationFrame(function () {
+                        var el = document.querySelector('textarea[data-item-id="' + prevId + '"]');
+                        if (el) { el.focus(); try { el.setSelectionRange(el.value.length, el.value.length); } catch (err) {} }
+                      });
+                    }
+                  }
+                }
               }
             });
             requestAnimationFrame(function () { autoResize(ta); });
@@ -3798,14 +4010,30 @@
       }
     });
 
-    var themeDots = h("div", { cls: "pg-theme-dots", title: "Paper theme" },
+    var chosenPageColor = (pg.theme === "cream" && !pg.themePicked) ? "white" : (pg.theme || "white");
+    var themeDots = h("div", { cls: "pg-theme-dots", role: "group", "aria-label": "Page paper color", title: "Page paper color (shown in Auto mode)" },
       THEMES.map(function (t) {
         return h("button", {
           type: "button",
-          cls: "pg-theme-dot" + (pg.theme === t.id ? " is-on" : ""),
-          title: t.label,
+          cls: "pg-theme-dot" + (chosenPageColor === t.id ? " is-on" : ""),
+          title: t.label + (S.themeMode !== "auto" ? " (switch to Auto to preview)" : ""),
+          "aria-label": "Page color: " + t.label,
+          "aria-pressed": chosenPageColor === t.id ? "true" : "false",
           style: "background:" + t.dot,
-          on: { click: function () { pg.theme = t.id; touchPage(pg); render(); } }
+          on: {
+            click: function () {
+              pg.theme = t.id;
+              pg.themePicked = (t.id !== "white");
+              touchPage(pg);
+              render();
+              if (S.themeMode !== "auto") {
+                toast("Page color saved (" + t.label + ").", "Use Auto", function () {
+                  saveThemeMode("auto");
+                  render();
+                });
+              }
+            }
+          }
         });
       })
     );
@@ -3927,11 +4155,13 @@
     setupPageCanvas(inkCanvas, stage, pg);
     requestAnimationFrame(function () { autoResize(titleTa); autoResize(subTa); });
 
-    var folioLabel = side === "only" ? ("Page " + pageNum + " of " + S.pages.length) : ("p. " + pageNum);
+    var padNum = pageNum < 10 ? ("0" + pageNum) : String(pageNum);
+    var folioLabel = side === "only" ? ("p. " + padNum + " / " + S.pages.length) : ("p. " + padNum);
     var pageFontCls = pg.bodyFont ? (" pg-font-" + pg.bodyFont) : "";
-    return h("article", { cls: "page" + pageFontCls, "data-theme": pg.theme || "cream", "data-page-id": pg.id },
+    var effTheme = effectivePageTheme(pg);
+    return h("article", { cls: "page" + pageFontCls, "data-theme": effTheme, "data-page-color": chosenPageColor, "data-page-id": pg.id },
       h("div", { cls: "washi washi-" + (pg.washiColor || "coral") }),
-      h("div", { cls: "page-body" + (S.mode === "draw" ? " draw-locked" : "") }, stage),
+      h("div", { cls: "page-body" + (S.mode === "draw" ? " draw-locked" : ""), "data-scroll-key": pg.id }, stage),
       buildPageFooter(side, folioLabel)
     );
   }
@@ -4139,10 +4369,27 @@
   }
 
   /* ---------- Main Render ---------- */
+  var lastRenderedSlot = -1;
+  var lastRenderedView = "";
+  var lastRenderWidth = 0;
+  var lastRenderSpread = null;
+
   function render() {
     var root = document.getElementById("bujo");
     if (!root) return;
     root.hidden = false;
+    applyThemeModeToDoc();
+
+    var sameSpot = (S.slotIndex === lastRenderedSlot && S.view === lastRenderedView);
+    var savedScrolls = {};
+    var savedChromeScroll = 0;
+    if (sameSpot) {
+      root.querySelectorAll(".page-body[data-scroll-key]").forEach(function (el) {
+        savedScrolls[el.getAttribute("data-scroll-key")] = el.scrollTop;
+      });
+      var prevChrome = root.querySelector(".book-chrome");
+      if (prevChrome) savedChromeScroll = prevChrome.scrollLeft;
+    }
 
     // Clean up previous resize observers
     resizeObservers.forEach(function (ro) { try { ro.disconnect(); } catch (e) {} });
@@ -4189,7 +4436,7 @@
     var bookEl = h("div", { cls: bookCls, id: "book" }, spreadEl);
     wireSwipe(bookEl);
 
-    var wrap = h("div", { cls: "book-wrap", "data-layout": spread ? "spread" : "single" },
+    var wrap = h("div", { cls: "book-wrap", "data-layout": spread ? "spread" : "single", "data-theme-mode": S.themeMode },
       buildChrome(),
       buildInkBar(),
       buildTextStyleBar(),
@@ -4200,6 +4447,20 @@
     root.innerHTML = "";
     root.appendChild(wrap);
     labelIconButtons(root);
+
+    lastRenderedSlot = S.slotIndex;
+    lastRenderedView = S.view;
+    lastRenderWidth = window.innerWidth;
+    lastRenderSpread = spread;
+
+    if (sameSpot) {
+      root.querySelectorAll(".page-body[data-scroll-key]").forEach(function (el) {
+        var k = el.getAttribute("data-scroll-key");
+        if (savedScrolls[k]) el.scrollTop = savedScrolls[k];
+      });
+      var nextChrome = root.querySelector(".book-chrome");
+      if (nextChrome && savedChromeScroll) nextChrome.scrollLeft = savedChromeScroll;
+    }
   }
 
   function labelIconButtons(root) {
@@ -4244,7 +4505,7 @@
       if (curlJob && curlJob.settling) return;
       var t = ev.target;
       if (t && t.closest) {
-        if (t.closest("input, textarea, select, a, label, video, audio, [contenteditable], .sticker-node, .media-node, .textbox-node, .check-box, .sec-item-check")) return;
+        if (t.closest("input, textarea, select, a, label, video, audio, [contenteditable], .sticker-node, .media-node, .textbox-node, .check-box, .sec-item-check, .horiz-habit-wrap, .mcal-wrap, .toc-filters, .pg-theme-dots")) return;
         var btn = t.closest("button");
         if (btn && !btn.classList.contains("cover-open-btn")) return;
       }
@@ -4268,8 +4529,9 @@
       var dx = ev.clientX - ptr.x;
       var dy = ev.clientY - ptr.y;
       if (!ptr.active) {
-        if (Math.abs(dx) < 14 && Math.abs(dy) < 14) return;
-        if (Math.abs(dy) > Math.abs(dx) * 0.85) { ptr = null; return; }
+        if (Math.abs(dy) >= 10 && Math.abs(dy) > Math.abs(dx) * 0.72) { ptr = null; return; }
+        if (Math.abs(dx) < 18) return;
+        if (Math.abs(dx) < Math.abs(dy) * 1.35) { ptr = null; return; }
         var dir = dx < 0 ? 1 : -1;
         if (!canTurnBujo(dir)) { ptr = null; return; }
         ptr.dir = dir;
@@ -4322,9 +4584,12 @@
   window.addEventListener("resize", function () {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(function () {
-      S.slotIndex = clampSlot(S.slotIndex);
-      render();
-    }, 120);
+      var nextSpread = spreadMode();
+      if (nextSpread !== lastRenderSpread || Math.abs(window.innerWidth - lastRenderWidth) > 24) {
+        S.slotIndex = clampSlot(S.slotIndex);
+        render();
+      }
+    }, 140);
   });
 
   window.addEventListener("keydown", function (ev) {
@@ -4345,16 +4610,30 @@
   });
 
   function bindKeyboardInset() {
-    if (!window.visualViewport) return;
-    var apply = function () {
-      var vv = window.visualViewport;
-      var inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-      document.documentElement.style.setProperty("--kb", inset + "px");
-      document.documentElement.style.setProperty("--app-height", vv.height + "px");
-    };
-    window.visualViewport.addEventListener("resize", apply);
-    window.visualViewport.addEventListener("scroll", apply);
-    apply();
+    if (window.visualViewport) {
+      var apply = function () {
+        var vv = window.visualViewport;
+        var inset = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+        document.documentElement.style.setProperty("--kb", inset + "px");
+        document.documentElement.style.setProperty("--app-height", vv.height + "px");
+        document.documentElement.style.setProperty("--app-top", Math.max(0, vv.offsetTop) + "px");
+      };
+      window.visualViewport.addEventListener("resize", apply);
+      window.visualViewport.addEventListener("scroll", apply);
+      apply();
+    }
+    var root = document.getElementById("bujo");
+    if (root && !root._kbFocusBound) {
+      root._kbFocusBound = true;
+      root.addEventListener("focusin", function (ev) {
+        var el = ev.target;
+        if (!el || !el.closest || !el.closest(".page-body")) return;
+        if (el.tagName !== "INPUT" && el.tagName !== "TEXTAREA") return;
+        setTimeout(function () {
+          try { el.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {}
+        }, 120);
+      });
+    }
   }
 
   /* ---------- Boot ---------- */
