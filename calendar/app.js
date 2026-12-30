@@ -1,6 +1,7 @@
 (function () {
   var L = window.CalLayout;
-  var VIEWS = ["day", "week", "month", "agenda"];
+  var VIEWS = ["day", "week", "month", "agenda", "journal"];
+  var JOURNAL_DAYS = 14;
   var view = "day";
   var editMode = false;
   var cursor = L.ymd(new Date());
@@ -91,6 +92,9 @@
       return L.label(start, { month: "short", day: "numeric" }) + " – " + L.label(end, { month: "short", day: "numeric" });
     }
     if (view === "month") return L.label(cursor.slice(0, 8) + "01", { month: "long", year: "numeric" });
+    if (view === "journal") {
+      return L.label(cursor, { month: "short", day: "numeric" }) + " – " + L.label(L.addDays(cursor, JOURNAL_DAYS - 1), { month: "short", day: "numeric" });
+    }
     var agendaEnd = L.addDays(cursor, 20);
     return L.label(cursor, { month: "short", day: "numeric" }) + " – " + L.label(agendaEnd, { month: "short", day: "numeric" });
   }
@@ -107,6 +111,9 @@
       var first = cursor.slice(0, 8) + "01";
       start = L.weekStart(first);
       end = L.addDays(start, 42);
+    } else if (view === "journal") {
+      start = cursor;
+      end = L.addDays(start, JOURNAL_DAYS);
     } else {
       start = cursor;
       end = L.addDays(start, 21);
@@ -128,7 +135,8 @@
       var last = L.addDays(nextMonth, -1);
       cursor = first.slice(0, 8) + day;
       if (cursor > last) cursor = last;
-    } else cursor = L.addDays(cursor, dir * 21);
+    } else if (view === "journal") cursor = L.addDays(cursor, dir * JOURNAL_DAYS);
+    else cursor = L.addDays(cursor, dir * 21);
     render();
     refresh();
   }
@@ -285,6 +293,7 @@
     if (view === "month") return monthHtml();
     if (view === "week") return weekHtml();
     if (view === "agenda") return agendaHtml();
+    if (view === "journal") return journalHtml();
     computeBounds([cursor]);
     return '<div class="day-layout">' + timeGrid(cursor, true) + '<aside class="day-side">' + dayList(cursor, "This day") + "</aside></div>";
   }
@@ -344,6 +353,28 @@
       } else html += dayList(ymd);
     }
     return '<div class="agenda">' + html + "</div>";
+  }
+  function journalCtx() {
+    var days = [];
+    for (var n = 0; n < JOURNAL_DAYS; n++) days.push(L.addDays(cursor, n));
+    return {
+      days: days,
+      eventsOn: eventsOn,
+      whenText: whenText,
+      parseWhen: parseWhen,
+      label: L.label,
+      today: L.ymd(new Date()),
+      tz: L.TZ,
+      toast: toast,
+      allEvents: function () { return sourceEvents().concat(events); }
+    };
+  }
+  function journalHtml() {
+    if (!window.CalJournal) return agendaHtml();
+    if (!CalJournal.isLoaded()) {
+      CalJournal.load().then(function () { if (view === "journal") render(); });
+    }
+    return CalJournal.html(journalCtx());
   }
   function searchHtml() {
     if (!Array.isArray(searchHits)) return '<p class="status">Searching…</p>';
@@ -406,7 +437,7 @@
       var label = name.charAt(0).toUpperCase() + name.slice(1);
       return '<button type="button" data-view="' + name + '" aria-pressed="' + (view === name ? "true" : "false") + '">' + label + "</button>";
     }).join("");
-    return '<div class="app' + (view === "month" ? " is-month" : "") + (view === "week" && !searchQuery ? " is-week" : "") + (editMode ? " is-edit" : "") + '">' +
+    return '<div class="app' + (view === "month" ? " is-month" : "") + (view === "week" && !searchQuery ? " is-week" : "") + (view === "journal" && !searchQuery ? " is-journal" : "") + (editMode ? " is-edit" : "") + '">' +
       '<header class="top"><div><h1>Calendar</h1><p>Google Calendar, on this phone</p></div>' +
       '<div class="row"><div class="mode-seg" role="group" aria-label="Calendar mode">' +
       '<button type="button" id="mode-view" data-mode="view" aria-pressed="' + (!editMode ? "true" : "false") + '">View</button>' +
@@ -562,6 +593,7 @@
       });
     });
     if (window.CalParity) CalParity.afterRender(parityCtx());
+    if (view === "journal" && !searchQuery && window.CalJournal) CalJournal.bind(journalCtx());
     var onDay = document.querySelector(".week-strip .on");
     if (onDay) onDay.scrollIntoView({ inline: "center", block: "nearest" });
     if (keep) window.scrollTo(0, y);
@@ -1017,7 +1049,7 @@
     return true;
   }
   function viewSig() {
-    return [view, cursor, eventVersion, searchQuery, searchHits ? searchHits.length : "-", secondZone, Object.keys(hiddenCals).sort().join(",")].join("|");
+    return [view, cursor, eventVersion, searchQuery, searchHits ? searchHits.length : "-", secondZone, Object.keys(hiddenCals).sort().join(","), window.CalJournal ? CalJournal.version() : 0].join("|");
   }
   function bannerOutOfDate() {
     var banner = document.getElementById("reconnect-banner");
@@ -1592,6 +1624,10 @@
     };
   }
   function boot() {
+    if (window.CalJournal) {
+      CalJournal.setOnChange(function () { if (document.getElementById("cal-body")) render(); });
+      CalJournal.load();
+    }
     if (window.CalParity) CalParity.install(function () {
       if (document.querySelector("dialog[open]")) return null;
       if (!document.getElementById("cal-body")) return null;

@@ -1,12 +1,15 @@
-var CACHE = "wd-calendar-v33";
+var CACHE = "wd-calendar-v34";
 var SHELL = [
   "./",
   "./index.html",
-  "./app.css?v=28",
-  "./app.js?v=22",
+  "./app.css?v=29",
+  "./app.js?v=23",
   "./layout.js?v=4",
-  "./parity.js?v=5",
+  "./parity.js?v=6",
   "./quick.js?v=2",
+  "./journal.js?v=1",
+  "./journal/fonts/caveat.woff2",
+  "./journal/fonts/patrick-hand.woff2",
   "./manifest.webmanifest",
   "./favicon.svg",
   "./favicon.ico",

@@ -309,6 +309,7 @@
       if (key === "2") { event.preventDefault(); ctx.view("week"); return; }
       if (key === "3") { event.preventDefault(); ctx.view("month"); return; }
       if (key === "4") { event.preventDefault(); ctx.view("agenda"); return; }
+      if (key === "5") { event.preventDefault(); ctx.view("journal"); return; }
       if (key === "Delete" || key === "Backspace") {
         var focused = document.activeElement;
         if (focused && focused.classList && focused.classList.contains("event")) {

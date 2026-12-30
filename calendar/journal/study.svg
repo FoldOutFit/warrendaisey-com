@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260" role="img">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fbe3ef"/><stop offset="1" stop-color="#fff3f8"/></linearGradient></defs>
+<rect width="400" height="260" fill="url(#bg)"/>
+
+<path transform="translate(50 50) scale(0.9)" d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z" fill="#f6b8d0"/><path transform="translate(350 70) scale(0.7)" d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z" fill="#c9a7eb"/>
+<rect x="0" y="205" width="400" height="55" fill="#e7c9a4"/>
+<g transform="translate(150 150)">
+  <path d="M-90 0 Q-45 -18 0 -4 Q45 -18 90 0 L90 55 Q45 38 0 52 Q-45 38 -90 55 Z" fill="#ffffff"/>
+  <path d="M0 -4 L0 52" stroke="#d8c7b8" stroke-width="3"/>
+  <g stroke="#c9b8e8" stroke-width="3" stroke-linecap="round"><path d="M-72 12 L-18 4"/><path d="M-72 26 L-18 18"/><path d="M-72 40 L-18 32"/><path d="M18 4 L72 12"/><path d="M18 18 L72 26"/></g>
+</g>
+<g transform="translate(285 150) rotate(-8)">
+  <rect x="-22" y="-60" width="44" height="110" rx="6" fill="#ffd166"/>
+  <path d="M-22 50 L0 70 L22 50 Z" fill="#f3d2a8"/>
+  <path d="M-8 62 L0 70 L8 62 Z" fill="#3b3531"/>
+  <rect x="-22" y="-60" width="44" height="16" fill="#f29a8e"/>
+</g>
+<g transform="translate(80 185)">
+  <rect x="-30" y="-14" width="60" height="16" rx="3" fill="#7fb7e8"/>
+  <rect x="-26" y="-28" width="56" height="14" rx="3" fill="#9ad3b3"/>
+  <rect x="-32" y="-42" width="62" height="14" rx="3" fill="#f3a691"/>
+</g>
+</svg>

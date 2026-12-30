@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260" role="img">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e6ecf5"/><stop offset="1" stop-color="#f6f8fc"/></linearGradient></defs>
+<rect width="400" height="260" fill="url(#bg)"/>
+
+<rect x="0" y="190" width="400" height="70" fill="#9a9ea8"/>
+<path d="M30 225 L90 225 M140 225 L200 225 M250 225 L310 225 M340 225 L390 225" stroke="#ffffff" stroke-width="5"/>
+<g transform="translate(90 95)">
+  <rect x="-34" y="-50" width="68" height="90" rx="12" fill="#3f7fd1"/>
+  <text x="0" y="18" font-family="Arial, Helvetica, sans-serif" font-size="62" font-weight="700" fill="#ffffff" text-anchor="middle">P</text>
+  <rect x="-6" y="40" width="12" height="80" fill="#6b7280"/>
+</g>
+<g transform="translate(250 165)">
+  <path d="M-90 20 L-80 -10 Q-70 -20 -50 -20 L-32 -46 Q-24 -54 -6 -54 L36 -54 Q54 -54 64 -38 L80 -20 Q94 -18 94 0 L94 20 Q94 28 84 28 L-82 28 Q-90 28 -90 20 Z" fill="#7fb7e8"/>
+  <path d="M-26 -44 L-4 -44 L-4 -22 L-44 -22 Z" fill="#e6f4ff"/>
+  <path d="M6 -44 L34 -44 Q46 -44 54 -24 L6 -22 Z" fill="#e6f4ff"/>
+  <circle cx="-52" cy="28" r="16" fill="#3b3531"/><circle cx="56" cy="28" r="16" fill="#3b3531"/>
+</g>
+</svg>

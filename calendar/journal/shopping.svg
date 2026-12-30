@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260" role="img">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2cc"/><stop offset="1" stop-color="#fffbea"/></linearGradient></defs>
+<rect width="400" height="260" fill="url(#bg)"/>
+
+<path transform="translate(340 60) scale(0.8)" d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z" fill="#f2b1cb"/>
+<g transform="translate(160 150)">
+  <path d="M-60 -40 L60 -40 L70 80 L-70 80 Z" fill="#f6b8d0"/>
+  <path d="M-30 -40 Q-30 -80 0 -80 Q30 -80 30 -40" stroke="#c96f92" stroke-width="7" fill="none"/>
+  <g fill="#3b2a22"><circle cx="-7" cy="20" r="2.4"/><circle cx="7" cy="20" r="2.4"/></g><g fill="#f29a8e" opacity="0.7"><ellipse cx="-12" cy="25" rx="3.5" ry="2"/><ellipse cx="12" cy="25" rx="3.5" ry="2"/></g><path d="M-4 25 Q0 29 4 25" stroke="#3b2a22" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+</g>
+<g transform="translate(280 170)">
+  <path d="M-40 -30 L40 -30 L48 70 L-48 70 Z" fill="#9cc7ef"/>
+  <path d="M-20 -30 Q-20 -62 0 -62 Q20 -62 20 -30" stroke="#4f86b8" stroke-width="6" fill="none"/>
+</g>
+</svg>

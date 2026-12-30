@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260" role="img">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d2746"/><stop offset="1" stop-color="#4a3f6b"/></linearGradient></defs>
+<rect width="400" height="260" fill="url(#bg)"/>
+
+<path transform="translate(60 50) scale(0.7)" d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z" fill="#ffe9a8"/><path transform="translate(340 60) scale(0.8)" d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z" fill="#ffe9a8"/><path transform="translate(300 200) scale(0.5)" d="M0 -10 L2.5 -2.5 L10 0 L2.5 2.5 L0 10 L-2.5 2.5 L-10 0 L-2.5 -2.5 Z" fill="#ffe9a8"/>
+<g transform="translate(150 140) rotate(-6)">
+  <path d="M-60 -50 L60 -50 L50 70 L-50 70 Z" fill="#f28b82"/>
+  <path d="M-60 -50 L60 -50 L56 -30 L-56 -30 Z" fill="#ffffff"/>
+  <g fill="#f28b82"><path d="M-50 -50 L-36 -50 L-44 -30 L-56 -30 Z"/><path d="M-20 -50 L-6 -50 L-14 -30 L-28 -30 Z"/><path d="M10 -50 L24 -50 L16 -30 L2 -30 Z"/><path d="M40 -50 L54 -50 L46 -30 L32 -30 Z"/></g>
+  <g fill="#fff3d6"><circle cx="-30" cy="10" r="6"/><circle cx="-10" cy="10" r="6"/><circle cx="10" cy="10" r="6"/><circle cx="30" cy="10" r="6"/></g>
+</g>
+<g transform="translate(270 170)">
+  <rect x="-40" y="-30" width="80" height="70" rx="8" fill="#ffffff"/>
+  <path d="M-40 -30 L40 -30 L34 -10 L-46 -10 Z" fill="#3b3531"/>
+  <path d="M-8 6 L16 20 L-8 34 Z" fill="#f2a65a"/>
+</g>
+</svg>

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260" width="400" height="260" role="img">
+<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde6c8"/><stop offset="1" stop-color="#fff5e6"/></linearGradient></defs>
+<rect width="400" height="260" fill="url(#bg)"/>
+
+<circle cx="340" cy="55" r="22" fill="#ffd27a"/>
+<g transform="translate(80 50) scale(0.8)" fill="#ffffff" opacity="0.9"><ellipse cx="0" cy="0" rx="26" ry="12"/><circle cx="-8" cy="-7" r="11"/><circle cx="9" cy="-9" r="13"/></g>
+<path d="M0 200 L400 200 L400 260 L0 260 Z" fill="#cdb89a"/>
+<path d="M40 260 L120 200 M360 260 L280 200" stroke="#8d7a62" stroke-width="5"/>
+<path d="M0 215 L400 215 M0 240 L400 240" stroke="#8d7a62" stroke-width="4"/>
+<g transform="translate(200 140)">
+  <rect x="-110" y="-60" width="220" height="100" rx="26" fill="#f28b82"/>
+  <rect x="-110" y="10" width="220" height="14" fill="#fff3d6"/>
+  <rect x="-90" y="-42" width="60" height="42" rx="8" fill="#cfeafb"/>
+  <rect x="-20" y="-42" width="60" height="42" rx="8" fill="#cfeafb"/>
+  <rect x="50" y="-42" width="44" height="42" rx="8" fill="#cfeafb"/>
+  <circle cx="-70" cy="44" r="14" fill="#4a3f38"/><circle cx="70" cy="44" r="14" fill="#4a3f38"/>
+  <circle cx="-70" cy="44" r="6" fill="#cfc6bd"/><circle cx="70" cy="44" r="6" fill="#cfc6bd"/>
+  <circle cx="98" cy="0" r="6" fill="#fff3b0"/>
+</g>
+</svg>
